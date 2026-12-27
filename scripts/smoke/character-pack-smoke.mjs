@@ -51,6 +51,23 @@ async function install(page, files) {
   await page.locator('.plug-preview').waitFor({ state: 'detached' });
 }
 
+// 原生菜单的回调会异步保存设置。明确等待主进程和桌宠两端都返回已应用的状态，再核对菜单。
+async function waitForOutfit(pet, id, expectedLayers, style) {
+  const deadline = Date.now() + 15000;
+  // 只比较公开的角色编号、部件数和画风，不直接改写应用状态。
+  function matches({ pack, settings }) {
+    if (pack?.id !== id) return false;
+    if (expectedLayers !== undefined && pack.layers.length !== expectedLayers) return false;
+    return !style || (settings.packGear?.[id]?.style === style && !pack.portrait.motions);
+  }
+  while (Date.now() < deadline) {
+    const primary = await application.evaluate(() => globalThis.__dragonGirlApp.companion.appearance);
+    if (matches(primary) && matches(await pet.evaluate(async () => (await window.dragonGirl.bootstrap()).appearance))) return;
+    await new Promise(resolve => setTimeout(resolve, 35));
+  }
+  throw Error('换装没有同步到原生菜单与桌宠窗口 ' + id + ' ' + (style ?? expectedLayers));
+}
+
 // 仅提供待机图时不应出现龙娘专属的装备按钮。
 async function verifyRole(page, pet) {
   await page.locator('[data-tab=dragon-config]').click();
@@ -91,13 +108,12 @@ try {
   for (const [i, slot] of slots.entries()) {
     await second.page.locator('.dragon-slot[data-slot="' + slot + '"]').click();
     await second.page.locator('#dragon-gear-options button').filter({ hasText: '试穿' }).click();
-    await second.pet.waitForFunction(async n =>
-      (await window.dragonGirl.bootstrap()).appearance.pack?.layers.length === n, i + 1);
+    await waitForOutfit(second.pet, 'example.portrait', i + 1);
   }
   await application.close();
   application = undefined;
   const third = await launch();
-  await third.pet.waitForFunction(async () => (await window.dragonGirl.bootstrap()).appearance.pack?.layers.length === 5);
+  await waitForOutfit(third.pet, 'example.portrait', 5);
   await third.page.locator('[data-tab=dragon-config]').click();
   await third.page.locator('.dragon-slot[data-slot="eyes"]').waitFor();
   await third.page.locator('.dragon-slot[data-slot="eyes"]').click();
@@ -114,7 +130,7 @@ try {
     const pet = globalThis.__dragonGirlApp.companion;
     pet.characterMenuItems().find(item => item.label === '像素小助手').click();
   });
-  await third.pet.waitForFunction(async () => (await window.dragonGirl.bootstrap()).appearance.pack?.id === 'example.pixel-bot');
+  await waitForOutfit(third.pet, 'example.pixel-bot', 0);
   const cues = await application.evaluate(() => {
     const pet = globalThis.__dragonGirlApp.companion;
     const actions = pet.buildMenu().items.flatMap(item => item.submenu?.items.map(entry => entry.label) ?? []);
@@ -126,10 +142,7 @@ try {
   await third.page.locator('[data-tab=dragon-config]').click();
   await third.page.locator('.dragon-slot[data-slot="style"]').click();
   await third.page.locator('#dragon-gear-options button').filter({ hasText: '丁香紫' }).click();
-  await third.pet.waitForFunction(async () => {
-    const { settings, pack } = (await window.dragonGirl.bootstrap()).appearance;
-    return settings.packGear?.['example.pixel-bot']?.style === 'lavender' && pack?.id === 'example.pixel-bot' && !pack.portrait.motions;
-  });
+  await waitForOutfit(third.pet, 'example.pixel-bot', 0, 'lavender');
   await third.page.locator('#dragon-gear-options[aria-busy=true]').waitFor({ state: 'hidden' });
   const changed = await application.evaluate(() => {
     const pet = globalThis.__dragonGirlApp.companion;
