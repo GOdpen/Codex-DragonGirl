@@ -27,6 +27,10 @@ async function publish(revision, broken = false) {
     ? "await api.save({ invalid: true }); throw Error('预期的迁移失败');"
     : "document.body.dataset.build = '" + revision + "'; await api.ready();";
   input.files.set('view/main.js', Buffer.from(String(input.files.get('view/main.js')).replace('await api.ready();', script)));
+  // 不重启应用，随候选代码改变第一关目标分数，核对实际棋盘中显示的过关规则。
+  const ruleFile = 'view/plugins/match3/shared/match3.js';
+  const target = revision === 1 ? 2500 : revision === 2 ? 3100 : 3700;
+  input.files.set(ruleFile, Buffer.from(String(input.files.get(ruleFile)).replace('8000, 2500 +', '8000, ' + target + ' +')));
   const pkg = signedPackage(privateKey, input);
   const catalog = envelope(privateKey, 'index', { revision, entries: [pkg.signed] });
   await fs.writeFile(path.join(mirror, pkg.info.sha256 + '.zip'), pkg.bytes);
@@ -48,6 +52,26 @@ async function inspect() {
       build: await moduleHost.active?.wc.executeJavaScript('document.body.dataset.build'),
     };
   }, id);
+}
+
+// 同时读取关卡目标与旧存档中的总分，等待可操作的棋盘就绪。
+async function verifyGoal(goal) {
+  for (let n = 0; n < 100; n++) {
+    const state = await app.evaluate(async () => {
+      const { wc } = globalThis.__dragonGirlApp.dashboard.moduleHost.active;
+      return wc.executeJavaScript(`({
+        points:document.querySelector('#match3-points').textContent,
+        score:document.querySelector('#match3-score').textContent
+      })`);
+    });
+    if (Number(state.points.split('/').at(-1).replace(/[^0-9]/g, '')) === goal) {
+      console.log('当前规则与分数', state);
+      assert.equal(Number(state.score.replace(/[^0-9]/g, '')), 970);
+      return;
+    }
+    await new Promise(resolve=>setTimeout(resolve, 80));
+  }
+  throw Error('游戏页面没有采用新版关卡目标 ' + goal);
 }
 
 // 使用生产命令入口检查目录、启动或关闭视图。关闭视图会自动重新检查之前推迟的更新。
@@ -88,6 +112,7 @@ try {
   await command('open-view');
   const first = await inspect();
   assert.equal(first.build, '1');
+  await verifyGoal(2500);
   assert.deepEqual(first.save, original);
   await publish(2);
   await command('check');
@@ -106,12 +131,14 @@ try {
   assert.deepEqual(await inspect(), { ...second, failed: true }, '试运行失败后破坏了可用版本或存档');
   await command('open-view');
   assert.equal((await inspect()).build, '2');
+  await verifyGoal(3100);
   await publish(4);
   await command('close-view');
   await settle();
   await command('open-view');
   const final = await inspect();
   assert.equal(final.build, '4');
+  await verifyGoal(3700);
   assert.equal(final.failed, false);
   assert.deepEqual(final.save, original);
   // 网络请求和弹窗不能离开独立页面的来源。确认崩溃只销毁本次会话，最后存档仍可继续。

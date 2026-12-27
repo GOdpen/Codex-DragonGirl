@@ -8,7 +8,7 @@ import { matchesRule, quotaChanged, quotaWindows } from '../core/plugin-rules.js
 import { activeWindow, calendar, PluginClock } from '../core/plugin-clock.js';
 import { isQuiet } from '../core/settings.js';
 import { pluginText, pluginMessage, parameter } from '../shared/plugins.js';
-import { t } from '../shared/i18n.js';
+import { locale, t } from '../shared/i18n.js';
 import { createOfficialHosts } from './official-hosts.js';
 import { CHARACTERS } from '../shared/characters.js';
 import { packOutfit } from '../shared/character-packs.js';
@@ -84,7 +84,8 @@ export class PluginManager {
   syncCharacters() {
     const packs = [...this.store.items.values()].filter(item => item.state.enabled && item.pkg.manifest.character);
     const originals = this.store.originalCharacters();
-    const key = JSON.stringify([...originals.map(role => [role.id, this.store.items.get('official.' + role.id)?.state.release]),
+    // 原版插件和社区包都可能包含多语名称，语言切换也要重新下发已安装角色。
+    const key = JSON.stringify([locale, ...originals.map(role => [role.id, this.store.items.get('official.' + role.id)?.state.release]),
       ...packs.map(item => [item.state.id, item.state.release, pluginText(item.pkg.manifest.name)])]);
     if (key === this.characterKey) return;
     this.characterKey = key;

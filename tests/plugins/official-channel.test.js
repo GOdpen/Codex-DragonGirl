@@ -7,6 +7,8 @@ import fs from 'node:fs/promises';
 import { buildFiles, envelope, signedPackage } from '../../scripts/release/plugin-dist.mjs';
 import { OfficialChannel } from '../../src/core/official-channel.js';
 import { PluginManager } from '../../src/main/plugins.js';
+import { languageFor } from '../../src/core/locales.js';
+import { useLanguage } from '../../src/shared/i18n.js';
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const key = publicKey.export({ format: 'pem', type: 'spki' });
@@ -138,6 +140,19 @@ test('断网升级、单角色恢复、卸载释放文件、重启与手动重�
   assert.deepEqual(m.characters.map(item => item.id), ['dragon', 'kokkoro']);
   assert.deepEqual([...m.store.items.keys()], [id]);
   assert.equal(settings.kokkoroArtStyle, 'knit');
+  // 切换语言只刷新名称，不安装第二份角色或改写衣柜。
+  const requests = x.requests.length;
+  try {
+    for (const lang of ['en-US', 'ja-JP', 'ko-KR', 'zh-TW', 'zh-HK', 'zh-CN']) {
+      const language = languageFor(lang);
+      useLanguage(language);
+      m.syncCharacters();
+      assert.equal(m.characters[1].name, language.catalog.messages['characters.kokkoro']);
+    }
+    assert.equal(x.requests.length, requests);
+  } finally {
+    useLanguage(languageFor('zh-CN'));
+  }
   const item = m.store.items.get(id);
   assert.ok(m.store.portraitResource(item.pkg.role.image));
   await m.command('remove', { id, keepData: true });

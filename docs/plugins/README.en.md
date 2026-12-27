@@ -12,11 +12,11 @@ DragonGirl supports rules, interactive panels and [character packs](characters.e
 4. Open **Plugins → Import ZIP**. Review the triggers and actions and try the preview buttons. Previewing creates no records or reminders. Select **Install only** or **Install and enable**.
 5. Share the ZIP with users. To release an update, keep its `id` and increase its `version`, for example from `1.0.0` to `1.0.1`. Users can import the updated ZIP to preserve their history and compatible settings. A different ID creates a separate plugin. Users can keep or permanently delete local data when uninstalling. The original ZIP stays intact. To restore saved data, import the same or a newer version with the same ID.
 
-You can also reference the [official Water break plugin](../../plugins/water/package). Change `official.water` before distributing a copy. See the [AI authoring guide](AI.en.md) if you use a coding assistant.
+Character authors can use the [single-image](../../examples/plugins/character) or [interactive](../../examples/plugins/character-full) example. See the [AI authoring guide](AI.en.md) if you use a coding assistant.
 
 ## Interactive panels (schema 2)
 
-Copy the [Focus list template](../../examples/plugins/focus), change its ID and zip the folder. Try adding a task, pausing the timer and logging a session in the import preview. Cancel and import the ZIP again. The installed plugin starts without the preview data. Both examples are also available in the exported starter kit.
+Copy the [Focus list template](../../examples/plugins/focus), change its ID and zip the folder. Try adding a task, pausing the timer and logging a session in the import preview. Cancel and import the ZIP again. The installed plugin starts without the preview data. The exported kit includes a reminder, a panel and two character examples.
 
 Set `schemaVersion` to the number `2`. Include both `rules` (an empty array is valid) and `panel` in `rules.json`. The app displays 1–24 controls in order. Each control requires a unique `id` following the setting name rules. Keep its ID and type stable across upgrades to preserve its state. Existing schema 1 plugins need no migration. App versions that only support schema 1 cannot load a schema 2 package.
 
@@ -47,7 +47,7 @@ After installing dependencies in the source repository, run `npm run check:plugi
 | Field | Format |
 | --- | --- |
 | `schemaVersion` | Number `1` for rules or `2` for a panel |
-| `id` | Starts with a lowercase English letter and contains at least two dot-separated segments. Lowercase letters, digits, underscores and hyphens are allowed, with a maximum length of 80 characters. `official.` is reserved for built-in plugins. |
+| `id` | Starts with a lowercase English letter and contains at least two dot-separated segments. Lowercase letters, digits, underscores and hyphens are allowed, with a maximum length of 80 characters. `official.` is reserved for signed official plugins. |
 | `version` | Three numeric components, such as `1.0.0` |
 | `name`, `author`, `description` | Required. Name up to 48 characters, author plain text up to 60 characters, description up to 240 characters. |
 | `icon` | Optional, such as `assets/cup.png` |
