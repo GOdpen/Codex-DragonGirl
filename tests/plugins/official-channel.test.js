@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import { buildFiles, envelope, signedPackage } from '../../scripts/release/plugin-dist.mjs';
+import { verifyChannelConfig } from '../../scripts/release/release-payload.mjs';
 import { OfficialChannel } from '../../src/core/official-channel.js';
 import { PluginManager } from '../../src/main/plugins.js';
 import { languageFor } from '../../src/core/locales.js';
@@ -219,4 +220,19 @@ test('升级期间改选和自定义图阻止旧角色自动恢复', async t => 
   const manager = await custom.launch();
   await manager.updater.check();
   assert.deepEqual(custom.requests, ['catalog.json']);
+});
+
+// 模拟 Windows 的检出换行，实际打包文件保持统一的序列化格式。任何受信字段变化仍应被拒绝。
+test('安装包信任配置兼容 CRLF 检出，拒绝更换主机、密钥、签名或原文', async () => {
+  const config = JSON.parse(await fs.readFile(new URL('../../scripts/release/official-channel.json', import.meta.url)));
+  const canonical = Buffer.from(JSON.stringify(config, null, 2));
+  const windows = Buffer.from(canonical.toString().replaceAll('\n', '\r\n'));
+  assert.notEqual(canonical.length, windows.length);
+  verifyChannelConfig(canonical, windows);
+  verifyChannelConfig(canonical, canonical);
+  for (const changed of [{ ...config, baseURL: '' }, { ...config, publicKey: key },
+    { ...config, catalog: { ...config.catalog, signature: '' } },
+    { ...config, catalog: { ...config.catalog, payload: config.catalog.payload + ' ' } }]) {
+    assert.throws(() => verifyChannelConfig(Buffer.from(JSON.stringify(changed, null, 2)), windows), /信任配置/);
+  }
 });

@@ -198,6 +198,12 @@ export async function copyReleasePayload(root, application, nativeExtension = ''
     await fs.writeFile(path.join(application, name), await releaseReadme(root, name));
 }
 
+// Git 在 Windows 可能以 CRLF 检出源文件。仅规范化外层 JSON，内层签名原文及公钥仍逐字节比对。
+export function verifyChannelConfig(packaged, source) {
+  const expected = Buffer.from(JSON.stringify(JSON.parse(source), null, 2));
+  if (!packaged.equals(expected)) throw Error('插件信任配置与本次构建不一致');
+}
+
 // 核对实际应用目录中的所有文件、源码内容和发布信息，旧产物不能通过验收。
 export async function verifyReleasePayload(root, application, version, nativeExtension = '') {
   if (version !== await readReleaseVersion(root)) throw new Error('安装包版本与当前源码版本不符');
@@ -206,8 +212,7 @@ export async function verifyReleasePayload(root, application, version, nativeExt
   const files = await releaseFiles(root, nativeExtension);
   const expected = new Set([...files, 'package.json', 'plugin-channel.json', ...readmeFiles]);
   const channel = await fs.readFile(path.join(application, 'plugin-channel.json'));
-  if (!channel.equals(await fs.readFile(path.join(root, 'scripts/release/official-channel.json'))))
-    throw Error('插件信任配置与本次构建不一致');
+  verifyChannelConfig(channel, await fs.readFile(path.join(root, 'scripts/release/official-channel.json')));
   const actual = new Set(await listFiles(application, ''));
   const missing = [...expected].filter((file) => !actual.has(file));
   const extra = [...actual].filter((file) => !expected.has(file));
