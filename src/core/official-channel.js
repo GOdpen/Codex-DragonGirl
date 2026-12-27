@@ -7,6 +7,9 @@ import { CHARACTERS } from '../shared/characters.js';
 import { isPackId } from '../shared/character-packs.js';
 import { t } from '../shared/i18n.js';
 
+// 备用入口仅对项目本身的发布地址生效，无需账号或访问令牌。
+const OFFICIAL_SOURCE = 'https://raw.githubusercontent.com/InhamiRei/Codex-DragonGirl/refs/heads/official-plugins/';
+const CONTENTS_API = 'https://api.github.com/repos/InhamiRei/Codex-DragonGirl/contents/';
 const MAX_INDEX = 1024 * 1024;
 const MAX_PACK = 64 * MAX_INDEX;
 const roles = CHARACTERS.slice(1);
@@ -44,22 +47,24 @@ export function portraitOwner(file) {
   return roles.find(role => role.avatar === file || file.startsWith('assets/characters/' + role.id + '/'))?.id;
 }
 
-// 目录卡片仅含元数据，尚未安装时不取角色立绘或游戏资源。
+// 卡片只读签名目录中的轻量缩略图。图像经内部媒体协议提供，预览无需下载插件本体。
 export function listing(entry) {
-  const { id, name, version, description, author } = entry;
-  return { official: true, manifest: { id, name, version, description, author }, spec: { rules: [] },
-    assets: [], defaults: {}, entry };
+  const { id, name, version, description, author, thumbnail } = entry;
+  const icon = thumbnail ? 'assets/thumbnail.webp' : undefined;
+  return { official: true, manifest: { id, name, version, description, author, icon }, spec: { rules: [] },
+    assets: icon ? [icon] : [], files: new Map(icon ? [[icon, thumbnail]] : []), defaults: {}, entry };
 }
 
 // 目录可独立升级。主程序只固定发布方公钥和 HTTPS 地址，离线时继续使用上次验证过的目录。
 export class OfficialChannel {
   // 本机镜像供开发和跨平台安装验收使用，同样必须通过正式的验证流程。
-  constructor({ publicKey, baseURL, catalog }, { hostVersion, directory, mirror, fetcher = fetch }) {
+  constructor({ publicKey, baseURL, catalog }, { hostVersion, directory, mirror, offlineDirectory, fetcher = fetch }) {
     this.key = createPublicKey(publicKey);
     if (this.key.asymmetricKeyType !== 'ed25519') throw Error(t('plugins.badSignature'));
     this.hostVersion = hostVersion;
     this.cache = path.join(directory, 'official-index.json');
     this.mirror = mirror;
+    this.offlineDirectory = offlineDirectory;
     this.fetcher = fetcher;
     this.entries = new Map();
     if (baseURL) {
@@ -92,6 +97,15 @@ export class OfficialChannel {
     for (const signed of index.entries) {
       const entry = this.descriptor(signed);
       if (!this.compatible(entry)) continue;
+      // 旧目录允许省略缩略图。新目录中的图片必须通过签名、体积和尺寸检查。
+      const preview = index.thumbnails?.[entry.id];
+      if (preview !== undefined) {
+        if (typeof preview !== 'string' || preview.length > 98304) throw Error(t('plugins.badPackage'));
+        const bytes = Buffer.from(preview, 'base64');
+        const { width, height } = validateMedia('thumbnail.webp', bytes);
+        if (width > 512 || height > 512) throw Error(t('plugins.badPackage'));
+        entry.thumbnail = bytes;
+      }
       const prior = selected.get(entry.id);
       if (!prior || compareVersions(entry.version, prior.version) > 0) selected.set(entry.id, entry);
     }
@@ -117,11 +131,42 @@ export class OfficialChannel {
 
   // 下载目的地只能来自内置来源和合法摘要，限制实际字节数并支持中止。
   async bytes(file, maximum, signal, progress) {
+    signal.throwIfAborted();
+    if (file !== 'catalog.json' && !/^[a-f0-9]{64}\.zip$/.test(file)) throw Error(t('plugins.badPackage'));
     if (this.mirror) return readBounded(path.join(this.mirror, file), maximum);
     if (!this.source) throw Error(t('plugins.offline'));
-    const response = await this.fetcher(new URL(file, this.source), {
-      signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]), redirect: 'error', cache: 'no-store',
-    });
+    // 可移植离线副本只接受当前签名目录指定的文件，不能提供公钥或更改更新源。
+    if (this.offlineDirectory && file !== 'catalog.json') {
+      try {
+        const bytes = await readBounded(path.join(this.offlineDirectory, file), maximum);
+        if (bytes.length === maximum && pluginDigest(bytes) + '.zip' === file) return bytes;
+      } catch { /* 未缓存或不可读时正常联网 */ }
+    }
+    try {
+      return await this.transfer(new URL(file, this.source), maximum, signal, progress);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (this.source.href !== OFFICIAL_SOURCE) throw error;
+      // 部分网络无法访问原始文件域名，回退到同一仓库的公开内容 API，仍按相同签名和摘要验收。
+      const url = new URL(file, CONTENTS_API);
+      url.searchParams.set('ref', 'official-plugins');
+      return this.transfer(url, maximum, signal, progress, { Accept: 'application/vnd.github.raw+json' });
+    }
+  }
+
+  // 连接与正文采用不同超时，避免断网时一直等待，同时给大角色包留足慢速传输时间。
+  async transfer(url, maximum, signal, progress, headers) {
+    const opening = new AbortController();
+    const timeout = setTimeout(() => opening.abort(), maximum === MAX_INDEX ? 8000 : 15000);
+    const lifetime = AbortSignal.any([signal, opening.signal, AbortSignal.timeout(maximum === MAX_INDEX ? 20000 : 300000)]);
+    let response;
+    try {
+      response = await this.fetcher(url, {
+        signal: lifetime, redirect: 'error', cache: 'no-store', credentials: 'omit', headers,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
     if (!response.ok || !response.body || Number(response.headers.get('content-length')) > maximum)
       throw Error(t('plugins.offline'));
     let length = 0;
@@ -132,6 +177,7 @@ export class OfficialChannel {
       chunks.push(chunk);
       progress?.(Math.floor(length * 100 / maximum));
     }
+    if (progress && length !== maximum) throw Error(t('plugins.badPackage'));
     return Buffer.concat(chunks);
   }
 
@@ -189,6 +235,10 @@ export class OfficialChannel {
       if (!role || !artwork.has(role.image) || !artwork.has(role.avatar)) throw Error(t('plugins.badPackage'));
       pkg.role = { ...role, ...validateMedia(role.image, artwork.get(role.image)) };
       pkg.artwork = artwork;
+      // 已安装、停用或离线重启时直接展示已验签的角色头像，不依赖资源启用状态。
+      pkg.manifest.icon = role.avatar;
+      pkg.assets.push(role.avatar);
+      pkg.files.set(role.avatar, artwork.get(role.avatar));
     }
     if (entry.kind === 'view') {
       if (!appFiles.has('index.html') || !appFiles.has('main.js')) throw Error(t('plugins.badPackage'));

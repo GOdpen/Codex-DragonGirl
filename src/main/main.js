@@ -56,20 +56,23 @@ async function pluginChannel() {
   if (!app.isPackaged && !dev) return null;
   const file = app.isPackaged ? built : path.join(dev, 'plugin-channel.json');
   const config = JSON.parse(await fs.readFile(file, 'utf8'));
-  let mirror;
+  let mirror, offlineDirectory;
   if (testMode && process.env.DG_PLUGIN_MIRROR) mirror = process.env.DG_PLUGIN_MIRROR;
   else if (!app.isPackaged && dev) mirror = path.join(dev, 'public');
-  else if (!config.baseURL && !testMode) {
-    // 无线上地址的验收包允许使用旁置目录。只读取签名目录和摘要命名的 ZIP，不从旁置目录取公钥。
+  else if (!testMode) {
+    // 可从旁置目录或本机数据目录离线安装已签名资源，不从这些位置接受信任配置。
     const location = process.platform === 'darwin' ? path.resolve(process.execPath, '../../../..')
       : path.dirname(process.env.APPIMAGE || process.execPath);
     const adjacent = path.join(location, 'official-plugins');
-    mirror = existsSync(path.join(adjacent, 'catalog.json')) ? adjacent : path.join(app.getPath('userData'), 'official-plugins');
+    offlineDirectory = existsSync(path.join(adjacent, 'catalog.json')) ? adjacent : path.join(app.getPath('userData'), 'official-plugins');
+    if (!config.baseURL) mirror = offlineDirectory;
   }
   const channel = new OfficialChannel(config, {
-    directory: app.getPath('userData'), hostVersion: app.getVersion(), mirror,
+    directory: app.getPath('userData'), hostVersion: app.getVersion(), mirror, offlineDirectory,
+    // 与应用更新使用同一套系统代理设置，下载请求不附带用户的浏览器身份。
+    fetcher: (url, options) => net.fetch(url.href, options),
   });
-  channel.manual = testMode && !mirror;
+  channel.manual = testMode && !mirror && process.env.DRAGONGIRL_PLUGIN_NETWORK_TEST !== '1';
   return channel;
 }
 

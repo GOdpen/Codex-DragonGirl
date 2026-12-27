@@ -6,13 +6,17 @@
     "en-US": "Kanna",
     "zh-TW": "康娜",
     "zh-HK": "康娜",
-    "ja": "カンナ",
-    "ko": "칸나"
+    "ja-JP": "カンナ",
+    "ko-KR": "칸나"
   },
   "author": "Codex DragonGirl",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": {
     "zh-CN": "安装后在「陪伴配置」中切换，保留原有表情、动作和画风。",
-    "en-US": "Select this companion in Companion settings to use the original expressions, motions and art styles."
+    "en-US": "Choose this character in Companion Setup to use the original expressions, actions and art styles.",
+    "zh-HK": "安裝後在「陪伴設定」切換角色，保留原有表情、動作和畫風。",
+    "zh-TW": "安裝後在「陪伴設定」切換角色，保留原有表情、動作和畫風。",
+    "ja-JP": "インストール後に「キャラ設定」で切り替えると、これまでの表情や動き、画風を使えます。",
+    "ko-KR": "설치 후 캐릭터 설정에서 선택하면 기존 표정과 동작, 그림체를 그대로 사용할 수 있습니다."
   }
 }

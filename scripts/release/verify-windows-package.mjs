@@ -64,7 +64,9 @@ try {
     const label = [script, ...parameters].join(' ');
     console.log(`验收 ${label}`);
     // 含多次原生窗口启动和取样的用例沿用整套项目检查的四分钟时限。
-    const timeout = script === 'dragon-config-smoke.mjs' || script === portrait ? 240000 : 120000;
+    // 给正式插件的匿名下载留出网络时间，其他界面保持原验收时限。
+    const timeout = script === 'official-channel-smoke.mjs' ? 300000 :
+      script === 'dragon-config-smoke.mjs' || script === portrait ? 240000 : 120000;
     const args = [path.join(root, 'scripts/smoke', script), ...parameters];
     const result = spawnSync(process.execPath, args, {
       env, encoding: 'utf8', timeout,

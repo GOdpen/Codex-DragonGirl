@@ -64,7 +64,8 @@ try {
       ? ['xvfb-run', '-a', '-s', '-screen 0 1440x900x24 -dpi 96', 'dbus-run-session', '--',
         'sh', '-c', 'openbox & exec "$@"', 'sh', ...args]
       : args;
-    execFileSync(command, parameters, { cwd: root, env, stdio: 'inherit', timeout: 90_000 });
+    // 官方包需要从公网下载，并在模拟断网后再次核对升级路径。
+    execFileSync(command, parameters, { cwd: root, env, stdio: 'inherit', timeout: script === 'official-channel-smoke.mjs' ? 300_000 : 90_000 });
   }
   console.log('Linux 成品的摘要、包内版本、运行文件及桌面冒烟验证通过。');
 } finally {

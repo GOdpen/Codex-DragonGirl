@@ -9,9 +9,9 @@ permissions:
   contents: read
 
 jobs:
-  # 三端共用本次作业的签名目录。只复制公开配置和内容寻址的包，临时私钥留在签名作业中。
+  # 所有平台使用已签署的正式目录，构建机仅保存公钥和可公开下载的文件。
   plugins:
-    name: 生成独立插件验收目录
+    name: 校验线上插件与生产签名
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -22,10 +22,10 @@ jobs:
         with:
           node-version: '24'
           cache: npm
-      - name: 单独构建和核对官方插件
+      - name: 以未登录用户身份下载并核对已签名的官方插件
         run: |
           npm ci --omit=dev --ignore-scripts
-          npm run build:plugins
+          node scripts/release/plugin-dist.mjs --release
           mkdir -p "$RUNNER_TEMP/plugin-check/public"
           cp .artifacts/plugin-dist/plugin-channel.json "$RUNNER_TEMP/plugin-check/"
           cp .artifacts/plugin-dist/public/catalog.json .artifacts/plugin-dist/public/*.zip "$RUNNER_TEMP/plugin-check/public/"

@@ -181,9 +181,9 @@ async function releaseReadme(root, name) {
 
 // 用文件清单构建应用目录，避免整个目录复制把本机临时文件带进安装包。
 export async function copyReleasePayload(root, application, nativeExtension = '') {
-  // 先生成和验签全部独立包，发行壳只携带公钥和目录快照。
-  const { buildDistribution } = await import('./plugin-dist.mjs');
-  const config = await buildDistribution();
+  // 生产包固定正式的公钥和下载源，打包机不接触签名密钥。
+  const { prepareReleaseChannel } = await import('./plugin-dist.mjs');
+  const config = await prepareReleaseChannel();
   // 发行壳自带的 Electron 示例网页只供开发启动器使用，正式产品有自己的 app/package.json。
   await fs.rm(path.join(path.dirname(application), 'default_app.asar'), { force: true });
   for (const file of await releaseFiles(root, nativeExtension)) {
@@ -206,7 +206,7 @@ export async function verifyReleasePayload(root, application, version, nativeExt
   const files = await releaseFiles(root, nativeExtension);
   const expected = new Set([...files, 'package.json', 'plugin-channel.json', ...readmeFiles]);
   const channel = await fs.readFile(path.join(application, 'plugin-channel.json'));
-  if (!channel.equals(await fs.readFile(path.join(root, '.artifacts/plugin-dist/plugin-channel.json'))))
+  if (!channel.equals(await fs.readFile(path.join(root, 'scripts/release/official-channel.json'))))
     throw Error('插件信任配置与本次构建不一致');
   const actual = new Set(await listFiles(application, ''));
   const missing = [...expected].filter((file) => !actual.has(file));

@@ -104,6 +104,41 @@ test('签名目录按需下载，后台更新保留记录和禁用状态，兼�
   assert.equal(restart.store.items.get(id).state.enabled, false);
 });
 
+// 发布构建和客户端只能使用正式公钥。主入口不可用时验证备用入口，并拒绝篡改与路径注入。
+test('公开源故障后从同一仓库匿名取得资源，离线副本也必须匹配签名摘要', async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-official-fallback-'));
+  t.after(() => fs.rm(directory, { recursive: true, force: true }));
+  const stable = JSON.parse(await fs.readFile(new URL('../../scripts/release/official-channel.json', import.meta.url)));
+  const production = new OfficialChannel(stable, { directory, hostVersion });
+  assert.deepEqual([...production.entries.keys()].sort(),
+    ['official.kanna', 'official.kokkoro', 'official.maro', 'official.match3', 'official.water']);
+  assert.notEqual(stable.publicKey, key);
+  const pack = await publish('water', '1.0.3');
+  const config = { publicKey: key, baseURL: stable.baseURL, catalog: index(1, pack) };
+  const calls = [];
+  const name = pack.info.sha256 + '.zip';
+  // 模拟用户网络仅能访问公开 API，确认没有 Cookie、带身份的请求或自定义域名。
+  async function fetcher(url, options) {
+    calls.push(url.href);
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    if (url.hostname === 'raw.githubusercontent.com') throw Error('offline');
+    assert.equal(url.href, 'https://api.github.com/repos/InhamiRei/Codex-DragonGirl/contents/' + name + '?ref=official-plugins');
+    assert.deepEqual(options.headers, { Accept: 'application/vnd.github.raw+json' });
+    return new Response(pack.bytes);
+  }
+  const channel = new OfficialChannel(config, { directory, hostVersion, fetcher, offlineDirectory: directory });
+  const entry = channel.entries.get(pack.info.id);
+  await fs.writeFile(path.join(directory, name), Buffer.alloc(pack.bytes.length));
+  assert.equal((await channel.download(entry, AbortSignal.timeout(5000))).manifest.id, pack.info.id);
+  assert.equal(calls.length, 2);
+  await fs.writeFile(path.join(directory, name), pack.bytes);
+  assert.equal((await channel.download(entry, AbortSignal.timeout(5000))).manifest.id, pack.info.id);
+  await assert.rejects(channel.bytes('../catalog.json', 100, AbortSignal.timeout(5000)));
+  await assert.rejects(channel.download(entry, AbortSignal.abort()));
+  assert.equal(calls.length, 2);
+});
+
 // 同一版本摘要被篡改时，旧缓存或伪造的 official 标识都不能取得脚本权限。
 test('拒绝错误签名、内容替换、非法源和重启前被篡改的包', async t => {
   const pkg = await publish('water', '1.0.3');

@@ -17,6 +17,12 @@ const mirror = path.join(out, 'public');
 const env = { ...process.env, DRAGONGIRL_TEST: '1', DRAGONGIRL_MONITOR_TEST: '1',
   DRAGONGIRL_DATA_DIR: data, DRAGONGIRL_FIXTURE_HOME: path.join(temp, 'fake-home'),
   DG_PLUGIN_MIRROR: mirror, DG_PLUGIN_DEV_DIRECTORY: out };
+// 解包成品首次安装必须走应用内固定的公网源，禁止用开发目录代替用户实际的网络请求。
+if (executablePath) {
+  delete env.DG_PLUGIN_MIRROR;
+  delete env.DG_PLUGIN_DEV_DIRECTORY;
+  env.DRAGONGIRL_PLUGIN_NETWORK_TEST = '1';
+}
 delete env.ELECTRON_RUN_AS_NODE;
 let application, page, pet;
 const errors = [];
@@ -36,7 +42,7 @@ async function launch() {
   }
   assert.ok(page && pet, '管理页或桌宠未启动 ' + errors.join(' / '));
   // Windows 冷启动时还要创建解码沙箱，超时应覆盖大角色包的解码时间。
-  page.setDefaultTimeout(50000);
+  page.setDefaultTimeout(executablePath ? 120000 : 50000);
   pet.setDefaultTimeout(30000);
   await page.locator('[data-tab="plugins"]').click();
   await page.locator('.plug-refresh').waitFor();
@@ -45,6 +51,26 @@ async function launch() {
 // 对比真实界面与主进程中的安装列表，确保没有预装或重复下载。
 async function installed() {
   return application.evaluate(() => [...globalThis.__dragonGirlApp.dashboard.plugins.store.items.keys()].sort());
+}
+
+// 未安装、安装和离线重启后都检查图片的解码尺寸，不能把首字占位符当作真实头像。
+async function checkIcons(stage) {
+  await page.waitForFunction(() => {
+    const cards = [...document.querySelectorAll('#plugin-list [data-plugin^="official."]')];
+    return cards.length === 5 && cards.every(card => {
+      const image = card.querySelector('.plug-icon img');
+      return image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 &&
+        image.getBoundingClientRect().width > 0;
+    });
+  }, null, { timeout: 12000 });
+  if (process.env.DRAGONGIRL_PLUGIN_SHOTS) {
+    const directory = process.env.DRAGONGIRL_PLUGIN_SHOTS;
+    await fs.mkdir(directory, { recursive: true });
+    await application.evaluate(() => globalThis.__dragonGirlApp.dashboard.window.setSize(1230, 960));
+    await page.evaluate(() => { document.getElementById('content-scroll').scrollTop = 0; });
+    await page.locator('#plugin-list').screenshot({ path: path.join(directory, 'icons-' + stage + '.png'), scale: 'css' });
+  }
+  console.log('五张插件卡片图片均已解码', stage);
 }
 
 // 通过真实按钮触发完整下载、验签和安装。
@@ -79,12 +105,33 @@ try {
   original.score = 730;
   await fs.writeFile(path.join(data, 'match3.json'), JSON.stringify(original));
   await launch();
+  if (executablePath) {
+    await page.locator('.plug-refresh:enabled').waitFor();
+    const online = await application.evaluate(() => {
+      const { store, updater } = globalThis.__dragonGirlApp.dashboard.plugins;
+      return { url: store.channel.source?.href, local: !!store.channel.mirror, failed: updater.directoryError };
+    });
+    assert.deepEqual(online, { url: 'https://raw.githubusercontent.com/InhamiRei/Codex-DragonGirl/refs/heads/official-plugins/', local: false, failed: false });
+    console.log('成品已匿名读取正式插件目录，未使用本机镜像');
+  }
   assert.deepEqual(await installed(), []);
   assert.equal(await page.locator('#companion-chooser button').count(), 1);
   assert.equal(await page.locator('.plug-install').count(), 5);
+  await checkIcons('available');
+  // 进度更新会重绘整张卡片，同时核对下载中没有丢失图片入口。
+  await page.evaluate(() => {
+    window.iconChecks = { progress: 0, missing: 0 };
+    new MutationObserver(() => {
+      for (const progress of document.querySelectorAll('#plugin-list .plug-transfer')) {
+        window.iconChecks.progress++;
+        if (!progress.closest('[data-plugin]')?.querySelector('.plug-icon img')?.src) window.iconChecks.missing++;
+      }
+    }).observe(document.getElementById('plugin-list'), { childList: true, subtree: true });
+  });
   await install('water');
   for (const id of ['kanna', 'kokkoro', 'maro']) {
     const card = await install(id);
+    if (id === 'kokkoro') await checkIcons('mixed');
     await card.locator('.plug-use').click();
     await pet.locator('#portrait[data-asset*="/' + id + '/idle.png"]').waitFor({ state: 'attached' });
     if (id === 'maro') await pet.locator('.character-sprites').waitFor();
@@ -94,6 +141,10 @@ try {
     console.log('切换与预览通过', id);
   }
   const game = await install('match3');
+  await checkIcons('installed');
+  const checks = await page.evaluate(() => window.iconChecks);
+  assert.equal(checks.missing, 0);
+  if (executablePath) assert.ok(checks.progress > 0, '没有观察到下载进度卡片');
   await game.locator('.plug-play').click();
   let state;
   for (let i = 0; i < 125; i++) {
@@ -124,6 +175,7 @@ try {
   env.DG_PLUGIN_MIRROR = path.join(temp, 'offline');
   await launch();
   assert.equal((await installed()).length, 5);
+  await checkIcons('offline');
   // 逐帧动画接管显示后原始底图会被隐藏，验证实际可见的动作画布。
   await pet.locator('#portrait[data-asset*="/maro/idle.png"]').waitFor({ state: 'attached' });
   await pet.locator('.character-sprites').waitFor();
@@ -149,7 +201,8 @@ try {
   assert.equal(await application.evaluate(() => globalThis.__dragonGirlApp.monitor.settings.characterId), 'maro');
   await application.close();
   application = null;
-  env.DG_PLUGIN_MIRROR = mirror;
+  if (executablePath) delete env.DG_PLUGIN_MIRROR;
+  else env.DG_PLUGIN_MIRROR = mirror;
   await launch();
   await pet.locator('#portrait[data-asset*="/maro/idle.png"]').waitFor({ state: 'attached' });
   await page.locator('[data-plugin="official.match3"] .plug-play').waitFor();

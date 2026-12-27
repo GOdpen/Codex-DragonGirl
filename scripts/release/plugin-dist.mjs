@@ -1,13 +1,16 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { pluginZip } from '../tools/plugin-zip.mjs';
 import { OfficialChannel, pluginDigest, signingBytes } from '../../src/core/official-channel.js';
+import { compareVersions } from '../../src/shared/releases.js';
 import { CHARACTERS } from '../../src/shared/characters.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-export const out = path.join(root, '.artifacts/plugin-dist');
+// 发布签名机与日常开发共用仓库时，两个输出目录始终隔离，避免混入开发密钥或旧包。
+export const out = path.join(root, process.env.DG_PLUGIN_BASE_URL ? '.artifacts/plugin-publish' : '.artifacts/plugin-dist');
 const staging = path.join(out, 'public');
 
 // 公钥进入应用，私钥只从发布环境或本机受限的开发目录读取。
@@ -103,6 +106,41 @@ export async function prepareChannel(file) {
   return config;
 }
 
+// 正式构建只信任经过审查的公钥和目录快照。所有平台必须使用同一批包，不能临时生成开发密钥。
+export async function prepareReleaseChannel() {
+  const pinned = JSON.parse(await fs.readFile(path.join(root, 'scripts/release/official-channel.json')));
+  if (!pinned.baseURL || process.env.DG_PLUGIN_SIGNING_KEY_FILE || process.env.DG_PLUGIN_BASE_URL)
+    throw Error('请分开执行插件签名和应用构建，应用仅需要公开配置');
+  await fs.mkdir(staging, { recursive: true, mode: 0o700 });
+  const { version: hostVersion } = JSON.parse(await fs.readFile(path.join(root, 'package.json')));
+  const channel = new OfficialChannel(pinned, { hostVersion, directory: out });
+  // 避免缺少升级所需的任一旧角色或原版插件。
+  for (const id of ['water', 'match3', ...CHARACTERS.slice(1).map(role => role.id)]) {
+    if (!channel.entries.get('official.' + id)?.thumbnail) throw Error('缺少兼容条目或插件缩略图 ' + id);
+  }
+  const shared = process.env.DG_PLUGIN_CHANNEL_FILE;
+  if (shared) {
+    const source = JSON.parse(await fs.readFile(shared));
+    if (!isDeepStrictEqual(source, pinned)) throw Error('构建镜像的信任配置与审核版本不符');
+    return prepareChannel(shared);
+  }
+  // 联合构建时由首个作业以匿名用户身份核实线上目录和每个摘要，其他作业只读已验证的镜像。
+  const live = JSON.parse(await channel.bytes('catalog.json', 1024 * 1024, AbortSignal.timeout(50000)));
+  const remote = new OfficialChannel({ ...pinned, catalog: live }, { hostVersion, directory: out });
+  if (remote.revision < channel.revision) throw Error('线上目录尚未更新至本次发行所需版本');
+  for (const entry of channel.entries.values()) {
+    const current = remote.entries.get(entry.id);
+    if (!current || compareVersions(current.version, entry.version) < 0 ||
+        (current.version === entry.version && current.sha256 !== entry.sha256)) throw Error('线上插件版本或内容与审核记录不一致 ' + entry.id);
+    const pkg = await channel.download(entry, AbortSignal.timeout(360000));
+    await fs.writeFile(path.join(staging, entry.sha256 + '.zip'), pkg.archive);
+    console.log('已验证公开插件', entry.id, entry.version, entry.sha256);
+  }
+  await fs.writeFile(path.join(staging, 'catalog.json'), JSON.stringify(pinned.catalog));
+  await fs.writeFile(path.join(out, 'plugin-channel.json'), JSON.stringify(pinned, null, 2));
+  return pinned;
+}
+
 // 输出公共目录与独立的客户端信任配置，先核对全部包再发布新目录。
 export async function buildDistribution() {
   await fs.mkdir(staging, { recursive: true, mode: 0o700 });
@@ -111,11 +149,19 @@ export async function buildDistribution() {
   const publicKey = createPublicKey(key).export({ type: 'spki', format: 'pem' });
   const baseURL = process.env.DG_PLUGIN_BASE_URL || '';
   const packages = [];
+  const thumbnails = {};
   for (const folder of (await fs.readdir(path.join(root, 'plugins'), { withFileTypes: true }))
     .filter(item => item.isDirectory()).map(item => item.name).sort()) {
     const input = await buildFiles(folder);
     const pkg = signedPackage(key, input);
     packages.push(pkg);
+    // 角色与陪伴配置共用头像。功能插件提供预先压缩的封面，不把完整安装资源放入目录。
+    const role = CHARACTERS.slice(1).find(item => item.id === folder);
+    const thumbnail = role ? input.files.get(role.avatar)
+      : await fs.readFile(path.join(root, 'plugins', folder, 'thumbnail.webp')).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+    if (thumbnail) thumbnails[pkg.info.id] = thumbnail.toString('base64');
   }
   // 发布目录中每个编号只能有一个当前版本，同版本内容不可在同一个发布通道中悄悄替换。
   const entries = packages.map(pkg => pkg.signed);
@@ -134,7 +180,7 @@ export async function buildDistribution() {
       }
     }
   }
-  const catalog = envelope(key, 'index', { revision: Date.now(), entries });
+  const catalog = envelope(key, 'index', { revision: Date.now(), entries, thumbnails });
   const config = { publicKey, baseURL, catalog };
   const verifier = new OfficialChannel(config, { hostVersion: '1.10.6', directory: out, mirror: staging });
   for (const { bytes, signed, info } of packages) {
@@ -156,4 +202,7 @@ export async function buildDistribution() {
 }
 
 // 只有作为命令运行时才生成目录，单测导入不会写入用户工作区。
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await buildDistribution();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (process.argv.includes('--release')) await prepareReleaseChannel();
+  else await buildDistribution();
+}
