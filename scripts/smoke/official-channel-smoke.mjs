@@ -6,8 +6,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { newGame, findMove, validGame } from '../../plugins/match3/shared/match3.js';
 import { out } from '../release/plugin-dist.mjs';
+import { legacyInstall } from './legacy-plugins.mjs';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
+// 去掉末尾反斜杠，避免 Windows 启动器把路径后的引号当作转义字符。
+const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-official-'));
 const data = path.join(temp, 'user');
 const executablePath = process.env.DRAGONGIRL_TEST_EXECUTABLE || process.env.DRAGONGIRL_TEST_BINARY;
@@ -21,7 +23,7 @@ const errors = [];
 
 // 使用隔离用户数据启动正式安装包或源码，记录每个页面的运行错误。
 async function launch() {
-  application = await electron.launch({ ...(executablePath ? { executablePath, args: [] } : { args: [root] }), env, timeout: 30000 });
+  application = await electron.launch({ ...(executablePath ? { executablePath, args: [] } : { args: [root], cwd: root }), env, timeout: 60000 });
   application.process().stderr?.on('data', bytes => {
     if (/Error|failed|拒绝|异常|无法|错误/.test(String(bytes))) console.warn(String(bytes).slice(0, 500));
   });
@@ -33,8 +35,9 @@ async function launch() {
     await new Promise(resolve => setTimeout(resolve, 70));
   }
   assert.ok(page && pet, '管理页或桌宠未启动 ' + errors.join(' / '));
-  page.setDefaultTimeout(15000);
-  pet.setDefaultTimeout(15000);
+  // Windows 冷启动时还要创建解码沙箱，超时应覆盖大角色包的解码时间。
+  page.setDefaultTimeout(50000);
+  pet.setDefaultTimeout(30000);
   await page.locator('[data-tab="plugins"]').click();
   await page.locator('.plug-refresh').waitFor();
 }
@@ -131,6 +134,42 @@ try {
   assert.equal((await installed()).length, 4);
   assert.deepEqual(errors, []);
   console.log('离线启动、设置和棋局恢复、卸载及回退通过');
+  await application.close();
+  application = null;
+
+  // 用独立旧数据先断网启动。不能覆盖用户选择，不能丢掉缺少原应用代码的游戏实例。
+  const legacy = path.join(temp, 'previous');
+  await fs.mkdir(legacy);
+  const expected = await legacyInstall(legacy);
+  env.DRAGONGIRL_DATA_DIR = legacy;
+  await launch();
+  await pet.locator('#portrait[data-asset*="codex-dragon-girl"]').waitFor();
+  await page.locator('[data-plugin="official.match3"] .plug-retry').waitFor();
+  assert.deepEqual(await installed(), ['official.match3', 'official.water']);
+  assert.equal(await application.evaluate(() => globalThis.__dragonGirlApp.monitor.settings.characterId), 'maro');
+  await application.close();
+  application = null;
+  env.DG_PLUGIN_MIRROR = mirror;
+  await launch();
+  await pet.locator('#portrait[data-asset*="/maro/idle.png"]').waitFor({ state: 'attached' });
+  await page.locator('[data-plugin="official.match3"] .plug-play').waitFor();
+  await page.locator('.plug-refresh:enabled').waitFor();
+  const restored = await application.evaluate(() => {
+    const { monitor, dashboard } = globalThis.__dragonGirlApp;
+    const items = dashboard.plugins.store.items;
+    const game = items.get('official.match3'), water = items.get('official.water');
+    return {
+      character: monitor.settings.characterId, outfit: monitor.settings.maroOutfitId,
+      signed: [...items.values()].every(item => item.state.signed), game: game.state.save,
+      folder: game.folder, boss: game.state.settings.bossMode, water: water.records[0].amount,
+      enabled: water.state.enabled, cup: water.state.settings.cup,
+    };
+  });
+  assert.deepEqual(await installed(), ['official.maro', 'official.match3', 'official.water']);
+  assert.deepEqual(restored, { character: 'maro', outfit: 'cardigan-redraw', signed: true, game: expected.game,
+    folder: expected.folder, boss: false, water: 325, enabled: false, cup: 425 });
+  assert.deepEqual(errors, []);
+  console.log(expected.legacy ? '1.10.5' : '兼容夹具', '旧档离线启动、仅恢复焦糖开衫麻吕、损坏副本补齐、喝水与棋局保留通过');
 } finally {
   if (errors.length) console.warn(errors);
   await application?.close();

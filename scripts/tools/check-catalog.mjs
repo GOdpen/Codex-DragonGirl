@@ -24,7 +24,7 @@ export async function checkCatalog(root) {
     assert.deepEqual(pkg.warnings, []);
   }
   for (const file of [...publicFiles, ...privateFiles]) assert.ok((await fs.lstat(path.join(root, file))).isFile(), file);
-  for (const name of ['eye-break', 'focus', 'character']) {
+  for (const name of ['eye-break', 'focus', 'character', 'character-full']) {
     const sample = await readPluginFolder(path.join(root, 'examples/plugins', name));
     assert.deepEqual(sample.warnings, []);
   }

@@ -1,5 +1,7 @@
 # Create a switchable desktop character
 
+Try the [Pixel Bot example](../../examples/plugins/character-full) for blinking, gaze tracking, task expressions, waving, four dialogue groups and five wardrobe slots. Its lavender style unlocks star accessories and omits the wave action.
+
 [简体中文](characters.md)
 
 Export the author kit from Plugins and open the [single-image example](../../examples/plugins/character). Replace `assets/idle.webp` with a transparent portrait. For PNG, change the path in `manifest.json` as well. Set your name, description, author, version and unique ID such as `lin.green-tea`. To update the character, keep the ID and increase the version.

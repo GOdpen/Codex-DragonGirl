@@ -1,5 +1,7 @@
 # 制作可切换的桌宠角色
 
+想先试完整互动，可以直接导入[像素小助手](../../examples/plugins/character-full)。它带有眨眼、瞳孔跟随、任务表情、挥手、四类语录和五组换装。切到「丁香紫」会提供星星发饰，未声明的挥手动作随之隐藏。
+
 [English](characters.en.md)
 
 1. 在「龙娘插件」里导出制作模板，打开 [examples/plugins/character](../../examples/plugins/character)。替换 `assets/idle.webp`。也可以用透明 PNG，记得一起修改清单里的路径。

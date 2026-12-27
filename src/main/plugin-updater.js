@@ -15,6 +15,8 @@ export class PluginUpdater {
     this.host = manager.host;
     this.jobs = new Map();
     this.errors = new Map();
+    // 使用中的官方页面只缓存一个验签后的候选包，不提前读取或写入棋局。
+    this.staged = new Map();
     this.lifetime = new AbortController();
     this.marker = path.join(this.host.monitor.directory, 'character-migration.json');
   }
@@ -72,7 +74,11 @@ export class PluginUpdater {
       for (const id of ids) {
         const item = this.store.items.get(id);
         const next = this.channel.entries.get(id);
-        if (!next || this.lifetime.signal.aborted || this.host.moduleHost?.active?.id === id) continue;
+        if (!next || this.lifetime.signal.aborted) {
+          this.staged.delete(id);
+          continue;
+        }
+        if (this.host.moduleHost?.active?.id === id && this.staged.get(id)?.entry.sha256 === next.sha256) continue;
         if (!item && id !== this.pending) continue;
         if (item && (!item.pkg.official || compareVersions(next.version, item.pkg.manifest.version) < (item.state.signed ? 1 : 0))) continue;
         try { await this.obtain(id, item); }
@@ -92,6 +98,7 @@ export class PluginUpdater {
   // 取消下载同时废弃其提交资格。重复点击同一项只下载一次。
   cancel(id) {
     this.jobs.get(id)?.controller.abort();
+    this.staged.delete(id);
     this.errors.delete(id);
   }
 
@@ -118,7 +125,9 @@ export class PluginUpdater {
   async install(entry, previous, job) {
     const { id } = entry;
     const signal = job.controller.signal;
-    const pkg = await this.channel.download(entry, signal, percent => {
+    const candidate = this.staged.get(id);
+    this.staged.delete(id);
+    const pkg = candidate?.entry.sha256 === entry.sha256 ? candidate : await this.channel.download(entry, signal, percent => {
       if (percent - job.progress < 5) return;
       job.progress = percent;
       this.manager.refresh();
@@ -126,8 +135,13 @@ export class PluginUpdater {
     await this.host.validatePlugin?.(pkg);
     return this.store.run(async () => {
       signal.throwIfAborted();
-      if (this.store.items.get(id) !== previous || this.channel.entries.get(id)?.sha256 !== entry.sha256 ||
-          this.host.moduleHost?.active?.id === id) throw Error(t('plugins.versionError'));
+      if (this.store.items.get(id) !== previous || this.channel.entries.get(id)?.sha256 !== entry.sha256)
+        throw Error(t('plugins.versionError'));
+      // 对局未结束时只预下载。视图关闭后重用候选包，以最后一次保存的棋局试运行。
+      if (this.host.moduleHost?.active?.id === id) {
+        this.staged.set(id, pkg);
+        return this.manager.list();
+      }
       const existing = previous ?? this.store.retained.get(id);
       let save;
       if (pkg.view) save = await this.host.moduleHost.probe(pkg, existing);
@@ -154,6 +168,7 @@ export class PluginUpdater {
   async stop() {
     clearTimeout(this.timer);
     this.lifetime.abort();
+    this.staged.clear();
     for (const id of this.jobs.keys()) this.cancel(id);
     await Promise.allSettled([...this.jobs.values()].map(job => job.promise));
   }

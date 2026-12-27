@@ -115,6 +115,7 @@
     "plugins.install": "安裝並啟用",
     "plugins.badSignature": "官方外掛簽章無效",
     "plugins.badPackage": "外掛不完整或與目前版本不相容",
+    "plugins.repairPending": "已保留舊版棋局和設定，連線後會自動補齊遊戲檔案。",
     "plugins.offline": "官方目錄暫時無法使用，已安裝的外掛可繼續使用。",
     "plugins.autoUpdate": "已安裝的官方外掛會自動更新",
     "plugins.checkUpdates": "檢查更新",

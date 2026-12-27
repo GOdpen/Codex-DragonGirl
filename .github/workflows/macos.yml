@@ -3,6 +3,10 @@ name: macOS 构建与验证
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      shared_plugins:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,6 +18,12 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      # 只在联合构建中使用经过同一签名的独立镜像，单平台开发验收仍可在本机生成。
+      - uses: actions/download-artifact@v4
+        if: inputs.shared_plugins
+        with:
+          name: Plugin-acceptance
+          path: ${{ runner.temp }}/plugin-check
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -43,6 +53,8 @@ jobs:
           xcrun --sdk macosx --show-sdk-path
           npm run build:native
       - name: 生成 Apple 芯片版 DMG 和 ZIP
+        env:
+          DG_PLUGIN_CHANNEL_FILE: ${{ inputs.shared_plugins && format('{0}/plugin-check/plugin-channel.json', runner.temp) || '' }}
         run: npm run package:mac
       # 完整的原生输入、窗口跟随等桌面场景仍可在本机执行 npm run verify:package。
       - name: 校验两个安装包的版本、内容与签名

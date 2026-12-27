@@ -115,6 +115,7 @@
     "plugins.install": "설치 후 활성화",
     "plugins.badSignature": "공식 플러그인 서명이 올바르지 않습니다",
     "plugins.badPackage": "플러그인이 손상되었거나 호환되지 않습니다",
+    "plugins.repairPending": "기존 게임과 설정은 유지됩니다. 다시 연결되면 게임 파일을 자동으로 복원합니다.",
     "plugins.offline": "목록에 연결할 수 없습니다. 설치한 플러그인은 계속 사용할 수 있습니다.",
     "plugins.autoUpdate": "설치한 공식 플러그인은 자동으로 업데이트됩니다",
     "plugins.checkUpdates": "업데이트 확인",

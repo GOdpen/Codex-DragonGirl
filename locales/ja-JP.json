@@ -115,6 +115,7 @@
     "plugins.install": "インストールして有効化",
     "plugins.badSignature": "公式プラグインの署名が無効です",
     "plugins.badPackage": "プラグインが破損しているか、互換性がありません",
+    "plugins.repairPending": "以前の盤面と設定は保存されています。接続が戻るとゲームファイルを自動で復元します。",
     "plugins.offline": "カタログに接続できません。インストール済みのプラグインは使用できます。",
     "plugins.autoUpdate": "インストール済みの公式プラグインは自動更新されます",
     "plugins.checkUpdates": "更新を確認",

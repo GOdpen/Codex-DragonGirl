@@ -6,6 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      shared_plugins:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +20,12 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+      # 只在联合构建中使用经过同一签名的独立镜像，单平台开发验收仍可在本机生成。
+      - uses: actions/download-artifact@v4
+        if: inputs.shared_plugins
+        with:
+          name: Plugin-acceptance
+          path: ${{ runner.temp }}/plugin-check
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -46,6 +56,8 @@ jobs:
       - name: 验证功能插件独立更新与失败回退
         run: npm run test:plugin-update
       - name: 构建 Windows 便携包与安装版
+        env:
+          DG_PLUGIN_CHANNEL_FILE: ${{ inputs.shared_plugins && format('{0}/plugin-check/plugin-channel.json', runner.temp) || '' }}
         run: npm run package:win
       - name: 在临时 Windows 环境验证安装、应用内升级和重启
         run: node scripts/smoke/windows-update-install-smoke.mjs

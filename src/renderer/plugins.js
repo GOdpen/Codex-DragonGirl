@@ -545,6 +545,13 @@ export class PluginsView {
       actions.append(install);
       return card;
     }
+    // 缺少独立页面时保持原来的启用偏好，不提供尚不能工作的游戏入口。
+    if (item.recovering) {
+      const retry = button(t('plugins.retryDownload'), () => this.call('retry', { id }), 'primary plug-retry');
+      retry.disabled = item.progress !== undefined;
+      actions.append(retry, button(t('plugins.remove'), () => this.confirmRemoval(item), 'plug-remove'));
+      return card;
+    }
     const enabled = toggle(item.enabled, t('plugins.enable') + ' ' + pluginText(item.manifest.name));
     enabled.onchange = async () => {
       enabled.disabled = true;

@@ -1,5 +1,7 @@
 # 用 AI 制作龙娘插件
 
+生成角色时，按需选择[单图示例](../../examples/plugins/character)或[完整互动示例](../../examples/plugins/character-full)。请只引用随包提供的图片，未提供的互动字段直接省略。
+
 [English guide](AI.en.md)
 
 制作桌宠角色时，提供[角色包说明](characters.md)和[单图角色模板](../../examples/plugins/character/manifest.json)。要求助手使用格式 3，仅引用实际提供的图片，省略缺少素材的互动选项。下文仅适用于规则与面板插件。

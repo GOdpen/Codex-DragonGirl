@@ -17,7 +17,7 @@ export async function pluginsCommand(dashboard, command, value) {
     for (const relative of ['docs/plugins', ...(dashboard.plugins.updater ? [] : ['plugins/water/package'])])
       await fs.cp(path.join(ROOT, relative), path.join(folder, relative), { recursive: true });
     // 每套模板各自生成新标识，用户可并行导入多次导出的示例。
-    for (const name of ['eye-break', 'focus', 'character']) {
+    for (const name of ['eye-break', 'focus', 'character', 'character-full']) {
       const relative = path.join('examples/plugins', name);
       await fs.cp(path.join(ROOT, relative), path.join(folder, relative), { recursive: true });
       const sample = path.join(folder, relative, 'manifest.json');

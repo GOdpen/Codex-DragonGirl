@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { OFFICIAL_PLUGINS, readPluginFolder } from './plugin-package.js';
 import { compareVersions } from '../shared/releases.js';
-import { pluginSettings } from '../shared/plugins.js';
+import { MATCH3_ID, pluginSettings } from '../shared/plugins.js';
 import { t } from '../shared/i18n.js';
 import { listing, portraitOwner } from './official-channel.js';
 import { CHARACTERS } from '../shared/characters.js';
@@ -62,11 +62,19 @@ export class PluginStore {
       // 解包后仅保留实际运行使用的字节，不在内存中再常驻整份 ZIP。
       pkg.archive = undefined;
     } else {
-      pkg = await readPluginFolder(path.join(folder, state.release), officialId, true);
+      try {
+        pkg = await readPluginFolder(path.join(folder, state.release), officialId, true);
+      } catch (error) {
+        // 旧版游戏的包副本可能缺失。仅将旧安装实例标为待恢复，保留设置和棋局，不加载残余文件。
+        if (!this.channel || state.id !== MATCH3_ID || !this.channel.entries.has(MATCH3_ID) || retained) throw error;
+        pkg = listing(this.channel.entries.get(MATCH3_ID));
+      }
+      // 1.10.5 把游戏程序放在主应用里，旧安装目录本身不含可离线运行的页面。
+      if (this.channel && state.id === MATCH3_ID) pkg.recovering = true;
     }
     if (pkg.manifest.id !== state.id) throw Error('id');
     if (retained) return retainedEntry({ folder, pkg });
-    const config = state.removed ? {} : this.config(pkg, state);
+    const config = state.removed || pkg.recovering ? {} : this.config(pkg, state);
     const records = [];
     const recordMonths = new Map();
     for (const file of await fs.readdir(folder)) {
@@ -323,7 +331,7 @@ export class PluginStore {
       item.folder = trash;
       this.retained.set(id, retainedEntry(item));
       // 只留编号、配置、记录和存档。重装时重新验签或重新导入社区资源。
-      if (item.pkg.entry || item.pkg.manifest.character) {
+      if (item.pkg.entry || item.pkg.manifest.character || (this.channel && item.pkg.official)) {
         const { version, author } = item.pkg.manifest;
         await commit(path.join(trash, 'state.json'), { ...item.state, removed: { id, version, author } });
         await fs.rm(path.join(trash, item.state.release), { recursive: true, force: true });

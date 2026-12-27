@@ -602,8 +602,12 @@ export class Dashboard {
 
   // 只允许装备清单中的选项；固定部件无需写入设置。
   async selectDragonGear({ slotId, itemId, color, characterId = 'dragon' } = {}) {
-    if (this.plugins.characters.some(item => item.id === characterId && item.pack))
-      return this.plugins.equip({ characterId, slotId, itemId });
+    if (this.plugins.characters.some(item => item.id === characterId && item.pack)) {
+      // 与原版换装共用提交顺序，返回管理页前同步每个桌宠的立绘和可用动作。
+      const saved = await this.plugins.equip({ characterId, slotId, itemId });
+      await this.updatePets();
+      return saved;
+    }
     const slot = DRAGON_GEAR.find(({ id }) => id === slotId);
     const item = slot?.choices.find(({ id }) => id === itemId);
     // 画风与其它装备共用提交顺序，旧版不带角色编号的画风请求只作用于龙娘。

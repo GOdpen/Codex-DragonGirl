@@ -23,10 +23,13 @@ const verified = await Promise.all(platforms.map(async ({ platform, arch, format
   if (manifest.version !== version || manifest.platform !== platform || manifest.architecture !== arch
     || !Array.isArray(manifest.files) || manifest.files.length !== names.length)
     throw new Error(`发布清单与当前源码版本或平台不符：${label}`);
-  return Promise.all(names.map((name) => {
+  return Promise.all(names.map(async (name) => {
     const file = manifest.files.find((entry) => entry?.name === name);
     if (!file) throw new Error(`发布清单缺少安装包：${name}`);
-    return verifyReleaseFile(directory, file);
+    const verifiedFile = await verifyReleaseFile(directory, file);
+    // 同一日志留存每个格式的长度和摘要，方便对照历史安装包，无需额外的 Release 附件。
+    console.log('verified-package ' + JSON.stringify({ name, bytes: file.bytes, sha256: file.sha256 }));
+    return verifiedFile;
   }));
 }));
 

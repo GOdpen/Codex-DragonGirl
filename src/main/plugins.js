@@ -142,7 +142,8 @@ export class PluginManager {
     return {
       downloadSize: this.store.channel?.entries.get(manifest.id)?.size,
       progress: this.updater?.jobs.get(manifest.id)?.progress,
-      downloadError: this.updater?.errors.get(manifest.id),
+      downloadError: pkg.recovering ? t('plugins.repairPending') : this.updater?.errors.get(manifest.id),
+      recovering: !!pkg.recovering,
       view: !!pkg.view,
       hasSave: !!state?.save,
       roleId: pkg.role?.id ?? (manifest.character ? manifest.id : undefined),
@@ -301,6 +302,8 @@ export class PluginManager {
         this.refresh();
         return this.history(item);
       }
+      // 旧版残缺的游戏没有可运行的界面或设置页，恢复前只允许卸载。
+      if (item?.pkg.recovering && action !== 'remove') throw Error(t('plugins.repairPending'));
       if (action === 'accept') {
         const pkg = this.preview;
         if (

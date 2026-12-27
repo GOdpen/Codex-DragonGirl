@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url';
 import { buildFiles, signedPackage, envelope } from '../release/plugin-dist.mjs';
 import { newGame } from '../../plugins/match3/shared/match3.js';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
+// 去掉末尾反斜杠，避免 Windows 启动器把路径后的引号当作转义字符。
+const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-update-plugin-'));
 const mirror = path.join(temp, 'public');
 const directory = path.join(temp, 'user');
@@ -62,7 +63,7 @@ async function settle() {
   for (let i = 0; i < 400; i++) {
     if (await app.evaluate(() => {
       const manager = globalThis.__dragonGirlApp?.dashboard?.plugins;
-      return manager?.ready && !manager.updater.checking && !manager.updater.jobs.size;
+      return !!globalThis.__dragonGirlApp?.dashboard?.window && manager?.ready && !manager.updater.checking && !manager.updater.jobs.size;
     })) return;
     await new Promise(resolve => setTimeout(resolve, 50));
   }
@@ -81,7 +82,7 @@ try {
   const env = { ...process.env, DRAGONGIRL_TEST: '1', DRAGONGIRL_MONITOR_TEST: '1',
     DRAGONGIRL_DATA_DIR: directory, DRAGONGIRL_FIXTURE_HOME: home, DG_PLUGIN_DEV_DIRECTORY: temp, DG_PLUGIN_MIRROR: mirror };
   delete env.ELECTRON_RUN_AS_NODE;
-  app = await electron.launch({ args: [root], env, timeout: 30000 });
+  app = await electron.launch({ args: [root], cwd: root, env, timeout: 60000 });
   await settle();
   await command('install');
   await command('open-view');
@@ -91,6 +92,8 @@ try {
   await publish(2);
   await command('check');
   assert.deepEqual(await inspect(), first, '打开的界面被后台更新替换');
+  assert.equal(await app.evaluate((_, id) =>
+    globalThis.__dragonGirlApp.dashboard.plugins.updater.staged.get(id)?.entry.version, id), '2.0.2');
   await command('close-view');
   await settle();
   const second = await inspect();
@@ -111,6 +114,28 @@ try {
   assert.equal(final.build, '4');
   assert.equal(final.failed, false);
   assert.deepEqual(final.save, original);
+  // 网络请求和弹窗不能离开独立页面的来源。确认崩溃只销毁本次会话，最后存档仍可继续。
+  const isolated = await app.evaluate(async () => {
+    const host = globalThis.__dragonGirlApp.dashboard.moduleHost;
+    return host.active.wc.executeJavaScript(`(async () => {
+      const urls = ['https://example.invalid/', 'file:///blocked', 'dragon://app/src/renderer/dashboard.html'];
+      const denied = await Promise.all(urls.map(url => fetch(url).then(() => false, () => true)));
+      return denied.every(Boolean) && !window.dragonGirl && !window.require && !window.open('about:blank');
+    })()`);
+  });
+  assert.equal(isolated, true);
+  await app.evaluate(async () => {
+    const host = globalThis.__dragonGirlApp.dashboard.moduleHost;
+    const { wc } = host.active;
+    const gone = new Promise(resolve => wc.once('render-process-gone', () => resolve()));
+    wc.forcefullyCrashRenderer();
+    await gone;
+  });
+  await settle();
+  assert.equal(await app.evaluate(() => !globalThis.__dragonGirlApp.dashboard.moduleHost.active &&
+    !globalThis.__dragonGirlApp.companion.stopping), true);
+  await command('open-view');
+  assert.deepEqual(await inspect(), final);
   console.log('独立代码更新、使用中暂缓、失败后旧版可用、迁移副本隔离和后续自动恢复通过');
 } finally {
   await app?.close();

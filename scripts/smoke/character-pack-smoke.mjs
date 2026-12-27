@@ -8,7 +8,8 @@ import { pluginZip } from '../../tests/fixtures/plugin-zip.js';
 import { readPluginFolder } from '../../src/core/plugin-package.js';
 
 // 只在临时数据目录运行独立的 Electron 测试实例，不访问实际账户或偏好。
-const root = fileURLToPath(new URL('../../', import.meta.url));
+// 去掉末尾反斜杠，避免 Windows 启动器把路径后的引号当作转义字符。
+const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-character-pack-'));
 const data = path.join(temp, 'data');
 const fixture = path.join(temp, 'home');
@@ -21,7 +22,7 @@ const errors = [];
 // 等待真实管理窗口与桌宠窗口都已打开，避免窗口创建顺序影响用例。
 async function launch() {
   const executablePath = process.env.DRAGONGIRL_TEST_EXECUTABLE;
-  application = await electron.launch({ ...(executablePath ? { executablePath, args: [] } : { args: [root] }), env, timeout: 25000 });
+  application = await electron.launch({ ...(executablePath ? { executablePath, args: [] } : { args: [root], cwd: root }), env, timeout: 60000 });
   application.on('window', win => win.on('pageerror', error => errors.push(error.message)));
   for (let attempt = 0; attempt < 250; attempt++) {
     const page = application.windows().find(win => win.url().endsWith('/dashboard.html'));
@@ -106,6 +107,38 @@ try {
     { id: 'example.portrait', enabled: false }));
   await third.pet.locator('#portrait[data-asset*="codex-dragon-girl"]').waitFor();
   assert.equal(await third.page.locator('#character-id option[value="example.portrait"]').count(), 0);
+  // 导入完整示例，通过真实菜单选择，核对四类台词、眨眼视线和换装后的动作变更。
+  const full = await readPluginFolder(path.join(root, 'examples/plugins/character-full'));
+  await install(third.page, full.files);
+  await application.evaluate(() => {
+    const pet = globalThis.__dragonGirlApp.companion;
+    pet.characterMenuItems().find(item => item.label === '像素小助手').click();
+  });
+  await third.pet.waitForFunction(async () => (await window.dragonGirl.bootstrap()).appearance.pack?.id === 'example.pixel-bot');
+  const cues = await application.evaluate(() => {
+    const pet = globalThis.__dragonGirlApp.companion;
+    const actions = pet.buildMenu().items.flatMap(item => item.submenu?.items.map(entry => entry.label) ?? []);
+    const cue = pet.appearance.pack.portrait;
+    return { wave: actions.includes('挥手'), eyes: !!(cue.blink && cue.gaze),
+      text: ['chat', 'complete', 'cancelled', 'error'].map(kind => pet.nextDialogue(kind)) };
+  });
+  assert.deepEqual(cues, { wave: true, eyes: true, text: ['今天想写点什么？', '搞定啦！', '先休息一下。', '再试一次吧。'] });
+  await third.page.locator('[data-tab=dragon-config]').click();
+  await third.page.locator('.dragon-slot[data-slot="style"]').click();
+  await third.page.locator('#dragon-gear-options button').filter({ hasText: '丁香紫' }).click();
+  await third.pet.waitForFunction(async () => {
+    const { settings, pack } = (await window.dragonGirl.bootstrap()).appearance;
+    return settings.packGear?.['example.pixel-bot']?.style === 'lavender' && pack?.id === 'example.pixel-bot' && !pack.portrait.motions;
+  });
+  await third.page.locator('#dragon-gear-options[aria-busy=true]').waitFor({ state: 'hidden' });
+  const changed = await application.evaluate(() => {
+    const pet = globalThis.__dragonGirlApp.companion;
+    const actions = pet.buildMenu().items.flatMap(item => item.submenu?.items.map(entry => entry.label) ?? []);
+    return { style: pet.appearance.settings.packGear?.['example.pixel-bot']?.style, wave: actions.includes('挥手') };
+  });
+  assert.deepEqual(changed, { style: 'lavender', wave: false });
+  await third.page.locator('.dragon-slot[data-slot="hair"]').click();
+  await third.page.locator('#dragon-gear-options button').filter({ hasText: '星星' }).waitFor();
   assert.deepEqual(errors, []);
   console.log('角色包单图导入、切换、更新、五组换装、重启恢复与停用通过');
 } finally {

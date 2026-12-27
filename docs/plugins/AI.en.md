@@ -1,5 +1,7 @@
 # Create DragonGirl plugins with AI
 
+Use the [single-image](../../examples/plugins/character) or [interactive character](../../examples/plugins/character-full) example. Reference only images supplied in the ZIP. Omit missing interactions.
+
 [简体中文指南](AI.md)
 
 For a desktop character, give your assistant the [character guide](characters.en.md) and [single-image manifest](../../examples/plugins/character/manifest.json). Use schema 3 and omit interactions that lack artwork. The following examples apply to rules and panels.

@@ -17,6 +17,7 @@ const runtimeFolders = [
   ['examples/plugins/eye-break', /\.json$/],
   ['examples/plugins/focus', /\.json$/],
   ['examples/plugins/character', /\.(?:json|webp)$/],
+  ['examples/plugins/character-full', /\.(?:json|png)$/],
   ['assets/characters', /\.(?:png|webp)$/],
 ];
 const audioFiles = [...AUDIO_FILES.map((file) => file.localFile), 'original-audio-sources.json'];

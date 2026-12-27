@@ -115,6 +115,7 @@
     "plugins.install": "安装并启用",
     "plugins.badSignature": "官方插件签名无效",
     "plugins.badPackage": "插件不完整或与当前版本不兼容",
+    "plugins.repairPending": "旧版棋局和设置已保留，连接网络后会自动补齐游戏文件。",
     "plugins.offline": "官方目录暂不可用，已安装的插件可继续使用。",
     "plugins.autoUpdate": "已安装的官方插件会自动更新",
     "plugins.checkUpdates": "检查更新",

@@ -6,7 +6,9 @@
 
 ## 本地验证
 
-运行 `npm run build:plugins` 后，`.artifacts/plugin-dist/public/` 存放目录和按 SHA-256 命名的 ZIP。`npm start` 使用签名镜像。没有配置线上地址的本地成品可以在应用旁边或用户数据目录读取 `official-plugins/`，把同一次构建的 `public/` 放在这里即可。验证公钥始终由应用提供。
+运行 `npm run build:plugins` 后，`.artifacts/plugin-dist/public/` 存放目录和按 SHA-256 命名的 ZIP。`npm start` 使用签名镜像。没有配置线上地址的本地成品可以在应用旁边或用户数据目录读取 `official-plugins/`，把同一次构建的 `public/` 放在这里即可。验证公钥始终由应用提供。用 `npm run check:plugin -- --official official.maro` 验证完整麻吕包和签名。
+
+联合验收工作流将相同的一份公开配置和镜像传给三端构建作业。下载同一轮 Actions 的 `Plugin-acceptance` 产物，将其中的 `public` 改名为 `official-plugins` 并放在应用旁，即可离线试装。验收目录仅作为 Actions 产物保存。
 
 开发密钥 `local-only.pem` 仅用于当前机器或临时 CI 作业。它不能进入 Git、安装包、Actions 产物或下载站。不同临时密钥的产物互不信任。
 

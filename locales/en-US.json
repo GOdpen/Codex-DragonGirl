@@ -115,6 +115,7 @@
     "plugins.install": "Install and enable",
     "plugins.badSignature": "Invalid official plugin signature",
     "plugins.badPackage": "Incomplete or incompatible plugin",
+    "plugins.repairPending": "Your game and settings are saved. The missing game files will download when you reconnect.",
     "plugins.offline": "The catalog is unavailable. Installed plugins still work.",
     "plugins.autoUpdate": "Installed official plugins update automatically",
     "plugins.checkUpdates": "Check for updates",

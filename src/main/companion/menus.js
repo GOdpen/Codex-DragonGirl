@@ -75,19 +75,19 @@ export function withMenus(Base) {
           : []),
         { type: 'separator' },
         ...(this.delegate?.selectCharacter ? [{ label: t('companion.switch-companion'), submenu: this.characterMenuItems() }] : []),
-        // 只有默认龙娘有合掌素材；托盘与右键共用此入口。
-        {
+        // 未提供的插件动作不进入右键或托盘菜单。
+        ...(portrait ? [] : [{
           label: t('companion.prayer-coding'),
           enabled: characterId === 'dragon',
           click: () => this.prayForCode(),
-        },
+        }]),
         { label: this.visible ? t('companion.hide-companion') : t('companion.show-dragongirl'), click: () => this.toggleVisibility() },
         {
           label: t('companion.say-something'),
           click: () => this.speak(),
         },
         // 角色有可用动作且动态表情开启时，才启用手动预览。
-        {
+        ...(portrait && !actions.length ? [] : [{
           label: t('companion.actions'),
           enabled: actions.length > 0 && this.appearance.settings?.expressionsEnabled !== false,
           submenu: actions.map(([label, name]) => ({
@@ -98,7 +98,7 @@ export function withMenus(Base) {
               this.showExpression(name, { preview: true });
             },
           })),
-        },
+        }]),
         {
           label: t('companion.size'),
           submenu: [
@@ -134,7 +134,7 @@ export function withMenus(Base) {
     updateMenu() {
       if (this.stopping || !this.tray || this.tray.isDestroyed()) return;
       // 麻吕的捋头发动作随动态效果开关同步启用。
-      const key = JSON.stringify([locale, this.delegate?.characters?.().map(role => role.id), this.delegate?.pluginMenuKey?.(), this.instanceName, !!this.delegate, this.visible, this.state.scale,
+      const key = JSON.stringify([locale, this.delegate?.characters?.().map(role => [role.id, role.name]), this.appearance.pack?.portrait, this.delegate?.pluginMenuKey?.(), this.instanceName, !!this.delegate, this.visible, this.state.scale,
         this.shortcutRegistered, this.appearance.asset, this.appearance.settings?.expressionsEnabled, this.appearance.settings?.motion]);
       if (key === this.menuKey) return;
       this.tray.setContextMenu(this.buildMenu());

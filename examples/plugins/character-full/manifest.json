@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 3,
+  "id": "example.pixel-bot",
+  "version": "1.0.0",
+  "name": {
+    "zh-CN": "像素小助手",
+    "en-US": "Pixel Bot"
+  },
+  "author": "Codex DragonGirl",
+  "description": {
+    "zh-CN": "试试挥手、眨眼和五组换装。",
+    "en-US": "Waving, blinking and five wardrobe slots."
+  },
+  "character": {
+    "portrait": {
+      "idle": "assets/idle.png",
+      "happy": "assets/happy.png",
+      "sad": "assets/sad.png",
+      "blink": "assets/blink.png",
+      "gaze": {
+        "pupils": "assets/pupils.png",
+        "x": 4,
+        "y": 3
+      },
+      "motions": [
+        {
+          "id": "wave",
+          "name": "挥手",
+          "frames": [
+            {
+              "image": "assets/wave.png",
+              "ms": 520
+            },
+            {
+              "image": "assets/happy.png",
+              "ms": 460
+            }
+          ]
+        }
+      ]
+    },
+    "slots": {
+      "preset": {
+        "label": "套装",
+        "choices": [
+          {
+            "id": "default",
+            "name": "原版"
+          },
+          {
+            "id": "badge",
+            "name": "徽章款",
+            "layer": "assets/badge.png",
+            "portrait": {
+              "idle": "assets/idle.png",
+              "happy": "assets/happy.png",
+              "sad": "assets/sad.png",
+              "blink": "assets/blink.png",
+              "gaze": {
+                "pupils": "assets/pupils.png",
+                "x": 4,
+                "y": 3
+              },
+              "motions": [
+                {
+                  "id": "wave",
+                  "name": "挥手",
+                  "frames": [
+                    {
+                      "image": "assets/wave.png",
+                      "ms": 520
+                    },
+                    {
+                      "image": "assets/happy.png",
+                      "ms": 460
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "style": {
+        "label": "画风",
+        "choices": [
+          {
+            "id": "default",
+            "name": "原版"
+          },
+          {
+            "id": "lavender",
+            "name": "丁香紫",
+            "portrait": {
+              "idle": "assets/lavender.png",
+              "gaze": {
+                "pupils": "assets/pupils.png",
+                "x": 4,
+                "y": 3
+              }
+            }
+          }
+        ]
+      },
+      "hair": {
+        "label": "发饰",
+        "choices": [
+          {
+            "id": "default",
+            "name": "原版"
+          },
+          {
+            "id": "bow",
+            "name": "蝴蝶结",
+            "layer": "assets/bow.png"
+          },
+          {
+            "id": "stars",
+            "name": "星星",
+            "layer": "assets/stars.png",
+            "when": {
+              "style": "lavender"
+            }
+          }
+        ]
+      },
+      "clothes": {
+        "label": "服饰",
+        "choices": [
+          {
+            "id": "default",
+            "name": "原版"
+          },
+          {
+            "id": "scarf",
+            "name": "围巾",
+            "layer": "assets/scarf.png"
+          }
+        ]
+      },
+      "eyes": {
+        "label": "眼睛",
+        "choices": [
+          {
+            "id": "default",
+            "name": "原版"
+          },
+          {
+            "id": "shine",
+            "name": "星光",
+            "layer": "assets/shine.png"
+          }
+        ]
+      }
+    },
+    "dialogue": {
+      "chat": [
+        "今天想写点什么？"
+      ],
+      "complete": [
+        "搞定啦！"
+      ],
+      "cancelled": [
+        "先休息一下。"
+      ],
+      "error": [
+        "再试一次吧。"
+      ]
+    }
+  }
+}
