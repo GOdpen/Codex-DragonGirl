@@ -1,19 +1,26 @@
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { buildFiles } from '../release/plugin-dist.mjs';
+import { buildFiles, envelope, signedPackage } from '../release/plugin-dist.mjs';
+import { OfficialChannel } from '../../src/core/official-channel.js';
 import { languageFor, languageOptions } from '../../src/core/locales.js';
-import { ROW, SINGLE_ICE, validGame } from '../../plugins/match3/shared/match3.js';
-import { frozenMatch3, iceRefills } from '../../tests/fixtures/match3.js';
+import { AREA, COLUMN, DOUBLE_ICE, DRAGON, ROW, SINGLE_ICE, validGame } from '../../plugins/match3/shared/match3.js';
+import { frozenMatch3, iceRefills, legacyMatch3 } from '../../tests/fixtures/match3.js';
 
 // 禁用可能打开调试器的入口。机器上没有无头运行时则明确失败，不能改用普通浏览器或 Electron。
 if (process.env.PWDEBUG) {
   throw Error('静默验收只支持无调试界面的 Chromium Headless Shell。');
 }
 
-// 使用本次工作区将要打包的文件，不依赖发布密钥、历史安装包或任何个人棋局。
-const { files } = await buildFiles('match3');
+// 在内存中签名和验签，只允许加载正式安装流程能交给隔离页面的文件。
+const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+const pack = signedPackage(privateKey, await buildFiles('match3'), '1.10.7');
+const catalog = envelope(privateKey, 'index', { revision: 1, entries: [pack.signed] });
+const channel = new OfficialChannel({ publicKey: publicKey.export({ type: 'spki', format: 'pem' }), catalog },
+  { hostVersion: '1.10.7', directory: '.' });
+const { view: files } = await channel.open(pack.signed, pack.bytes);
 const origin = 'https://match3.invalid/';
 const types = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html',
   '.webp': 'image/webp', '.json': 'application/json', '.wav': 'audio/wav' };
@@ -33,7 +40,7 @@ async function capture(page, name) {
   await page.screenshot({ path: path.join(directory, name + '.png'), scale: 'css' });
 }
 
-// 验证真实棋盘的点选与拖动路径。浏览器始终静音，音效通过内存替身检查，不接触音频设备。
+// 验证真实棋盘的点选与拖动路径。音效只接入离线渲染器，不接触音频设备。
 async function checkIce(page) {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   // 从插件实际路径离线解码两段音效，不连接输出设备，也不触发播放。
@@ -47,16 +54,6 @@ async function checkIce(page) {
   });
   assert.deepEqual(decoded, [[2, 164, true], [2, 992, true]]);
   await page.evaluate(draws => {
-    window.cues = [];
-    window.Audio = class {
-      // 只记录请求的本地文件和相对音量。
-      constructor(url) { this.url = url; }
-      // 不创建真实音频节点。
-      async play() {
-        window.cues.push([this.url.split('/').pop(), this.volume]);
-        this.onended();
-      }
-    };
     // 预定两轮的补充棋子，不改动页面以外的随机源。
     Math.random = () => {
       if (!draws.length) throw Error('补位次数超过两步固定棋局的预期');
@@ -112,13 +109,13 @@ async function checkIce(page) {
   assert.equal(await board.locator('#match3-effects > *').count(), 0);
   assert.equal(await page.evaluate(() => window.saves), saves + 2);
   assert.deepEqual(await page.evaluate(() => window.cues.filter(([name]) => name.startsWith('ice-'))),
-    [['ice-crack.wav', .21], ['ice-break.wav', .265]]);
+    [['ice-crack.wav', .21, 0], ['ice-break.wav', .265, 0]]);
   assert.deepEqual(await tiles.evaluateAll(nodes => nodes.map(tile => Number(tile.dataset.piece))), second.board);
 }
 
-// 每种语言使用独立的浏览器上下文，防止上一种语言的文案或存档掩盖问题。
-async function checkLocale(browser, locale) {
-  const page = await browser.newPage({ serviceWorkers: 'block', reducedMotion: 'reduce' });
+// 每局使用独立的浏览器上下文，防止上一种语言、缓存或存档掩盖问题。
+async function openBoard(browser, locale, save, volume = 0) {
+  const page = await browser.newPage({ serviceWorkers: 'block', reducedMotion: volume ? 'no-preference' : 'reduce' });
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -126,17 +123,23 @@ async function checkLocale(browser, locale) {
   await page.route('**/*', route => {
     const url = route.request().url();
     const name = url.startsWith(origin) && url.slice(origin.length);
-    const body = name && files.get('view/' + name);
+    const body = name && files.get(name);
     if (!body) { errors.push(url); return route.abort(); }
+    // 逐段媒体请求无法保证道具起播时已经解码完成。
+    if (name.endsWith('.wav') && route.request().resourceType() !== 'fetch') errors.push('非整段读取 ' + name);
     return route.fulfill({ body, contentType: types[path.extname(name)] });
   });
-  // 仅替代宿主的存档和显示状态接口，游戏仍加载自己的入口、样式、图片及规则。
-  await page.addInitScript(({ save, locale }) => {
+  // 用宿主替身和离线上下文，保留正式播放器、音频时钟、增益节点和解码器。
+  await page.addInitScript(({ save, locale, volume }) => {
+    window.AudioContext = class extends OfflineAudioContext {
+      // 三秒覆盖完整祝福和全部连锁延迟，不允许原生输出。
+      constructor() { super(2, 44100 * 3, 44100); }
+    };
     window.saved = save;
     window.saves = 0;
     window.officialPlugin = {
       // 每次加载仅提供当前页面的测试棋局。
-      load: async () => ({ locale, dark: false, visible: true, volume: 0, save, settings: { bossMode: true } }),
+      load: async () => ({ locale, dark: false, visible: true, volume, save, settings: { bossMode: true } }),
       // 存档与页面内的活动棋局不能共享可变对象。
       save: async value => { window.saved = structuredClone(value); window.saves++; },
       // 由外层等待棋盘可交互，无需唤起宿主窗口。
@@ -144,8 +147,80 @@ async function checkLocale(browser, locale) {
       // 保留主题变更通知入口。
       onState: callback => { window.applyView = callback; },
     };
-  }, { save: original, locale });
+  }, { save, locale, volume });
   await page.goto(origin + 'index.html');
+  await page.locator('#match3-board[aria-busy=false]').waitFor();
+  return { page, errors };
+}
+
+// 保留真正的起播调用。最后一种道具完成排期后立即离线混音，避开之后的下落和补位音效。
+async function observeSounds(page, lastCue) {
+  await page.evaluate(async lastCue => {
+    const { SoundEngine } = await import('./src/renderer/audio.js');
+    const start = SoundEngine.prototype.startBuffer;
+    window.cues = [];
+    // 只有已连到输出且成功排期的声音才计入结果。
+    SoundEngine.prototype.startBuffer = function (...args) {
+      const voice = start.apply(this, args);
+      const cue = voice.id.slice('match3-'.length);
+      window.cues.push([cue + '.wav', this.volume(voice.event) * voice.scale, voice.startsAt]);
+      if (cue === lastCue && !window.mix) window.mix = voice.device.ctx.startRendering();
+      return voice;
+    };
+  }, lastCue);
+}
+
+// 原声是 44.1 kHz 双声道、16 位 PCM。55 毫秒落在第 2425 和 2426 帧之间，按小数位置线性插值。
+function sampleAt(data, frame, channel) {
+  const index = Math.floor(frame);
+  const offset = 44 + index * 4 + channel * 2;
+  if (offset < 44 || offset >= data.length) return 0;
+  const left = data.readInt16LE(offset);
+  const right = offset + 4 < data.length ? data.readInt16LE(offset + 4) : 0;
+  return (left + (right - left) * (frame - index)) / 32768;
+}
+
+// 点按或交换真实棋格，从两声道混音中抽样，与签名包的 PCM 原声、波次和预期音量逐点比对。
+async function checkPowerSound(browser, pieces, move, expected) {
+  const save = { ...original, board: Object.assign(legacyMatch3().board, pieces) };
+  assert.ok(validGame(save));
+  const { page, errors } = await openBoard(browser, 'zh-CN', save, .35);
+  await observeSounds(page, expected.at(-1)[0]);
+  const tiles = page.locator('#match3-board button');
+  for (const index of move) await tiles.nth(index).click();
+  await page.waitForFunction(() => !!window.mix);
+  const { cues, samples } = await page.evaluate(async () => {
+    const output = await window.mix;
+    const samples = [];
+    // 选中和交换音均短于 110 毫秒，从第 150 毫秒开始只应有道具原声。
+    for (let i = 6615; i < output.length; i += 97)
+      samples.push([i, output.getChannelData(0)[i], output.getChannelData(1)[i]]);
+    return { cues: window.cues, samples };
+  });
+  assert.deepEqual(errors, []);
+  assert.deepEqual(cues.filter(([name]) => ['breath.wav', 'blessing.wav', 'flame.wav'].includes(name)),
+    expected.map(([cue, gain, ms]) => [cue + '.wav', .35 * gain, ms / 1000]));
+  const sources = expected.map(([cue, gain, ms]) => ({
+    data: files.get('plugins/match3/assets/audio/' + cue + '.wav'), gain, offset: 44.1 * ms,
+  }));
+  let peak = 0, error = 0;
+  for (const [frame, left, right] of samples) {
+    for (const [channel, sample] of [left, right].entries()) {
+      let reference = 0;
+      for (const { data, gain, offset } of sources)
+        reference += sampleAt(data, frame - offset, channel) * gain * .35;
+      peak = Math.max(peak, Math.abs(sample));
+      error = Math.max(error, Math.abs(sample - reference));
+    }
+  }
+  assert.ok(peak > .03 && error < .0001, JSON.stringify({ move, peak, error }));
+  console.log('道具离线输出', { move, expected, peak, error });
+  await page.close();
+}
+
+// 各语言的文字和布局共用固定的冰层棋盘。
+async function checkLocale(browser, locale) {
+  const { page, errors } = await openBoard(browser, locale, original);
   const board = page.locator('#match3-board[aria-busy=false]');
   await board.waitFor();
   assert.equal(await board.locator('button').count(), 64);
@@ -193,6 +268,7 @@ async function checkLocale(browser, locale) {
     await capture(page, 'ice-opening');
     await page.reload();
     await board.waitFor();
+    await observeSounds(page);
     await checkIce(page);
   }
   assert.deepEqual(errors, []);
@@ -200,8 +276,14 @@ async function checkLocale(browser, locale) {
 }
 
 // 整批检查只启动一次无头进程，异常时也要回收所有页面。
-const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
+const browser = await chromium.launch({ headless: true, args: ['--mute-audio', '--disable-audio-output'] });
 try {
+  // 复现首行龙息与第六行祝福选中金币，另验竖向龙息、双飞梭去重和道具连锁。
+  await checkPowerSound(browser, { 6: ROW, 10: DOUBLE_ICE + 2 }, [6], [['breath', .76, 0]]);
+  await checkPowerSound(browser, { 42: DRAGON, 43: 1, 8: DOUBLE_ICE + 1 }, [42, 43], [['blessing', .82, 0]]);
+  await checkPowerSound(browser, { 27: COLUMN }, [27], [['breath', .76, 0]]);
+  await checkPowerSound(browser, { 26: ROW, 28: AREA, 29: COLUMN, 45: DRAGON }, [26],
+    [['breath', .76, 0], ['flame', 1, 55], ['blessing', .82, 110]]);
   const languages = languageOptions();
   assert.ok(languages.length);
   for (const { locale } of languages) await checkLocale(browser, locale);

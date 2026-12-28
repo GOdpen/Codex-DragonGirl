@@ -66,13 +66,14 @@ export async function buildFiles(folder) {
     await collect(files, path.join(plugin, 'view'), 'view/', /\.(js|css|html)$/);
     // 按页面和样式表内的相对路径收录共享资源。隔离视图只依赖本包，不从宿主读取缺失样式或图片。
     for (const file of ['src/shared/i18n.js', 'src/shared/plugins.js',
+      'src/renderer/audio.js', 'src/shared/audio-library.js', 'src/shared/official-audio.js',
       'src/renderer/dashboard-theme.css', 'src/renderer/dashboard/controls.css', 'assets/characters/dragon-gear/horns.webp'])
       files.set('view/' + file, await fs.readFile(path.join(root, file)));
     // 语言表只导出游戏使用的词条，无需将整个管理页目录放进包中。
     for (const locale of (await fs.readdir(path.join(root, 'locales'))).filter(name => name.endsWith('.json')).sort()) {
       const lang = JSON.parse(await fs.readFile(path.join(root, 'locales', locale)));
       const messages = Object.fromEntries(Object.entries(lang.messages).filter(([key]) =>
-        key.startsWith('match3.') || key.startsWith('plugins.') || key.startsWith('ui.')));
+        key.startsWith('match3.') || key.startsWith('plugins.') || key.startsWith('ui.') || key.startsWith('audio.')));
       files.set('view/locales/' + locale, Buffer.from(JSON.stringify({ messages })));
     }
   } else if (await fs.stat(path.join(plugin, 'view')).then(stat => stat.isDirectory(), () => false)) {

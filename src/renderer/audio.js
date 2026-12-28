@@ -39,6 +39,7 @@ export class SoundEngine {
     createContext = () => new AudioContext({ latencyHint: 'interactive' }),
     fetchFile = (url, options) => fetch(url, options),
     now = () => performance.now(),
+    pluginEffects = null,
   } = {}) {
     this.createContext = createContext;
     this.fetchFile = fetchFile;
@@ -46,7 +47,10 @@ export class SoundEngine {
     this.settings = {};
     this.buffers = new Map();
     this.pending = new Map();
-    this.warmIds = originalIds;
+    // 独立插件只预热自己包里的原声，不能借共用播放器访问宿主的音效库。
+    this.effectBanks = pluginEffects ? new Map([[pluginEffects.channel, pluginEffects]]) : effectBanks;
+    this.pluginFiles = pluginEffects?.files;
+    this.warmIds = this.pluginFiles ? Object.keys(this.pluginFiles) : originalIds;
     this.active = new Set();
     this.generation = 0;
     this.sequence = 0;
@@ -59,7 +63,7 @@ export class SoundEngine {
   // 更换事件分配时撤销旧排期，只常驻缓存仍被事件引用的自定义片段。
   configure(settings) {
     const signature = JSON.stringify([settings.soundTheme, settings.eventSounds]);
-    if (this.signature !== signature) {
+    if (!this.pluginFiles && this.signature !== signature) {
       if (this.signature !== undefined) this.stop();
       this.signature = signature;
       this.warming = null;
@@ -73,7 +77,7 @@ export class SoundEngine {
     this.settings = settings;
     if (!settings.soundEnabled || settings.volume === 0) {
       this.stop();
-      if (this.clickClips.size) this.warming = null;
+      if (this.clickClips?.size) this.warming = null;
       for (const id of this.buffers.keys()) if (isCustomAudioId(id)) this.buffers.delete(id);
       return Promise.resolve(false);
     }
@@ -81,17 +85,23 @@ export class SoundEngine {
       const now = voice.device.ctx.currentTime;
       const volume = this.volume(voice.event) * voice.scale;
       // 游戏还未起播的连锁音直接更新排期音量，已经在播的声音平滑衔接。
-      if (effectBanks.has(voice.channel) && voice.startsAt > now) voice.gain.gain.setValueAtTime(volume, voice.startsAt);
+      if (this.effectBanks.has(voice.channel) && voice.startsAt > now) voice.gain.gain.setValueAtTime(volume, voice.startsAt);
       else voice.gain.gain.setTargetAtTime(volume, now, 0.008);
     }
     return this.warm();
+  }
+
+  // 签名页面从当前隔离协议读取完整文件，不通过媒体元素分段请求，也不回退到宿主地址。
+  fileUrl(id) {
+    if (this.pluginFiles) return Object.hasOwn(this.pluginFiles, id) ? './' + this.pluginFiles[id] : null;
+    return Object.hasOwn(effectFiles, id) ? 'dragon://app/' + effectFiles[id] : audioUrl(id);
   }
 
   // 缓存和在途解码各自去重。每次解码只属于获取数据时的设备，失效后不得写回缓存。
   load(id, device) {
     if (this.buffers.has(id)) return Promise.resolve(this.buffers.get(id));
     if (this.pending.has(id)) return this.pending.get(id);
-    const url = Object.hasOwn(effectFiles, id) ? 'dragon://app/' + effectFiles[id] : audioUrl(id);
+    const url = this.fileUrl(id);
     if (!url) return Promise.reject(new Error(t('audio.audio-file-is-outside-the-sound-library')));
     try { device ??= this.audioDevice(); } catch (error) { return Promise.reject(error); }
     const loading = this.decode(url, device).then((buffer) => {
@@ -136,7 +146,7 @@ export class SoundEngine {
     }
   }
 
-  // 九段原声和点击片段提前解码，预热失败后给布局更新留出重试间隔。
+  // 当前窗口的原声提前解码，预热失败后给布局更新留出重试间隔。
   warm() {
     if (this.warming) return this.warming;
     if (this.now() < this.warmRetryAt) return Promise.resolve(false);
@@ -421,14 +431,14 @@ export class SoundEngine {
 
   // 进入官方插件页时只预热该模块的短音。
   warmEffects(channel) {
-    const bank = effectBanks.get(channel);
+    const bank = this.effectBanks.get(channel);
     if (!bank || !this.settings.soundEnabled || !this.volume(channel)) return;
     void Promise.allSettled(Object.keys(bank.files).map(id => this.load(id)));
   }
 
   // 短音按通道独立去重，延迟到达的设备回调不能干扰下一次进入页面。
   playEffect(channel, cue, delay = 0) {
-    const bank = effectBanks.get(channel);
+    const bank = this.effectBanks.get(channel);
     const id = channel + '-' + cue;
     if (!bank || !Object.hasOwn(bank.files, id)) return Promise.resolve(false);
     if (!this.pendingEffects.has(channel)) this.pendingEffects.set(channel, new Set());
@@ -447,7 +457,7 @@ export class SoundEngine {
 
   // 退出当前页面不影响其他通道或试听。
   stopEffects(channel) {
-    if (!effectBanks.has(channel)) return;
+    if (!this.effectBanks.has(channel)) return;
     this.pendingEffects.delete(channel);
     this.stopChannel(channel);
   }
@@ -530,7 +540,7 @@ export class SoundEngine {
   stop() {
     this.generation++;
     this.interaction = null;
-    for (const channel of effectBanks.keys()) this.stopEffects(channel);
+    for (const channel of this.effectBanks.keys()) this.stopEffects(channel);
     for (const channel of ['interaction', 'notice', 'preview']) this.stopChannel(channel);
   }
 }

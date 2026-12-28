@@ -1,6 +1,7 @@
 import { match3Page } from './plugins/match3/renderer/entry.js';
 import { newGame, validGame, migrateGame, playMove, restartLevel } from './plugins/match3/shared/match3.js';
-import { MATCH3_AUDIO_GAINS } from './plugins/match3/shared/match3-audio.js';
+import { MATCH3_EFFECTS } from './plugins/match3/shared/match3-audio.js';
+import { SoundEngine } from './src/renderer/audio.js';
 import { t, useLanguage } from './src/shared/i18n.js';
 
 const api = window.officialPlugin;
@@ -8,30 +9,10 @@ const initial = await api.load();
 // 首次绘制与运行时主题切换使用同一属性，棋盘、控件和确认弹窗同步变色。
 document.documentElement.dataset.dashboardTheme = initial.dark ? 'dark' : 'light';
 let game = initial.save;
-let revision = 0, active = true, volume = 0;
-const clips = new Set(), timers = new Set();
+let revision = 0;
 
-// 切换到遮罩、暂停或离开时同时清除延迟音效。
-function stopEffects() {
-  for (const timer of timers) clearTimeout(timer);
-  for (const clip of clips) clip.pause();
-  clips.clear();
-  timers.clear();
-}
-
-// 游戏只播放自己包内的已注册音频，音量和静音跟随应用。
-function playEffect(channel, cue, delay = 0) {
-  if (!volume || !active || !Object.hasOwn(MATCH3_AUDIO_GAINS, cue)) return;
-  const timer = setTimeout(() => {
-    timers.delete(timer);
-    const clip = new Audio('./plugins/match3/assets/audio/' + cue + '.wav');
-    clip.volume = Math.min(1, volume * MATCH3_AUDIO_GAINS[cue]);
-    clips.add(clip);
-    clip.onended = () => clips.delete(clip);
-    clip.play().catch(() => clips.delete(clip));
-  }, Math.max(0, delay));
-  timers.add(timer);
-}
+// 与源码棋盘共用解码缓存和音频时钟。每个签名页面独占一个播放器，只注册包内音效。
+const sound = new SoundEngine({ pluginEffects: MATCH3_EFFECTS });
 
 // 迁移只作用于宿主提供的副本，失败时保留已有存档。
 function restore(value) {
@@ -74,16 +55,15 @@ match3Page.mount();
 for (const el of document.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n);
 for (const el of document.querySelectorAll('[data-i18n-aria-label]')) el.setAttribute('aria-label', t(el.dataset.i18nAriaLabel));
 match3Page.display(true);
-const view = match3Page.create(command, { stopEffects, playEffect });
+const view = match3Page.create(command, sound);
 match3Page.back().onclick = () => api.close();
 
 // 主程序隐藏窗口时暂停播放，恢复时从同一局继续。
 function update(options) {
   document.documentElement.dataset.dashboardTheme = options.dark ? 'dark' : 'light';
-  volume = options.volume;
-  active = options.visible;
-  if (!active || !volume) stopEffects();
-  view.setSession(active ? 'current' : null);
+  // 进入有声棋盘时预热，最小化或静音时同时撤销已播放和待触发的连锁音效。
+  void sound.configure({ soundEnabled: options.visible && options.volume > 0, volume: options.volume });
+  view.setSession(options.visible ? 'current' : null);
 }
 api.onState(update);
 await view.artReady;

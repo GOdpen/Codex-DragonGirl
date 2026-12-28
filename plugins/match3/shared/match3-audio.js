@@ -9,4 +9,6 @@ export const MATCH3_AUDIO_GAINS = Object.freeze({
 const directory = 'plugins/match3/assets';
 export const MATCH3_AUDIO_FILES = Object.freeze(Object.fromEntries(Object.keys(MATCH3_AUDIO_GAINS).map(cue =>
   ['match3-' + cue, directory + '/audio/' + cue + '.wav'])));
+// 内置棋盘和独立签名页面共用同一份通道、文件与增益，避免两套入口各自注册。
+export const MATCH3_EFFECTS = Object.freeze({ channel: 'match3', files: MATCH3_AUDIO_FILES, gains: MATCH3_AUDIO_GAINS });
 export const MATCH3_AUDIO_SOURCES = directory + '/sources.json';
