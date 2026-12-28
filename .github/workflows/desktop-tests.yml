@@ -14,7 +14,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, windows-2022, ubuntu-24.04]
+        # 不同组使用独立桌面，失败时可单独重跑，避免同一桌面上的多个程序争夺输入。
+        runner: [macos-15, windows-2022]
+        group: [core, interaction, characters, plugins]
+        include:
+          - runner: ubuntu-24.04
+            group: all
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -50,10 +55,11 @@ jobs:
         if: runner.os != 'Linux'
         run: npm run build:native
       - name: 验证升级后继续使用原有数据
+        if: matrix.group == 'core' || matrix.group == 'all'
         run: npm run test:upgrade
       - name: 运行当前平台的桌面验收
         if: runner.os != 'Linux'
-        run: npm run verify:project
+        run: npm run verify:project -- ${{ matrix.group }}
       - name: 在虚拟桌面运行 Linux 验收
         if: runner.os == 'Linux'
         run: xvfb-run -a -s '-screen 0 1920x1080x24 -dpi 96' dbus-run-session -- sh -c 'openbox & exec npm run verify:project'
@@ -61,7 +67,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: desktop-${{ matrix.runner }}
+          name: desktop-${{ matrix.runner }}-${{ matrix.group }}
           path: |
             .artifacts/project-audit/*.log
             .artifacts/project-audit/verification.json

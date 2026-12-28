@@ -54,6 +54,9 @@ jobs:
       - name: 验证统计、交互与真实 Windows 窗口
         run: npm run test:isolated
       - name: 验证输入栏定位、暂停采集及恢复
+        timeout-minutes: 4
+        env:
+          DG_PLUGIN_CHANNEL_FILE: ${{ inputs.shared_plugins && format('{0}/plugin-check/plugin-channel.json', runner.temp) || '' }}
         run: npm run test:composer
       - name: 验证功能插件独立更新与失败回退
         run: npm run test:plugin-update

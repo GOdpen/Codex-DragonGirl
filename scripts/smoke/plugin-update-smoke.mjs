@@ -118,7 +118,14 @@ async function verifyGameControls() {
 
 // 调试器会改变隐藏页面的渲染调度。直接启动 Electron，等实际安装记录更新后再核对存档。
 async function verifyUnattendedUpdate(env, previous) {
-  const child = spawn(electronPath, [root], { cwd: root, env, stdio: 'ignore', windowsHide: true });
+  // Ubuntu 托管机上的 npm 开发壳没有系统安装的沙箱助手。仅此临时镜像沿用 Playwright 的 Linux
+  // 启动选项，不开启调试端口。已安装的 Debian 成品仍单独按正常沙箱和启动命令验收。
+  const hostedLinux = process.platform === 'linux' && env.GITHUB_ACTIONS === 'true' && env.RUNNER_ENVIRONMENT === 'github-hosted';
+  const args = hostedLinux ? ['--no-sandbox', root] : [root];
+  const child = spawn(electronPath, args, { cwd: root, env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  let stderr = '';
+  child.stderr.setEncoding('utf8');
+  child.stderr.on('data', chunk => { stderr = (stderr + chunk).slice(-3000); });
   const closed = once(child, 'close');
   try {
     const stateFile = path.join(previous.folder, 'state.json');
@@ -134,7 +141,7 @@ async function verifyUnattendedUpdate(env, previous) {
       }
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    throw Error('独立启动时未完成消消乐更新');
+    throw Error(`独立启动时未完成消消乐更新（${child.signalCode ?? child.exitCode ?? '超时'}）\n${stderr}`);
   } finally {
     // 此处只结束本次测试创建的临时实例，等待释放数据目录后再清理。
     if (child.exitCode === null && child.signalCode === null) child.kill();

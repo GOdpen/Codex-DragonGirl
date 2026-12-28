@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { useNativeComposerCapture } from '../../src/core/platform.js';
+import { copyReleasePayload } from '../release/release-payload.mjs';
 import { COMPOSER_LEFT_SHIFT, COMPOSER_UP_SHIFT } from '../../src/shared/composer-placement.js';
 
 // 独立桌面验收：使用真实透明窗口和指定窗口的视频捕获，账号、路由及日志均为隔离夹具。
@@ -95,18 +96,21 @@ try {
   route.run('electron-owner-atoms:fixture', 'desktop-last-route-v1', JSON.stringify(`/local/${threadOne}`));
   const env = { ...process.env, DRAGONGIRL_TEST: '1', DRAGONGIRL_MONITOR_TEST: '1', DRAGONGIRL_FIXTURE_HOME: user, DRAGONGIRL_DATA_DIR: data };
   delete env.ELECTRON_RUN_AS_NODE;
-  const args = binary ? [] : [root];
   // 兼容桥会核实宿主进程名。只在本轮临时目录创建同名夹具，不给正式程序增加绕过校验的开关。
   if (nativeCapture) {
     const original = binary || (await import('electron')).default;
     const runtime = path.join(user, 'runtime');
     await fs.cp(path.dirname(original), runtime, { recursive: true });
+    // 改名后的 Electron 按正式应用启动，须同时带上正式目录、公钥和原生桥。
+    if (!binary) await copyReleasePayload(root, path.join(runtime, 'resources/app'), '.exe');
     binary = path.join(runtime, 'Codex.exe');
     await fs.rename(path.join(runtime, path.basename(original)), binary);
   }
-  application = await electron.launch({ cwd: root, env, args, ...(binary ? { executablePath: binary } : {}) });
-  const dashboard = window => window.url().endsWith('/dashboard.html');
-  const page = application.windows().find(dashboard) || await application.waitForEvent('window', { predicate: dashboard });
+  application = await electron.launch({ cwd: root, env, timeout: 60000,
+    ...(binary ? { executablePath: binary, args: [] } : { args: [root] }) });
+  // 窗口创建时 URL 可能还是空白页，等实际页面完成导航，并限制每项操作的等待时间。
+  application.context().setDefaultTimeout(15000);
+  const page = await until(() => application.windows().find(window => window.url().endsWith('/dashboard.html')), '管理窗口未启动');
   await page.locator('[data-tab="settings"]').click();
   const option = page.locator('#show-composer-usage');
   await option.waitFor();
@@ -326,5 +330,5 @@ try {
     await application.close().catch(() => {});
   }
   routes?.close();
-  await fs.rm(temp, { recursive: true, force: true });
+  await fs.rm(temp, { recursive: true, force: true, maxRetries: 5 });
 }
