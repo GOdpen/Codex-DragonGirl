@@ -14,7 +14,7 @@ English · [简体中文](README_CN.md)
 
 DragonGirl is a desktop companion and a **dashboard for Codex quotas and local usage**. Leave her on the desktop or have her follow your Codex window. Click her to see your quota, or open the usage ledger from the system tray or menu bar.
 
-**Created by Hey、小怪兽**
+**Created by Hey、小怪兽** · Support DragonGirl on [Patreon](https://www.patreon.com/InhamiRei) or [Afdian](https://afdian.com/a/Codex-DragonGirl)
 
 [Download the latest release](https://github.com/InhamiRei/Codex-DragonGirl/releases/latest) · [Release history](https://github.com/InhamiRei/Codex-DragonGirl/releases) · [Report an issue](https://github.com/InhamiRei/Codex-DragonGirl/issues)
 

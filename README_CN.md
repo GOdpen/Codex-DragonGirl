@@ -14,7 +14,7 @@
 
 一只可以拖动、贴边、轻轻戳一戳的桌面龙娘，也是你的 **Codex 额度与本机用量面板**。让她安静地待在桌面，或者跟随正在使用的窗口；想看额度时点一下，想看账本时打开托盘菜单。
 
-**作者：Hey、小怪兽**
+**作者：Hey、小怪兽** · 在 [爱发电](https://afdian.com/a/Codex-DragonGirl) 或 [Patreon](https://www.patreon.com/InhamiRei) 支持龙娘
 
 [下载最新版](https://github.com/InhamiRei/Codex-DragonGirl/releases/latest) · [更新记录](https://github.com/InhamiRei/Codex-DragonGirl/releases) · [反馈问题](https://github.com/InhamiRei/Codex-DragonGirl/issues)
 
