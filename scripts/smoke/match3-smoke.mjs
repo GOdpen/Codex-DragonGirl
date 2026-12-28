@@ -10,7 +10,7 @@ import { MATCH3_AUDIO_FILES } from '../../plugins/match3/shared/match3-audio.js'
 import { MATCH3_ID } from '../../src/shared/plugins.js';
 
 // 使用隔离的应用数据、假账户目录和真实桌面窗口，不接触玩家的存档。
-const root = fileURLToPath(new URL('../../', import.meta.url));
+const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-game-'));
 const data = path.join(temp, 'data');
 const legacyFile = path.join(data, 'match3.json');

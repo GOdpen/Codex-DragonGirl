@@ -307,18 +307,23 @@ try {
   await session.send('Performance.enable');
   // 主线程忙碌时间包括界面、脚本和绘制提交。
   const metrics = async () => Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
-  const baseline = await metrics(), work = await page.evaluate(() => ({ ...window.snowAudit }));
+  // 强制 GC 会暂停渲染器。每段独立计量真实运行的 15 秒，回收和内存检查放在两段之间。
+  let elapsed = 0, frames = 0, workMs = 0, busy = 0;
   report.runningMemory = [await memory()];
   for (let sample = 0; sample < 4; sample++) {
+    const baseline = await metrics(), work = await page.evaluate(() => ({ ...window.snowAudit }));
     await delay(15000);
+    const end = await metrics(), result = await page.evaluate(() => ({ ...window.snowAudit }));
+    elapsed += end.Timestamp - baseline.Timestamp;
+    frames += result.frames - work.frames;
+    workMs += result.workMs - work.workMs;
+    busy += end.TaskDuration - baseline.TaskDuration;
+    assert.equal(result.peakTimers, 1, '飘雪重复创建了计时器');
     report.runningMemory.push(await memory());
     console.log('快速档负载采样', sample + 1, report.runningMemory.at(-1).heap);
   }
-  const end = await metrics(), result = await page.evaluate(() => ({ ...window.snowAudit }));
-  const elapsed = end.Timestamp - baseline.Timestamp, frames = result.frames - work.frames;
-  report.load = { seconds: elapsed, frames, meanFrameMs: (result.workMs - work.workMs) / frames,
-    rendererBusyPercent: 100 * (end.TaskDuration - baseline.TaskDuration) / elapsed };
-  assert.ok(frames > elapsed * 12 && result.peakTimers === 1, JSON.stringify(report.load));
+  report.load = { seconds: elapsed, frames, meanFrameMs: workMs / frames, rendererBusyPercent: 100 * busy / elapsed };
+  assert.ok(frames > elapsed * 12, JSON.stringify(report.load));
   assert.ok(report.runningMemory.at(-1).heap - report.runningMemory[0].heap < 1024 * 1024, JSON.stringify(report.runningMemory));
   console.log('快速档六角雪花持续运行', JSON.stringify(report.load));
 

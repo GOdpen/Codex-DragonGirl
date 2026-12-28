@@ -360,14 +360,18 @@ try {
     assert.equal(expanded.interactive, true, '子菜单悬停期间窗口重新穿透');
     assert.deepEqual(expanded.character, before.character, '跟随更新移动了菜单所属角色');
     await until(async () => !(await snapshot()).menuOpen, '选择表情后菜单没有释放');
-    if (process.platform === 'darwin') await until(() => nativeMenus().length === 0, '原生菜单关闭动画没有结束');
+    // 蛋包饭开头的挤酱动作很短。先读取画布，再启动耗时的系统菜单探针，避免漏掉首段动画。
+    if (process.platform === 'darwin' && name !== 'omurice') await until(() => nativeMenus().length === 0, '原生菜单关闭动画没有结束');
     assert.deepEqual((await snapshot()).bounds, before.bounds, '菜单关闭后没有恢复角色小窗口');
     await until(() => page.locator('#character').getAttribute('data-expression').then((value) => value === name), `${label}没有播放`);
     if (newEyes.some(([, id]) => id === name)) {
       const face = page.locator('#dragon-expression');
       assert.equal(await face.isVisible(), true, `${label}没有显示合成画面`);
       assert.equal(await page.locator('.eye-layer:not([hidden])').count(), 0, `${label}仍叠加视线画布`);
-      if (name === 'omurice') await verifyOmuriceRender();
+      if (name === 'omurice') {
+        await verifyOmuriceRender();
+        if (process.platform === 'darwin') await until(() => nativeMenus().length === 0, '原生菜单关闭动画没有结束');
+      }
       else await verifyDragonEyeRender(name);
     }
     if (name === 'prayer') {

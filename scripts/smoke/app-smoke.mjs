@@ -201,16 +201,42 @@ async function verifySettingsActionColumn(width) {
   }
 }
 
+let layoutSession;
+
+// 恢复真实视口，避免用例中的宽屏布局影响后续原生窗口交互。
+async function restoreDashboardSize() {
+  if (layoutSession) {
+    await layoutSession.send('Emulation.clearDeviceMetricsOverride');
+    await layoutSession.detach();
+    layoutSession = null;
+  }
+  await application.evaluate(() => globalThis.__dragonGirlApp.dashboard.window.setSize(1160, 820));
+}
+
 // setSize 调整的是含原生边框的外框，页面视口需与实际内容区比较。
 async function resizeDashboard(size) {
-  const { outer, content } = await application.evaluate((_, size) => {
+  if (layoutSession) await restoreDashboardSize();
+  const { outer, content, target } = await application.evaluate(({ screen }, size) => {
     const window = globalThis.__dragonGirlApp.dashboard.window;
-    window.setSize(...size);
-    return { outer: window.getSize(), content: window.getContentSize() };
+    const { workArea } = screen.getDisplayMatching(window.getBounds());
+    const target = [Math.min(size[0], workArea.width), Math.min(size[1], workArea.height)];
+    window.setSize(...target);
+    return { outer: window.getSize(), content: window.getContentSize(), target };
   }, size);
-  assert.ok(outer.every((value, i) => Math.abs(value - size[i]) < 4), '管理窗口未调整到验收尺寸');
+  assert.ok(outer.every((value, i) => Math.abs(value - target[i]) < 4), '管理窗口未调整到验收尺寸 ' + JSON.stringify({ size, outer, target }));
   await until(() => page.evaluate(([width, height]) => innerWidth === width && innerHeight === height, content),
     '管理页视口与原生窗口内容区不一致');
+  // 小屏运行器先验证原生工作区上限，再按原定宽度验证超出物理桌面的网页布局，不能省略宽屏断言。
+  if (target.some((n, i) => n !== size[i])) {
+    const viewport = size.map((value, i) => value - (outer[i] - content[i]));
+    layoutSession = await page.context().newCDPSession(page);
+    await layoutSession.send('Emulation.setDeviceMetricsOverride', {
+      width: viewport[0], height: viewport[1], deviceScaleFactor: 0, mobile: false,
+    });
+    await page.waitForFunction(([w, h]) => innerWidth === w && innerHeight === h, viewport, { timeout: 10000 });
+    console.log('受屏幕限制的原生尺寸与补充网页视口', outer, viewport);
+    return viewport;
+  }
   return content;
 }
 
@@ -267,7 +293,7 @@ async function verifyLayout() {
     assert.equal(await page.locator('select[name="mode"]').inputValue(), 'desktop', '键盘选择没有生效');
     await page.locator('#cancel-settings').click();
   }
-  await application.evaluate(() => globalThis.__dragonGirlApp.dashboard.window.setSize(1160, 820));
+  await restoreDashboardSize();
   await page.locator('.main-nav [data-tab="overview"]').click();
 }
 
@@ -392,7 +418,7 @@ async function verifyAccountHeaderWidths() {
       await page.screenshot({ animations: 'disabled', path: path.join(root, '.artifacts/accounts-header-narrow.png') });
     await page.mouse.move(width - 20, 40);
   }
-  await application.evaluate(() => globalThis.__dragonGirlApp.dashboard.window.setSize(1160, 820));
+  await restoreDashboardSize();
 }
 
 // 用可控的只读 RPC 子进程和新增日志验证按钮真刷新，所有数据都在隔离目录。
@@ -536,7 +562,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', (l
       await page.screenshot({ animations: 'disabled', path: path.join(root, '.artifacts/usage-narrow.png') });
     }
   }
-  await application.evaluate(() => globalThis.__dragonGirlApp.dashboard.window.setSize(1160, 820));
+  await restoreDashboardSize();
   await page.evaluate(() => {
     document.getElementById('content-scroll').scrollTop = 0;
     document.getElementById('toast').hidden = true;
@@ -1854,6 +1880,7 @@ async function verifyDashboard() {
   );
   await resizeDashboard([1160, 820]);
   await page.screenshot({ animations: 'disabled', path: path.join(root, '.artifacts/usage.png') });
+  if (layoutSession) await restoreDashboardSize();
   await verifyUsageRefresh();
   await page.locator('.main-nav [data-tab="settings"]').click();
   await page.locator('[data-settings-tab="sound"]').click();

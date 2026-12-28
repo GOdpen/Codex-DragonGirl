@@ -695,11 +695,11 @@ try {
     await fs.writeFile(path.join(root, '.artifacts/follow-click-report.json'), JSON.stringify({ clicks, calls }, null, 2));
   }
 
-  // Windows 的运行器屏幕可能比宿主窄，验收移动速度时把角色放在可见的左边。
-  const originalOffsets = !isMac && await application.evaluate(() => {
+  // 托管机屏幕可能比宿主窄。将角色放到移动全程都不会触碰屏幕边缘的宿主区域。
+  const originalOffsets = await application.evaluate(() => {
     const { monitor, dashboard, companion } = globalThis.__dragonGirlApp;
     const offsets = monitor.settings.followOffsets;
-    monitor.settings.followOffsets = { ...offsets, [companion.home]: { x: 0, y: 0.5 } };
+    monitor.settings.followOffsets = { ...offsets, [companion.home]: { x: 0.35, y: 0.5 } };
     dashboard.follow();
     return offsets;
   });

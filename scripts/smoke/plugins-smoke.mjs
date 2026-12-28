@@ -12,7 +12,8 @@ import { DatabaseSync } from 'node:sqlite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('../../', import.meta.url));
+// Windows 启动参数的尾反斜杠可能转义路径结束引号，先规范化项目目录。
+const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-plugins-'));
 const data = path.join(directory, 'data'),
   user = path.join(directory, 'home');

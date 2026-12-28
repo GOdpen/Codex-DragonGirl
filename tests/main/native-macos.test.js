@@ -110,10 +110,13 @@ test('macOS 跟随跳过画中画，文件面板、移动及最小化后正确�
   }, '关闭选择框后没有恢复原主窗口');
   // 独立的视频保存面板既不居中也不一定带模态标记，窗口编号和尺寸确认弹窗确实进入了前台。
   await fs.writeFile(command, 'save-video');
-  const saving = await until(() => {
+  const saving = await until(async () => {
+    // 大面板完成原生布局后再记录位置，防止把刚创建时的临时尺寸用于后续对照窗口。
+    const ready = JSON.parse(await fs.readFile(path.join(directory, 'ready.json'), 'utf8'));
+    if (ready.stage !== 'save-video') return false;
     const state = snapshot();
     const front = state?.windows[0];
-    return front && front.id !== main.id && front.width >= 400 && front.height >= 300
+    return front && front.id === ready.panel && front.id !== main.id && front.width >= 400 && front.height >= 300
       && Math.abs(front.x + front.width / 2 - main.x - main.width / 2) > 12 && state;
   }, '未复现偏离主窗口中心的独立保存面板');
   assert.equal(followWindowFrame(saving), null, '桌宠把保存视频弹窗当成了聊天窗口');

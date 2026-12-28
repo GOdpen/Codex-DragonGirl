@@ -26,10 +26,8 @@ var previewPanels: [NSPanel] = []
 var previous = ""
 var orderTimer: Timer?
 
-// 独立保存面板和对照聊天窗口采用相同的偏移与大小。
-var videoPanelFrame: NSRect {
-    NSRect(x: window.frame.minX + 20, y: window.frame.minY + 60, width: 880, height: 448)
-}
+// 独立保存面板和对照聊天窗口采用相同的偏移与大小，保留 AppKit 实际接受的尺寸。
+var videoPanelFrame = NSRect(x: window.frame.minX + 20, y: window.frame.minY + 60, width: 880, height: 448)
 
 // 仅供测试进程读取自己文件面板的控件标识。
 func fixtureAttribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
@@ -183,6 +181,12 @@ func execute(_ command: String) {
         // 独立保存面板可以偏离聊天窗口中心，也可以使用自定义标题。
         let picker = NSSavePanel()
         picker.title = "导出测试视频"
+        // 全新账户的保存对话框默认可能是折叠状态。使用真实导出选项区让大面板稳定超过宿主尺寸门槛。
+        if command == "save-video" {
+            let options = NSView(frame: NSRect(x: 0, y: 0, width: 600, height: 224))
+            options.addSubview(NSTextField(labelWithString: "视频导出选项"))
+            picker.accessoryView = options
+        }
         picker.nameFieldStringValue = "fixture.mp4"
         picker.directoryURL = directory
         panel = picker
@@ -196,8 +200,13 @@ func execute(_ command: String) {
         }
         var frame = videoPanelFrame
         if command == "save-compact" { frame.size = NSSize(width: 370, height: 204) }
-        picker.setFrame(frame, display: true)
-        report(command)
+        // 先等待文件服务显示原生面板，再将它移到非居中位置，避免首次布局覆盖测试坐标。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            guard panel === picker else { return }
+            picker.setFrame(frame, display: true)
+            if command == "save-video" { videoPanelFrame = picker.frame }
+            report(command)
+        }
     case "other-chat":
         // 普通聊天窗口故意复用保存面板的标题、位置和尺寸，确保仍能切换跟随目标。
         let chat = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)

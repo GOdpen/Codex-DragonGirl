@@ -293,13 +293,16 @@ try {
             const range = document.createRange();
             range.selectNodeContents(node);
             const { fontFamily, fontSize, fontWeight } = getComputedStyle(node);
-            return { font: [fontFamily, fontWeight].join('|'), lines: range.getClientRects().length, fontSize };
+            // 同一行里的数字、中文和标点使用备用字体时会生成多个矩形。真正的换行没有共同的纵向区间。
+            const rects = [...range.getClientRects()].filter(rect => rect.width > 0);
+            const singleLine = rects.length > 0 && Math.max(...rects.map(r => r.top)) < Math.min(...rects.map(r => r.bottom));
+            return { font: [fontFamily, fontWeight].join('|'), singleLine, fontSize };
           }));
         assert.equal(textStyles.length, 7);
         const [titleStyle, ...metricStyles] = textStyles;
         assert.equal(titleStyle.fontSize, '15px');
         assert.ok(metricStyles.every(({ fontSize }) => fontSize === '13px'));
-        assert.ok(textStyles.every(({ lines }) => lines === 1), '完成气泡出现折行');
+        assert.ok(textStyles.every(({ singleLine }) => singleLine), '完成气泡出现折行 ' + JSON.stringify({ scale, petScale, font, textStyles }));
         assert.equal(new Set(textStyles.map(({ font }) => font)).size, 1, '完成气泡的字体或字重不一致');
         assert.equal(await page.locator('.completion-title').textContent(), '本轮任务完成啦');
         assert.deepEqual(await page.locator('.completion-label').allTextContents(), content.completion.metrics.map(({ label }) => label));

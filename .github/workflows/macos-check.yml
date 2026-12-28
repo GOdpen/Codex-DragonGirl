@@ -22,6 +22,8 @@ jobs:
       # 单元测试使用模拟 Electron，真实窗口和联动测试使用托管机编译的原生组件。
       - run: npm ci --ignore-scripts
       - run: npm run check
+      - name: 准备系统面板和窗口移动所需的测试桌面
+        run: xcrun swift tests/fixtures/HostedDisplay.swift
       - name: 编译原生组件并验证全部适用的单元测试
         run: |
           export DEVELOPER_DIR="$(xcode-select -p)"

@@ -50,7 +50,9 @@ jobs:
       - run: node scripts/tools/fetch-reference-audio.mjs --offline
       - name: 选用运行器自带的 Xcode
         if: runner.os == 'macOS'
-        run: echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+        run: |
+          echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+          xcrun swift tests/fixtures/HostedDisplay.swift
       - name: 编译原生窗口桥与启动助手
         if: runner.os != 'Linux'
         run: npm run build:native
