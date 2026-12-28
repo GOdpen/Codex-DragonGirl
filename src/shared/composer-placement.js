@@ -28,6 +28,34 @@ export function composerPlacement(frame, anchor, screen, preferredWidth = null) 
   return { scale, bounds, centerOffset: center - (bounds.y + height / 2) };
 }
 
+// Windows 会把很小的透明工具窗撑到系统最小尺寸。保留实际尺寸并按字形中心、圆环右边距重新对齐。
+export function placeComposerWindow(window, placement, previous) {
+  const requested = placement.bounds;
+  const before = window.getBounds();
+  const right = requested.x + requested.width;
+  const center = requested.y + requested.height / 2 + placement.centerOffset;
+  // 只有目标尺寸和已接受尺寸都没有变化时才复用上次的结果，避免每帧向系统请求同一个无效尺寸。
+  const sameSize = (a, b) => a.width === b.width && a.height === b.height;
+  const reuse = previous && sameSize(previous.requested, requested) && sameSize(previous.bounds, before);
+  const align = ({ width, height }) => ({ x: right - width, y: Math.round(center - height / 2), width, height });
+  const target = align(reuse ? before : requested);
+  let bounds = before;
+  if (!sameSize(before, target) || before.x !== target.x || before.y !== target.y) {
+    window.setBounds(target);
+    bounds = window.getBounds();
+    // 读回系统实际接受的尺寸，第一次遇到限制时立即纠正位置，不等下一帧。
+    if (!sameSize(bounds, target)) {
+      const aligned = align(bounds);
+      if (bounds.x !== aligned.x || bounds.y !== aligned.y) {
+        window.setBounds(aligned);
+        bounds = window.getBounds();
+      }
+    }
+  }
+  // 仅真实的视口变化会触发渲染器重新测量，重复请求相同尺寸不能清除已有测量结果。
+  return { requested, bounds, resized: !sameSize(before, bounds), centerOffset: center - (bounds.y + bounds.height / 2) };
+}
+
 // 按视频像素比较同一工具栏的位置，微小的边缘识别误差无需重新放置原生窗口。
 export function nearComposerAnchor(previous, candidate, distance = 3) {
   if (!previous || !candidate || previous.width !== candidate.width || previous.height !== candidate.height) return false;

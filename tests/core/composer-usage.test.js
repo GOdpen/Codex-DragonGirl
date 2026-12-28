@@ -11,7 +11,7 @@ import { Worker } from 'node:worker_threads';
 import { ConversationUsage, findConversationLog, readDesktopThread, threadFromDesktopRoute } from '../../src/core/composer-usage.js';
 import { normalizeSettings } from '../../src/core/settings.js';
 import { composerUsageText } from '../../src/shared/presentation.js';
-import { composerPlacement, stabilizeComposerAnchor, COMPOSER_ANCHOR_GRACE, COMPOSER_LEFT_SHIFT, COMPOSER_UP_SHIFT } from '../../src/shared/composer-placement.js';
+import { composerPlacement, placeComposerWindow, stabilizeComposerAnchor, COMPOSER_ANCHOR_GRACE, COMPOSER_LEFT_SHIFT, COMPOSER_UP_SHIFT } from '../../src/shared/composer-placement.js';
 import { detectComposerAnchor } from '../../src/shared/composer-anchor.js';
 import { observeWindowsComposer } from '../../src/workers/windows-composer.js';
 
@@ -204,6 +204,44 @@ test('设置默认关闭，只格式化本轮和缓存并跟随不同 DPI 的实
   const display = { screenToDipPoint: p => ({ x: p.x / 1.5, y: p.y / 1.5 }), getDisplayNearestPoint: () => ({ scaleFactor: 1.5 }) };
   assert.deepEqual(composerPlacement(physical, anchor, display), short);
   assert.equal(composerPlacement(frame, { ...anchor, width: 500 }), null);
+});
+
+// 复现 Windows 托管机把请求的 32 像素高工具窗自动撑到 39 像素的情况。
+test('输入栏小窗受系统最小尺寸限制时保留字形对齐与测量结果，移动和缩放后仍能调整', () => {
+  const frame = { x: 0, y: 24, width: 1024, height: 680 };
+  const anchor = { left: 218 / 1024, right: 724 / 1024, y: 637.5 / 680, width: 1024, height: 680, scale: 1.15 };
+  const target = composerPlacement(frame, anchor, undefined, 152);
+  let bounds = { x: 0, y: 0, width: 240, height: 39 }, calls = 0;
+  const window = {
+    // 以值拷贝模拟 Electron 的原生窗口读写，不能靠修改返回对象伪造尺寸变化。
+    getBounds: () => ({ ...bounds }),
+    // 系统会在实际设置时限制宽度和高度。
+    setBounds(value) {
+      calls++;
+      bounds = { ...value, width: Math.max(136, value.width), height: Math.max(39, value.height) };
+    },
+  };
+  assert.equal(target.bounds.height, 32);
+  const first = placeComposerWindow(window, target);
+  assert.equal(first.resized, true);
+  assert.equal(bounds.height, 39);
+  assert.equal(bounds.x + bounds.width, target.bounds.x + target.bounds.width);
+  assert.equal(bounds.y + bounds.height / 2 + first.centerOffset, frame.y + 637.5 - COMPOSER_UP_SHIFT * anchor.scale);
+  const writes = calls;
+  const stable = placeComposerWindow(window, target, first);
+  assert.equal(stable.resized, false);
+  assert.equal(calls, writes);
+  const moved = placeComposerWindow(window, composerPlacement({ ...frame, x: 80, y: 30 }, anchor, undefined, 152), stable);
+  assert.equal(moved.resized, false);
+  assert.equal(bounds.x, first.bounds.x + 80);
+  assert.equal(bounds.y, first.bounds.y + 6);
+  const narrow = placeComposerWindow(window, composerPlacement(frame, anchor, undefined, 96), moved);
+  assert.equal(bounds.width, 136);
+  assert.equal(bounds.x + bounds.width, target.bounds.x + target.bounds.width);
+  const enlarged = placeComposerWindow(window, composerPlacement(frame, { ...anchor, scale: 2 }, undefined, 216), narrow);
+  assert.equal(enlarged.resized, true);
+  assert.equal(bounds.height, 52);
+  assert.equal(bounds.width, 216);
 });
 
 // 合成独立的灰度工具栏图，麦克风是通用几何笔画，测试不使用用户截图或产品素材。

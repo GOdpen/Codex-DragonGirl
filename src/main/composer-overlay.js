@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { useNativeComposerCapture } from '../core/platform.js';
 import { followWindowFloating, followWindowFrame } from '../shared/follow-window.js';
-import { composerPlacement, nearComposerAnchor, stabilizeComposerAnchor, COMPOSER_ANCHOR_GRACE, COMPOSER_LEFT_SHIFT } from '../shared/composer-placement.js';
+import { composerPlacement, placeComposerWindow, nearComposerAnchor, stabilizeComposerAnchor, COMPOSER_ANCHOR_GRACE, COMPOSER_LEFT_SHIFT } from '../shared/composer-placement.js';
 import { composerUsageText } from '../shared/presentation.js';
 import { Companion } from './companion.js';
 import { recoverWindowRenderer } from './window-recovery.js';
@@ -73,7 +73,7 @@ export class ComposerOverlay {
     };
     ipcMain.on('dg:composer-anchor', this.onAnchor);
     ipcMain.on('dg:composer-measured', this.onMeasured);
-    this.onDisplayChange = () => this.sync();
+    this.onDisplayChange = () => { this.placement = null; this.sync(); };
     for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, this.onDisplayChange);
   }
 
@@ -215,6 +215,7 @@ export class ComposerOverlay {
     if (process.platform === 'darwin') window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
     Companion.auxiliaryWindows.add(window);
     this.window = window;
+    this.placement = null;
     this.ready = false;
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     window.webContents.on('will-navigate', event => event.preventDefault());
@@ -284,27 +285,26 @@ export class ComposerOverlay {
       this.anchor = this.pendingAnchor = null;
     }
     if (!this.ready || !this.window || this.window.isDestroyed() || !this.anchor) { this.hide(); this.setStatus('waiting-anchor'); return; }
-    const base = composerPlacement(this.target.frame, this.anchor, screen);
+    const base = composerPlacement(this.target.frame, this.anchor, screen, this.preferredWidth);
     if (!base) {
       this.hide();
       this.setStatus((this.anchor.right - this.anchor.left) * this.anchor.width < (65 + COMPOSER_LEFT_SHIFT) * this.anchor.scale ? 'waiting-space' : 'waiting-anchor');
       return;
     }
     const window = this.window;
+    // 以系统实际给出的窗口为准，尺寸受限时字形仍应对准输入栏，遮挡判断也使用真实范围。
+    this.placement = placeComposerWindow(window, base, this.placement);
+    const { bounds, resized, centerOffset } = this.placement;
+    if (resized) this.textFits = null;
     // 字号可以取整以减轻抖动，捕获字形的遮罩必须保留视频像素与窗口逻辑像素的真实比例。
     const content = { text: composerUsageText(this.usage), scale: Math.round(base.scale * 50) / 50,
       captureRatio: this.anchor.scale / base.scale, dark: this.anchor.dark,
-      centerOffset: Math.round(base.centerOffset * 4) / 4 };
+      centerOffset: Math.round(centerOffset * 4) / 4 };
     const key = JSON.stringify(content);
     if (key !== this.contentKey) {
       this.contentKey = key; this.textFits = null;
       window.webContents.send('dg:composer-content', { ...content, revision: ++this.contentRevision });
     }
-    // 使用文字尺寸收紧透明窗，同时保持右边缘紧贴同一上下文圆环锚点。
-    const { bounds } = composerPlacement(this.target.frame, this.anchor, screen, this.preferredWidth) || base;
-    const current = window.getBounds();
-    if (bounds.width !== current.width || bounds.height !== current.height) this.textFits = null;
-    if (Object.keys(bounds).some(key => bounds[key] !== current[key])) window.setBounds(bounds);
     if (this.textFits === false) { this.hide(); this.setStatus('waiting-space'); return; }
     const owned = Companion.ownedWindowIds();
     const region = this.target.frame.physicalBounds ? screen.dipToScreenRect(null, bounds) : bounds;
