@@ -61,6 +61,17 @@ async function launch(scale) {
 
 // 逐行比较两个隔离窗口的实际着色像素，包含龙角、椭圆和两颗小泡；透明角落不会被算成碰撞。
 async function paintedGap() {
+  // 角色页和气泡页独立合成。气泡已经翻到下方时，角色页可能还在显示移到顶边前的布局。
+  const pet = application.windows().find(view => view.url().endsWith('/character.html'));
+  const expected = await application.evaluate(() => globalThis.__dragonGirlTest.characterModel().rect);
+  await pet.waitForFunction(rect => {
+    const character = document.getElementById('character');
+    // 待机呼吸会改变变换后的边框，只用布局坐标判断渲染器是否收到了新位置。
+    const box = { x: character.offsetLeft, y: character.offsetTop, width: character.offsetWidth, height: character.offsetHeight };
+    return character.dataset.flipping === 'false' &&
+      ['x', 'y', 'width', 'height'].every(key => Math.abs(box[key] - rect[key]) <= 1);
+  }, expected, { timeout: 10000 });
+  await pet.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   return application.evaluate(async ({ nativeImage }) => {
     const windows = globalThis.__dragonGirlTest.windows;
     const [dragon, bubble] = await Promise.all(['character', 'bubble'].map(async view => {

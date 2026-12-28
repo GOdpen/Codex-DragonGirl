@@ -29,7 +29,10 @@ async function openPlugins(window = page) {
     page.setDefaultTimeout(8000);
     page.on('pageerror', error => errors.push(error.message));
   }
+  // 关窗重开时原生窗口会先于首份快照出现。等待导航绑定，不能在空页面上抢先点击。
+  await page.locator('#app-version').filter({ hasText: /v\d/ }).waitFor();
   await page.locator('[data-tab="plugins"]').click();
+  await page.locator('[data-tab="plugins"][aria-current="page"]').waitFor();
   const card = page.locator(`[data-plugin="${MATCH3_ID}"]`);
   await card.waitFor();
   return card;

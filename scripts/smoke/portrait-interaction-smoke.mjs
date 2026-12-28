@@ -242,7 +242,7 @@ async function verifyPortrait(sample) {
     };
     delete env.ELECTRON_RUN_AS_NODE;
     const launch = { ...(executablePath ? { executablePath } : {}),
-      args: executablePath ? [] : [root], env, timeout: 30000 };
+      args: [...(executablePath ? [] : [root]), ...(process.env.DG_COMPARE_RASTER === 'cpu' ? ['--disable-gpu-rasterization'] : [])], env, timeout: 30000 };
     await installRoleFixtures(env);
     application = await electron.launch(launch);
     // 单独记录测试窗口的正常关闭与渲染器异常，便于区分素材断言失败和桌面窗口被关闭。
@@ -279,6 +279,9 @@ async function verifyPortrait(sample) {
       const contents = globalThis.__dragonGirlApp.companion.windows.get('character').webContents;
       await contents.loadURL(contents.getURL());
     });
+    // 主进程导航完成和调试会话接入新渲染上下文是两件事，等新文档的解码探针已生效再读取状态。
+    await page.waitForFunction(() => document.readyState === 'complete' && Array.isArray(window.__portraitDecodes),
+      null, { timeout: 15000 });
     assert.ok(await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches));
     await application.evaluate(() => {
       const { companion, dashboard } = globalThis.__dragonGirlApp;

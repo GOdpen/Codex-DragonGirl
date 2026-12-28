@@ -193,21 +193,29 @@ async function verifyOmuriceRender() {
     return { fixed, smiling, mouthless, hasLeft: left > 20 * areaScale, hasRight: right > 20 * areaScale,
       emptyRight: right === 0, hasTip: tip > 10 * areaScale, verticalFlow, bottle, largeBottle, sauceTop };
   }, EYE_ARTWORK);
+  // 虚拟桌面可能在两次取样之间跳过整段酱流。逐步推进浏览器时钟，保持原动画、颜色和位置断言。
+  async function sampleUntil(check, message, duration) {
+    for (let elapsed = 0; elapsed < duration; elapsed += 50) {
+      await page.clock.fastForward(50);
+      if (await check()) return;
+    }
+    throw new Error(message);
+  }
   let leftBottle;
-  await until(async () => {
+  await sampleUntil(async () => {
     const { smiling, hasLeft, emptyRight, verticalFlow, bottle, largeBottle } = await frame();
     if (hasLeft) assert.equal(smiling, true, '画爱心时没有显示眯眼笑脸');
     if (!hasLeft || !emptyRight || !verticalFlow || !largeBottle || bottle === null || bottle >= .48) return false;
     leftBottle = bottle;
     return true;
   }, '悬空的酱瓶没有把可见的酱流挤到爱心左半边', 1400);
-  await until(async () => {
+  await sampleUntil(async () => {
     const { fixed, smiling, hasLeft, hasRight, hasTip, bottle } = await frame();
     assert.equal(fixed, true, '蛋包饭改变了人物的底部位置或画布高度');
     assert.equal(smiling, true, '画爱心时丢失了眯眼笑脸');
     return hasLeft && hasRight && hasTip && bottle !== null && bottle > leftBottle + .045;
   }, '悬空的酱瓶没有沿爱心底尖画到右半边', 2300);
-  await until(async () => {
+  await sampleUntil(async () => {
     const { smiling, mouthless, hasLeft, hasRight, hasTip, bottle, sauceTop } = await frame();
     return smiling && mouthless && hasLeft && hasRight && hasTip && bottle === null && sauceTop < .853;
   }, '收瓶后蛋皮中上部没有显示完整爱心', 1700);
@@ -342,6 +350,12 @@ try {
     assert.deepEqual(opened.bounds, before.bounds, '右键菜单改变了人物原生窗口，可能先显示一帧旧坐标');
     await verifyNativeMenu(opened);
 
+    // 仅菜单最后一个动作按帧验证。菜单仍由操作系统弹出，后续文字播放和交互恢复真实时间。
+    if (name === 'omurice') {
+      const now = Date.now();
+      await page.clock.install({ time: now });
+      await page.clock.pauseAt(now + 2000);
+    }
     // 在同一次主进程检查中观察展开状态和输入保护，避免菜单已被系统关闭后才读取输入。
     const expanded = await application.evaluate((_, label) => {
       const c = globalThis.__dragonGirlTest, menu = c.contextMenu;
@@ -363,16 +377,19 @@ try {
     // 蛋包饭开头的挤酱动作很短。先读取画布，再启动耗时的系统菜单探针，避免漏掉首段动画。
     if (process.platform === 'darwin' && name !== 'omurice') await until(() => nativeMenus().length === 0, '原生菜单关闭动画没有结束');
     assert.deepEqual((await snapshot()).bounds, before.bounds, '菜单关闭后没有恢复角色小窗口');
-    await until(() => page.locator('#character').getAttribute('data-expression').then((value) => value === name), `${label}没有播放`);
+    await until(async () => {
+      if (name === 'omurice') await page.clock.fastForward(25);
+      return await page.locator('#character').getAttribute('data-expression') === name;
+    }, `${label}没有播放`);
     if (newEyes.some(([, id]) => id === name)) {
       const face = page.locator('#dragon-expression');
       assert.equal(await face.isVisible(), true, `${label}没有显示合成画面`);
       assert.equal(await page.locator('.eye-layer:not([hidden])').count(), 0, `${label}仍叠加视线画布`);
       if (name === 'omurice') {
-        await verifyOmuriceRender();
+        try { await verifyOmuriceRender(); }
+        finally { await page.clock.resume(); }
         if (process.platform === 'darwin') await until(() => nativeMenus().length === 0, '原生菜单关闭动画没有结束');
-      }
-      else await verifyDragonEyeRender(name);
+      } else await verifyDragonEyeRender(name);
     }
     if (name === 'prayer') {
       // 白衣合成整张立绘，其余服装只叠加眼睑。两种模式都只显示一层脸。
@@ -409,7 +426,18 @@ try {
     return settings;
   });
   await openMenu();
-  const prayerStarted = Date.now();
+  // 从真实打字开始到最后一个字结束计时，排除跨进程调用及截图传输的等待时间。
+  await bubble.evaluate(() => {
+    const timing = window.prayerTiming = {};
+    const observer = new MutationObserver(() => {
+      if (document.body.dataset.typing) timing.start ??= performance.now();
+      else if (timing.start !== undefined) {
+        timing.duration = performance.now() - timing.start;
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-typing'] });
+  });
   await application.evaluate(() => {
     const c = globalThis.__dragonGirlTest, menu = c.contextMenu;
     const index = menu.items.findIndex((item) => item.label === '切换角色');
@@ -484,7 +512,7 @@ try {
   // 让真实计时走到最后一个字；没有 Codex 宿主时仍完整打完并自动收势、关气泡。
   await until(() => message.textContent().then((value) => value === prayerText()), '祷文没有完整打完', 45000);
   await until(() => bubble.locator('body').getAttribute('data-typing').then((value) => value === null), '最后一个字渐显后没有结束打字');
-  const prayerTypingMs = Date.now() - prayerStarted;
+  const prayerTypingMs = await bubble.evaluate(() => window.prayerTiming.duration);
   assert.ok(prayerTypingMs >= 19500 && prayerTypingMs <= 22000, `默认祷文播放耗时 ${prayerTypingMs} ms，超出二十秒的验收范围`);
   await until(() => character.getAttribute('data-expression').then((value) => value === null), '祷文打完后没有恢复原画');
   assert.equal(await energy.isVisible(), false, '收势后光效仍在播放');
@@ -537,6 +565,8 @@ try {
   // 主动收起必须关闭菜单并释放输入，重新叫出时不重放旧表情。
   await openMenu();
   const beforeHide = await snapshot();
+  // AppKit 弹出层异步创建，先验证已实际展开，再触发收起动作。
+  await verifyNativeMenu(beforeHide);
   await application.evaluate(() => globalThis.__dragonGirlTest.hide());
   await until(async () => !(await snapshot()).menuOpen, '收起角色没有关闭菜单');
   const hidden = await snapshot();
@@ -565,6 +595,9 @@ try {
   await until(() => page.locator('#character').getAttribute('data-expression').then((value) => value === null), '收起后没有结束祈祷');
   await application.evaluate(() => globalThis.__dragonGirlTest.show());
   assert.equal(await page.locator('#character').getAttribute('data-expression'), null);
+  // 等待原生窗口和渲染器都已恢复可见，不能把仍处于隐藏状态的窗口当成一次有效右击。
+  await page.waitForFunction(() => document.visibilityState === 'visible', null, { timeout: 10000 });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   // 四角连续开关必须保持人物窗口与屏幕位置不变，尤其覆盖靠右时菜单向左展开的情况。
   for (const corner of [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }]) {
     await application.evaluate((_, corner) => {

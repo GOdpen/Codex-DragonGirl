@@ -18,10 +18,28 @@ async function portraitDigest(locator) {
 
 // 截取实际缩放后的头部，防止原版与换装使用不同渲染方式导致细线变锐。
 async function displayedHead(pet) {
-  await pet.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  const { x, y, width, height } = await pet.locator('#character').boundingBox();
-  const clip = { x: Math.ceil(x), y: Math.ceil(y), width: Math.floor(width - 1), height: Math.floor(height * 0.69) };
-  return pet.screenshot({ clip, omitBackground: true, scale: 'css' });
+  // 五官层隐藏与系统合成画面更新不一定同帧。前后两次基准都要求实际截图连续稳定。
+  await pet.waitForFunction(() => !document.querySelector('.kanna-face:not([hidden])') &&
+    !document.querySelector('#character[data-kanna-frame]') && document.getElementById('portrait').getBoundingClientRect().width > 0 &&
+    !document.querySelector('.stage[data-cue]'), null, { timeout: 15000 });
+  let previous;
+  for (let i = 0; i < 12; i++) {
+    await pet.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    const { x, y, width, height } = await pet.locator('#character').boundingBox();
+    const clip = { x: Math.ceil(x), y: Math.ceil(y), width: Math.floor(width - 1), height: Math.floor(height * 0.69) };
+    const current = await pet.screenshot({ clip, omitBackground: true, scale: 'css' });
+    if (previous?.equals(current)) {
+      console.log('头部取样', await pet.evaluate(() => {
+        const c=document.querySelector('#character'), img=document.querySelector('#portrait');
+        const rc=img.getBoundingClientRect(), cs=getComputedStyle(c);
+        return { outfit:img.dataset.outfit, view:[rc.x, rc.y, rc.width,rc.height], matrix:cs.transform,
+          filter:cs.filter, scale:window.devicePixelRatio, stage:document.querySelector('.stage').dataset.status, window:[screenX,screenY] };
+      }));
+      return current;
+    }
+    previous = current;
+  }
+  throw Error('固定姿势下未得到连续一致的头部截图');
 }
 
 // 截图按预乘透明度比较，避免近透明像素转成 PNG 时把一档舍入放大成明显的 RGB 差值。
@@ -36,18 +54,24 @@ async function displayedHeadDifference(pet, before, after) {
       head.close();
       return context.getImageData(0, 0, surface.width, surface.height);
     }));
-    if (a.width !== b.width || a.height !== b.height) return 255;
-    let largest = 0;
+    if (a.width !== b.width || a.height !== b.height) throw Error('换装前后的头部截图尺寸不一致');
+    let largest = 0, changed = 0, peak;
     for (let i = 0; i < a.data.length; i += 4) {
       const alphaA = a.data[i + 3], alphaB = b.data[i + 3];
-      largest = Math.max(largest, Math.abs(alphaA - alphaB));
+      let delta = Math.abs(alphaA - alphaB);
       for (let channel = 0; channel < 3; channel++) {
         const left = Math.round(a.data[i + channel] * alphaA / 255);
         const right = Math.round(b.data[i + channel] * alphaB / 255);
-        largest = Math.max(largest, Math.abs(left - right));
+        delta = Math.max(delta, Math.abs(left - right));
+      }
+      if (delta > 1) changed++;
+      if (delta > largest) {
+        largest = delta;
+        peak = { x: i / 4 % a.width, y: Math.floor(i / 4 / a.width),
+          before: [...a.data.slice(i, i + 4)], after: [...b.data.slice(i, i + 4)] };
       }
     }
-    return largest;
+    return { largest, changed, peak };
   }, [before.toString('base64'), after.toString('base64')]);
 }
 
@@ -119,6 +143,10 @@ export async function verifyKannaOutfits(pet, dashboard, clickMenu, data, artifa
   const originalOption = options.getByRole('button', { name: '原版服饰', exact: true });
   assert.equal(await originalOption.getAttribute('aria-pressed'), 'true');
   const originalDigest = await portraitDigest(pet.locator('#portrait'));
+  // 原版与新服饰都在相同的失败动作结束后采样，避免把上一项的点头、呼吸或临时高亮当作衣料差异。
+  await clickMenu('失败', '动作');
+  await pet.locator('#character[data-kanna-frame="sad"]').waitFor();
+  await pet.locator('.kanna-face:not([hidden])').waitFor({ state: 'hidden' });
   const originalHead = await displayedHead(pet);
   const changedPixels = [];
 
@@ -153,7 +181,7 @@ export async function verifyKannaOutfits(pet, dashboard, clickMenu, data, artifa
     // 通过应用内设置固定身体和视线，等真实眨眼完全睁开再比较头部。
     await pet.locator('.kanna-face:not([hidden])').waitFor({ state: 'hidden' });
     const difference = await displayedHeadDifference(pet, originalHead, await displayedHead(pet));
-    assert.ok(difference <= 1, name + '在实际桌宠尺寸下改变了头部线条，最大通道差 ' + difference);
+    assert.ok(difference.largest <= 1, name + '在实际桌宠尺寸下改变了头部线条 ' + JSON.stringify(difference));
   }
 
   await originalOption.click();

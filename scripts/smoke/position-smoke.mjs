@@ -29,10 +29,13 @@ async function until(check, message) {
 // 每次启动使用相同隔离数据和模拟窗口，验证磁盘恢复而非内存留存。
 async function launch() {
   application = await electron.launch({ ...(executablePath ? { executablePath, args: [] } : { args: [root] }), env, timeout: 60000 });
+  // 真实窗口刚建立时尚未绑定设置事件，必须等首份快照完成，所有控件操作也要有超时。
+  application.context().setDefaultTimeout(15000);
   await until(() => application.evaluate(() => globalThis.__dragonGirlApp?.monitor.instances.length === 1), '测试实例未就绪');
   await until(() => application.evaluate(() => globalThis.__dragonGirlApp.dashboard.latest?.instances.length === 1 && !globalThis.__dragonGirlApp.dashboard.updating), '实例尚未发布到管理页');
   await until(() => application.windows().some((view) => view.url().endsWith('/dashboard.html')), '管理页未就绪');
   page = application.windows().find((view) => view.url().endsWith('/dashboard.html'));
+  await page.locator('#app-version').filter({ hasText: /v\d/ }).waitFor();
   await application.evaluate(async ({ screen }, home) => {
     const { monitor, dashboard } = globalThis.__dragonGirlApp;
     const area = screen.getPrimaryDisplay().workArea;
@@ -123,6 +126,7 @@ async function verifyDashboardWindow() {
   }
   // 用实际渲染的按钮验证窄窗底部仍能保存；只看原生窗口的宽高会漏掉内容裁切。
   const smallPage = application.windows().find(view => !view.isClosed() && view.url().endsWith('/dashboard.html'));
+  await smallPage.locator('#app-version').filter({ hasText: /v\d/ }).waitFor();
   await smallPage.locator('.main-nav [data-tab="settings"]').click();
   const save = smallPage.locator('#save-settings');
   await save.scrollIntoViewIfNeeded();
@@ -252,8 +256,11 @@ try {
   await launch();
   assert.deepEqual(await offset(), { x: 1, y: 1 });
   await verifySharedHome();
+  console.log('位置恢复与多进程切换通过，检查小屏管理窗口');
   await verifyDashboardWindow();
+  console.log('检查加载时中断并再次打开');
   await verifyInterruptedOpen();
+  console.log('检查角色、气泡和管理窗口渲染进程恢复');
   await verifyRendererRecovery();
   await fs.mkdir(path.join(root, '.artifacts'), { recursive: true });
   const report = { passed: true, checks: ['旧偏好草稿不覆盖新位置', '重启恢复跟随锚点与真实摆放', '拖动后立即退出仍保存', '重启后九段内置音效可用且没有下载',

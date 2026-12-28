@@ -296,15 +296,26 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.waitForFunction(() => window.snowAudit.timers === 1);
   await page.locator('[data-tab="overview"]').click();
-  await app.evaluate(() => {
+  await app.evaluate(({ app }) => {
     const win = globalThis.__dragonGirlApp.dashboard.window;
+    // 隔离桌面上从最小化恢复后，macOS 可能只恢复了窗口而应用仍在后台。
+    if (process.platform === 'darwin') app.focus({ steal: true });
     win.focus();
     win.once('closed', () => console.warn('[snow-audit] 原生管理窗口已关闭'));
   });
+  // 确认真正的前台状态，等待反复创建和销毁画布产生的临时对象回收后再测连续负载。
+  await page.waitForFunction(() => document.hasFocus() && !document.hidden, null, { timeout: 5000 });
+  await memory();
+  await delay(2000);
   console.log('原生隐藏、最小化、恢复和减少动态效果验证通过。');
 
   // 在最高负载下真实运行一分钟，每十五秒记录回收后的内存和主线程占用。
   await session.send('Performance.enable');
+  // 在同一个渲染器里记录无绘制任务的调度频率，帮忙区分托管桌面忙碌和绘图变慢。
+  await page.evaluate(() => {
+    window.referenceCount = 0;
+    window.referenceTimer = setInterval(() => window.referenceCount++, 50);
+  });
   // 主线程忙碌时间包括界面、脚本和绘制提交。
   const metrics = async () => Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
   // 强制 GC 会暂停渲染器。每段独立计量真实运行的 15 秒，回收和内存检查放在两段之间。
@@ -322,7 +333,11 @@ try {
     report.runningMemory.push(await memory());
     console.log('快速档负载采样', sample + 1, report.runningMemory.at(-1).heap);
   }
-  report.load = { seconds: elapsed, frames, meanFrameMs: workMs / frames, rendererBusyPercent: 100 * busy / elapsed };
+  const reference = await page.evaluate(() => {
+    clearInterval(window.referenceTimer);
+    return { ticks: window.referenceCount, focused: document.hasFocus(), hidden: document.hidden };
+  });
+  report.load = { seconds: elapsed, frames, meanFrameMs: workMs / frames, rendererBusyPercent: 100 * busy / elapsed, reference };
   assert.ok(frames > elapsed * 12, JSON.stringify(report.load));
   assert.ok(report.runningMemory.at(-1).heap - report.runningMemory[0].heap < 1024 * 1024, JSON.stringify(report.runningMemory));
   console.log('快速档六角雪花持续运行', JSON.stringify(report.load));

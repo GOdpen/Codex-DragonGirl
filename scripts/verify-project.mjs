@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { waitForTestExit } from './test-process.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const artifacts = path.join(root, '.artifacts/project-audit');
@@ -56,30 +57,33 @@ if (!Array.isArray(suite) || !suite.length) throw Error('无效的桌面验收�
 // 桌面检查串行运行，避免测试窗口互抢焦点；独立检查失败后仍继续收集其他结果。
 async function verify(name, args) {
   const started = Date.now();
-  let output = '';
-  const child = spawn(process.execPath, args, { cwd: root, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
-  child.stdout.setEncoding('utf8');
-  child.stderr.setEncoding('utf8');
-  child.stdout.on('data', (data) => { output += data; });
-  child.stderr.on('data', (data) => { output += data; });
-  const timer = setTimeout(() => child.kill(), 240000);
+  console.log('开始验收', name);
+  // 直接写入单项日志。即使 Electron 的后代进程仍持有输出描述符，也不会阻止父任务结束。
+  const file = path.join(artifacts, `${name}.log`);
+  const output = await fs.open(file, 'w', 0o600);
   let result;
   try {
-    result = await new Promise((resolve) => {
-      child.once('error', (error) => resolve({ code: -1, error: error.message }));
-      child.once('close', (code, signal) => resolve({ code, signal }));
-    });
-  } finally { clearTimeout(timer); }
-  await fs.writeFile(path.join(artifacts, `${name}.log`), output);
-  const passed = result.code === 0;
+    const child = spawn(process.execPath, args, { cwd: root, env: process.env, stdio: ['ignore', output.fd, output.fd] });
+    result = await waitForTestExit(child);
+  } finally {
+    await output.close();
+  }
+  if (result.timedOut) console.error('单项验收超过四分钟', name);
+  const passed = !result.timedOut && result.code === 0;
   console.log(`${passed ? '✓' : '✗'} ${name} · ${((Date.now() - started) / 1000).toFixed(1)} 秒`);
-  if (!passed) console.error(output.slice(-4000) || result.error);
+  if (!passed) console.error((await fs.readFile(file, 'utf8')).slice(-4000) || result.error || result.signal);
   return { name, passed, ...result, milliseconds: Date.now() - started };
 }
 
 const results = [];
-for (const [name, args] of suite) results.push(await verify(name, args));
-const passed = results.every((result) => result.passed);
-await fs.writeFile(path.join(artifacts, 'verification.json'), JSON.stringify({ passed, platform: process.platform, selection, results }, null, 2));
+// 每个步骤结束立即保存，运行器如被中止，已完成项仍可核查。缺项永远不能通过。
+let passed = false;
+for (const [name, args] of suite) {
+  results.push(await verify(name, args));
+  passed = results.length === suite.length && results.every((result) => result.passed);
+  await fs.writeFile(path.join(artifacts, 'verification.json'), JSON.stringify({
+    passed, platform: process.platform, selection, expected: suite.length, results,
+  }, null, 2));
+}
 console.log(`项目检查${passed ? '全部通过' : '存在失败'}：${results.filter((result) => result.passed).length} / ${results.length}，日志位于 .artifacts/project-audit/。`);
 if (!passed) process.exitCode = 1;
