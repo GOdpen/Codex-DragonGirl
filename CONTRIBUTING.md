@@ -4,10 +4,26 @@
 
 ## 开发与检查
 
+### 工作桌面上的检查
+
+本机默认不启动桌面验收。首次检查前用 `node scripts/tools/fetch-reference-audio.mjs --offline` 从仓库内的固定 Git 对象准备音效缓存。日常运行 `npm run check` 和 `npm run test:quiet`。普通终端里的 `npm test` 同样保持静默。测试报告会列出未执行的原生用例，平台不适用和需要独立测试桌面是两种不同的原因。
+
+消消乐页面可另跑 `npm run test:match3:headless`。首次使用可用 `npx playwright install --only-shell chromium` 安装无头运行时。该测试读取当前源码生成的插件文件，以静音的内存棋局检查布局、重玩、冰封换位限制、碎冰、补位和音效调度。它无法验证 Electron 窗口层级、宿主通信或真实扬声器。无头启动失败时禁止改用有界面模式。
+
+### 独立桌面上的验收
+
+GitHub 托管运行器可执行桌面测试。独立测试机的管理员可在专用测试会话中设置 `DRAGONGIRL_TEST_DESKTOP=isolated`。不要在日常工作机设置该值。普通 CI 标志和临时用户目录都不足以隔离输入焦点。`npm run test:quiet` 在任何环境均保持静默。
+
+- `npm run test:isolated` 运行全部适用于当前平台的单元测试。直接执行桌面专项或 `npm run verify:project` 时，若没有独立桌面，命令会在启动前失败。macOS 只核对已构建的归档可用 `npm run verify:package -- --archives-only`。
+- PR 和 `main` 推送会触发各平台日常工作流。`codex/release-v*` 候选分支会并行运行「三端桌面专项验收」和「三端发布包」。专项工作流合入默认分支后，也可在 Actions 手动选择已推送的分支。运行记录和报告对应所选提交，不包含工作区未推送的改动。
+- macOS 输入栏实际捕获需在已获录屏权限的独立 Mac 运行 `npm run test:composer`。Windows 工作流覆盖模拟宿主切换和原生采样，特定 Windows 11 版本的虚拟桌面延迟仍需在相应系统测量。
+
+### 修改代码
+
 1. 在独立分支修改，保留已有的 npm 入口。方法和重要逻辑写中文注释。界面文案同步维护 [locales](locales) 下的六个语言文件。
 2. 安装依赖后运行 `npm run check`，检查语法、版本、官方注册表与示例。单个插件可用 `npm run check:plugin -- examples/plugins/focus` 或传入 ZIP 路径。
-3. 从 [tests](tests) 选择对应业务目录增加 `*.test.js`。共用夹具放到 `tests/fixtures`。运行 `npm test`，该命令与全量验收共用递归测试清单。
-4. 交互改动增加 [桌面验收](scripts/smoke)。使用独立的临时账号与数据目录，清理测试窗口和临时文件。执行 `npm run verify:project`。输入栏功能还须单独运行 `npm run test:composer`。
+3. 从 [tests](tests) 选择对应业务目录增加 `*.test.js`。共用夹具放到 `tests/fixtures`。macOS 与 Windows 原生单测使用 [desktopSkip](scripts/test-environment.mjs) 按平台与环境报告跳过原因。
+4. 交互改动增加 [桌面验收](scripts/smoke)。会启动应用或操作系统桌面的脚本先导入 `../require-test-desktop.mjs`。使用独立的临时账号与数据目录，清理测试窗口和临时文件。
 5. 原生构建脚本在 [scripts/build](scripts/build)，打包和成品核对在 [scripts/release](scripts/release)，开发工具在 [scripts/tools](scripts/tools)。macOS 和 Windows 需要先运行 `npm run build:native`。保持脚本入口与工作流、启动器、文档一致。
 
 ## 验证旧版兼容

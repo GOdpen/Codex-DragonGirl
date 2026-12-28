@@ -22,7 +22,9 @@
 
 - **龙娘插件**支持一键安装官方插件和导入本机 ZIP。已安装的官方插件会自动检查兼容更新，下载失败时保留原版本，安装完成后可离线使用。打开「龙娘插件 → 喝水提醒 → 安装并启用」，按需修改间隔、时段、星期及每次饮水量。插件提醒以龙娘头顶的原版椭圆气泡显示，可与系统用量气泡同时出现。重叠时先弹出的气泡在上层，点下层露出的部分只会将它置顶。即使点到按钮，也要再点一次才会打卡。点击「喝过啦」或从桌宠右键菜单打卡，可在插件详情中查看估算饮水量、修改记录时间与水量、删除及补记。停用保留记录。卸载时可选择保留数据供重装恢复，或永久删除。
 - **龙娘消消乐**是可选安装的官方插件。打开「龙娘插件」，在消消乐卡片上安装并启用，再点击「开始游戏」。在 8×8 棋盘上拖动或点选相邻棋子，用飞梭、龙娘祝福和龙焰徽章离线闯关。棋局自动保存在本机，关窗或停用后可续玩。「重玩此关」保留关数和累计得分。开启防老板模式后，按 `Esc` 可遮住棋盘并静音，再按一次恢复。
+  - 开局、重玩和顶部补位时，每颗新棋子有 5% 的概率带单层冰、3% 带双层冰、3% 为道具，其余为普通棋子。冰封棋子不能交换，下方出现空位时会带冰落下。用同色连线或道具命中它，每轮可打碎一层冰。最后一层冰和棋子一起消除。
 - **输入栏 Tokens** 默认关闭。macOS 和 Windows 可在「系统设置 → 外观」开启并保存「显示输入栏 Tokens」，查看本轮用量和当前本地对话的缓存命中率。定位时只在本机分析对应 Codex 窗口底部的画面，不保存或上传画面。离开本地对话后停止捕获。macOS 需要屏幕录制权限。
+  Windows 10 和 Windows 11 24H2 之前的版本会自动使用兼容方式，避开可能拖慢虚拟桌面切换的窗口捕获接口。连续捕获失败后会暂停，重新打开对话即可重试。
 - **制作插件**可从[一张图的角色包](examples/plugins/character)、[远眺提醒](examples/plugins/eye-break)或[交互式专注清单](examples/plugins/focus)开始，参考[插件开发文档](docs/plugins/README.md)或 [AI 制作指南](docs/plugins/AI.md)。插件使用本地规则和素材，不能运行作者提供的脚本。
 
 - **桌面陪伴**支持透明背景、鼠标穿透、拖动吸附、缩放、翻转、自定义角色图片与轻点互动。「系统设置 → 外观」可调整「贴边吸附」。「系统设置 → 气泡」可调整「点击时显示气泡」，关闭后也会隐藏任务和额度提醒气泡。修改其中任一开关后，所有实例都会使用该项新设置，包括之后启动的实例。
@@ -207,15 +209,20 @@ npm start
 ```
 
 ```sh
-# 通用检查
-node scripts/tools/fetch-reference-audio.mjs
+# 工作桌面上运行，原生窗口用例会明确标为跳过
+node scripts/tools/fetch-reference-audio.mjs --offline
 npm run check
-npm test
+npm run test:quiet
+# 可选，首次用 npx playwright install --only-shell chromium 准备无头浏览器
+npm run test:match3:headless
+
+# 以下桌面验收仅在 GitHub 托管运行器或独立测试机执行，详见贡献指南
+npm run test:isolated
 npm run test:match3
 # macOS 和 Windows 输入栏专项，macOS 需要为测试应用授予屏幕录制权限
 npm run test:composer
 
-# 完整项目验收（在真实桌面会话运行，测试应用与数据均隔离）
+# 当前系统的项目验收，测试应用与数据均隔离
 npm run verify:project
 
 # Windows x64：在 Windows 或 GitHub Actions 中执行
@@ -252,7 +259,9 @@ npm run verify:package
 
 声音测试使用隔离目录中的原声音效，首次运行测试前需准备上述音效缓存。本机构建输出位于 `output/`，测试报告位于 `.artifacts/`。
 
-发版用 `npm version <版本号> --no-git-tag-version` 同步应用与锁文件。在 GitHub Actions 运行「三端发布包」，或推送 `codex/release-v*` 打包分支。工作流从同一个提交并行构建 Windows x64、Linux x64 和 Apple 芯片版 macOS。macOS CI 校验 DMG、ZIP、签名、架构和内容，完整桌面交互可在本机用 `npm run verify:package` 验收。
+普通终端中的 `npm test` 默认静默。要在远端验收已推送的源码，可在 GitHub Actions 手动运行「三端桌面专项验收」。本机可用 `npm run verify:package -- --archives-only` 核对 macOS 归档，完整交互验收需在独立桌面运行。
+
+发版用 `npm version <版本号> --no-git-tag-version` 同步应用与锁文件。在 GitHub Actions 运行「三端发布包」，或推送 `codex/release-v*` 打包分支。工作流从同一个提交并行构建 Windows x64、Linux x64 和 Apple 芯片版 macOS。macOS CI 校验 DMG、ZIP、签名、架构和内容。
 
 GitHub Release 附件只放安装包。从 Actions 的 `Release` 产物中取出已校验版本、大小和 SHA-256 的 6 个安装包（含便携版），上传到草稿 Release。逐个确认 GitHub 显示的 SHA-256 与本地一致后，由维护者以 `v<版本号>` 标签发布。校验清单（如 `SHA256SUMS.txt`）、构建清单、构建报告和验收报告仅保存在本地或 Actions 的平台产物中。
 

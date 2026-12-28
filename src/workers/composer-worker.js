@@ -1,6 +1,7 @@
 import { parentPort } from 'node:worker_threads';
 import path from 'node:path';
 import { ConversationUsage, findConversationLog, readDesktopThread } from '../core/composer-usage.js';
+import { observeWindowsComposer } from './windows-composer.js';
 
 const POLL_MS = 500;
 const READ_GRACE_MS = 2500;
@@ -8,6 +9,13 @@ const MAX_READERS = 3;
 const readers = new Map();
 let target = null, thread = null, running = false, controller = null;
 let lastMessage = '', searchAfter = 0, routeFailureSince = null, usageFailureSince = null;
+let stopSampler;
+
+// 离开当前路由时同步取消兼容采样，不能让旧窗口的结果进入下一次统计。
+function stopSampling() {
+  stopSampler?.();
+  stopSampler = null;
+}
 
 // 仅当当前对话或数值改变才向主线程传递输出，旧会话的数值不会进入新窗口。
 function publish(usage) {
@@ -17,6 +25,14 @@ function publish(usage) {
   if (key === lastMessage) return;
   lastMessage = key;
   parentPort.postMessage(message);
+  // 只在账本确认有本地数据后启动，数字变化继续复用同一个采样进程。
+  if (!usage) stopSampling();
+  else if (target.nativeHost && !stopSampler) {
+    const generation = target.generation;
+    stopSampler = observeWindowsComposer(target.nativeHost, (anchor, paused) => {
+      parentPort.postMessage({ type: 'anchor', generation, anchor, paused });
+    });
+  }
 }
 
 // 回收不再使用的会话账本，切回最近几个对话时仍可沿用已经解析的完整行。
@@ -93,6 +109,7 @@ function poll() {
 
 // 宿主切换由主进程分配世代号，即使两个实例同时工作也只更新当前宿主。
 parentPort.on('message', message => {
+  stopSampling();
   controller?.abort();
   target = message.home && path.isAbsolute(message.home) ? message : null;
   thread = null;
@@ -101,4 +118,6 @@ parentPort.on('message', message => {
   if (target) { publish(null); poll(); }
 });
 
+// Worker 退出前结束仍在等待宿主绘制的兼容进程。
+process.once('exit', stopSampling);
 setInterval(poll, POLL_MS);

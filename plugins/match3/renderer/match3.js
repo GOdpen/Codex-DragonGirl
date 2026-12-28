@@ -1,6 +1,8 @@
 import { locale, t } from '../../../src/shared/i18n.js';
-import { SIZE, PIECES, ROW, COLUMN, AREA, DRAGON, adjacent, canActivate, levelProgress } from '../shared/match3.js';
+import { SIZE, PIECES, ROW, COLUMN, AREA, DRAGON, adjacent, basePiece, canActivate, iceLayers, isPower,
+  levelProgress, SINGLE_ICE } from '../shared/match3.js';
 import { paintMatch3Effects } from './match3-effects.js';
+import { burstIce, installIceArt, paintIce } from './match3-ice.js';
 
 const assets = '../../plugins/match3/assets/images/';
 const spriteNames = [...PIECES, 'dragon-dash', 'dragon-dash-vertical', 'dragon-girl', 'sun-seal'];
@@ -17,8 +19,8 @@ function inSpan(value, start, end) {
 function pieceName(piece) {
   if (piece === DRAGON) return 'dragon-girl';
   if (piece === AREA) return 'sun-seal';
-  if (piece >= ROW) return 'dragon-dash';
-  return PIECES[piece];
+  if (piece === ROW || piece === COLUMN) return 'dragon-dash';
+  return PIECES[basePiece(piece)];
 }
 
 // 拖动和交换动画使用同一组偏移，邻格从相反方向移动。
@@ -62,6 +64,7 @@ export class Match3View {
     };
     this.generation = 0;
     this.animations = new Set();
+    installIceArt(this.root);
     this.tiles = Array.from({ length: SIZE * SIZE }, (_, index) => this.createTile(index));
     this.board.prepend(...this.tiles);
 
@@ -183,6 +186,8 @@ export class Match3View {
   beginDrag(event, index) {
     if (!event.isPrimary || event.button !== 0 || !this.revision || this.busy || this.drag) return;
     this.cancelRecoil();
+    // 冰封棋子不能成为拖动起点，按下时不捕获指针，也不移动图案。
+    if (iceLayers(this.game.board[index])) return this.rejectIce();
     this.tiles[index].setPointerCapture(event.pointerId);
     this.drag = { index, pointer: event.pointerId, left: event.clientX, top: event.clientY, fraction: 0, moved: false };
   }
@@ -239,6 +244,15 @@ export class Match3View {
     drag.fraction = fraction;
     drag.moved ||= exchange || Math.abs(dx) >= Math.max(dragSlop, source.width * swipeFraction) ||
       Math.abs(dy) >= Math.max(dragSlop, source.height * swipeFraction);
+    // 拖向冰面时不绘制交换预览，也不在松手时给冰封棋子添加回弹动画。
+    if (pair && iceLayers(this.game.board[pair.second])) {
+      drag.pair = null;
+      if (landed || released) {
+        this.takeDrag();
+        this.rejectIce();
+      }
+      return;
+    }
     if (pair) {
       for (const [index, sprite] of pair.sprites.entries()) sprite.style.transform = swapTransform(pair, index, fraction);
       pair.sprites[0].classList.add('match3-dragging');
@@ -299,12 +313,19 @@ export class Match3View {
   // 选好相邻棋子后优先交换，单点飞梭或徽章则在原位触发。
   pick(index) {
     if (!this.revision || this.busy || this.drag) return;
+    if (iceLayers(this.game.board[index])) return this.rejectIce();
     if (adjacent(this.selected, index)) this.swap(this.selected, index);
     else if (canActivate(this.game.board[index])) this.swap(index, index);
     else {
       this.select(index === this.selected ? null : index);
       this.playSound('select');
     }
+  }
+
+  // 冰面本身已说明状态，沿用无效操作短音，清除上次选中且不请求保存。
+  rejectIce() {
+    this.select(null);
+    this.playSound('invalid');
   }
 
   // 拖动和点选交换都只能在上一轮结算完成后发起。
@@ -457,21 +478,27 @@ export class Match3View {
     if (languageChanged || this.displayed?.score !== frame.score || this.displayed?.level !== frame.level ||
         this.displayed?.points !== frame.points) this.paintScore(frame);
     this.displayed = frame;
-    frame.board.forEach((piece, index) => {
-      const tile = this.tiles[index];
-      const changed = tile.dataset.piece !== String(piece);
-      if (!changed && !languageChanged) return;
-      const name = pieceName(piece);
-      const label = [t('match3.' + name)];
-      if (piece === ROW || piece === COLUMN) label.push(t(piece === COLUMN ? 'match3.vertical' : 'match3.horizontal'));
-      tile.setAttribute('aria-label', label.join(' · '));
-      if (!changed) return;
-      tile.dataset.piece = piece;
-      tile.classList.toggle('match3-power', piece >= ROW);
-      // 竖向飞梭使用独立素材，让龙娘头像始终保持正立。
-      const spriteName = piece === COLUMN ? 'dragon-dash-vertical' : name;
-      tile.querySelector('img').src = this.artwork.get(spriteName).src;
-    });
+    frame.board.forEach((piece, index) => this.paintTile(index, piece, languageChanged));
+  }
+
+  // 可单独绘制下落前的破冰中间态，颜色、层数与辅助技术的名称同步更新。
+  paintTile(index, piece, languageChanged = false) {
+    const tile = this.tiles[index];
+    const changed = tile.dataset.piece !== String(piece);
+    if (!changed && !languageChanged) return;
+    const name = pieceName(piece);
+    const depth = iceLayers(piece);
+    const label = [t('match3.' + name)];
+    if (depth) label.push(t(depth === 2 ? 'match3.doubleIce' : 'match3.singleIce'));
+    if (piece === ROW || piece === COLUMN) label.push(t(piece === COLUMN ? 'match3.vertical' : 'match3.horizontal'));
+    tile.setAttribute('aria-label', label.join(' · '));
+    if (!changed) return;
+    tile.dataset.piece = piece;
+    tile.classList.toggle('match3-power', isPower(piece));
+    paintIce(tile, depth);
+    // 竖向飞梭使用独立素材，让龙娘头像始终保持正立。
+    const spriteName = piece === COLUMN ? 'dragon-dash-vertical' : name;
+    tile.querySelector('img').src = this.artwork.get(spriteName).src;
   }
 
   // 固定提示栏始终存在，只更新内容，较早的计时器不能清除新消息。
@@ -567,11 +594,11 @@ export class Match3View {
     for (const [index, round] of rounds.entries()) {
       if (!current()) return;
       const reduced = reducedMotion.matches;
-      const { cues, lead } = paintMatch3Effects(this.effects, this.tiles, round, reduced);
+      const { cells, cues, lead } = paintMatch3Effects(this.effects, this.tiles, round, reduced);
       if (index) {
         this.notice([[t('match3.combo', { 0: (index + 1).toLocaleString(locale) }), 850]]);
       }
-      if (!cues.size) this.playSound('match');
+      if (!cues.size && !round.cracked.length && !round.broken.length) this.playSound('match');
       for (const [cue, delay] of cues) this.playSound(cue, delay);
       // 道具发光后才消失，未完成的等待也能在离开时直接取消。
       if (lead) {
@@ -581,6 +608,15 @@ export class Match3View {
         if (!current()) return;
       }
       const brief = reduced || reducedMotion.matches;
+      // 同一轮每种冰声只播一次，等待道具的命中时刻再响，避免大范围攻击叠加相同声音。
+      if (round.cracked.length) this.playSound('ice-crack');
+      if (round.broken.length) this.playSound('ice-break', round.cracked.length ? 55 : 0);
+      // 双层变薄的棋子在原位保留，不参加消失动画。碎片从命中位置飞出，再按本轮落点移动棋子。
+      for (const position of round.cracked) {
+        this.paintTile(position, SINGLE_ICE + basePiece(this.displayed.board[position]));
+        if (!brief) burstIce(this.effects, cells[position], true);
+      }
+      if (!brief) for (const position of round.broken) burstIce(this.effects, cells[position], false);
       const cleared = round.cleared.map(position => this.tiles[position]);
       const fading = cleared.map(tile => {
         tile.classList.add('match3-clear');

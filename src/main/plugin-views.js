@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { t, locale } from '../shared/i18n.js';
 import { resolveDashboardTheme } from '../shared/dashboard-theme.js';
 import { MATCH3_ID } from '../shared/plugins.js';
+import { pluginDigest } from '../core/official-channel.js';
 
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp',
@@ -85,6 +86,48 @@ function safeData(value) {
   return JSON.parse(text);
 }
 
+// 只读取有界的普通文件。权限、大小和读盘异常不会进入损坏棋局的恢复流程。
+async function readLegacyBoard(file) {
+  const stat = await fs.lstat(file);
+  if (!stat.isFile() || stat.size > 524288) throw Error(t('plugins.boardReadFailed'));
+  const bytes = await fs.readFile(file);
+  if (bytes.length !== stat.size) throw Error(t('plugins.boardReadFailed'));
+  return bytes;
+}
+
+// 已核对的消消乐版本提供相同的棋局校验接口，用包内已验签的规则在独立沙箱内先验证旧文件。
+async function validateLegacyBoard(pkg, bytes) {
+  const rules = pkg.view.get('plugins/match3/shared/match3.js');
+  if (!rules) throw Error(t('plugins.badPackage'));
+  const { wc, url } = isolatedView(new Map([
+    ['index.html', Buffer.from('<!doctype html><title>Save check</title>')],
+    ['rules.js', rules], ['board.json', bytes],
+  ]));
+  let timer;
+  try {
+    // 只传固定脚本，文件内容由沙箱本地读取。未知的新版存档和运行错误都不能触发新开局。
+    const check = wc.loadURL(url).then(() => wc.executeJavaScript(`(async () => {
+      const { validGame, migrateGame, GAME_VERSION } = await import('./rules.js');
+      const response = await fetch('./board.json');
+      if (!response.ok) throw Error();
+      const text = await response.text();
+      let board;
+      try { board = JSON.parse(text); } catch { return { invalid: true }; }
+      if (board?.version > GAME_VERSION) return { newer: true };
+      if (validGame(board)) return { save: board };
+      const migrated = migrateGame(board);
+      return validGame(migrated) ? { save: migrated } : { invalid: true };
+    })()`));
+    const timeout = new Promise((_, reject) => { timer = setTimeout(reject, 12000); });
+    return await Promise.race([check, timeout]);
+  } catch {
+    throw Error(t('plugins.launchFailed'));
+  } finally {
+    clearTimeout(timer);
+    if (!wc.isDestroyed()) wc.close();
+  }
+}
+
 // 管理窗口里的官方模块视图，主程序不导入插件的任何脚本。
 export class PluginViews {
   // 主程序只持有当前可见页面及安装试运行所需的短期实例。
@@ -101,40 +144,78 @@ export class PluginViews {
       volume: settings.soundEnabled ? Math.max(0, Math.min(1, settings.volume ?? 0.35)) : 0 };
   }
 
-  // 读取旧版独立游戏存档。只有官方消消乐能接收这个特定的旧数据。
+  // 已签名实例使用自己的存档，旧版消消乐才查找外部文件。记录来源以便安装成功后保留原件。
   async saved(pkg, item) {
-    if (item?.state?.save !== undefined) return item.state.save;
-    if (pkg.manifest.id !== MATCH3_ID) return null;
+    if (item?.state?.save !== undefined || item?.state?.signed || pkg.manifest.id !== MATCH3_ID)
+      return { save: item?.state?.save ?? null };
     const locations = [item?.folder, this.dashboard.monitor.directory].filter(Boolean);
     for (const directory of locations) {
       const file = path.join(directory, 'match3.json');
+      let bytes;
       try {
-        const stat = await fs.lstat(file);
-        if (!stat.isFile() || stat.size > 524288) throw Error(t('plugins.badPackage'));
-        return JSON.parse(await fs.readFile(file, 'utf8'));
+        bytes = await readLegacyBoard(file);
       } catch (error) {
-        if (error.code !== 'ENOENT') throw error;
+        if (error.code === 'ENOENT') continue;
+        throw Error(t('plugins.boardReadFailed'));
       }
+      const legacy = { file, instance: directory === item?.folder, digest: pluginDigest(bytes) };
+      // 独立更新的其他版本由各自入口迁移，不能对未经核对的插件假定相同的棋盘格式。
+      if (!['1.0.9', '1.0.10', '1.0.11', '1.1.0'].includes(pkg.entry.version)) {
+        try { return { save: JSON.parse(bytes), legacy }; }
+        catch { throw Error(t('plugins.boardReadFailed')); }
+      }
+      const result = await validateLegacyBoard(pkg, bytes);
+      if (result?.newer) throw Error(t('plugins.newerBoard'));
+      if (result?.invalid === true) return { save: null, legacy, invalid: true };
+      if (!result?.save) throw Error(t('plugins.launchFailed'));
+      return { save: safeData(result.save), legacy };
     }
-    return null;
+    return { save: null };
   }
 
   // 验签后的候选版本先在隐藏沙箱迁移副本，成功后才由安装器提交。
-  async probe(pkg, existing) {
+  async probe(pkg, existing, approval) {
     const item = existing && !existing.state ? await this.store.readItem(existing.folder) : existing;
-    const handle = await this.launch(pkg, item, true);
-    try { return handle.hadSave ? handle.save : undefined; } finally { this.dispose(handle); }
+    const { legacy, save, invalid } = await this.saved(pkg, item);
+    // 用户确认只对同一份损坏文件有效。期间若换回正常存档，优先继续原棋局。
+    if (invalid && (approval?.file !== legacy.file || approval.digest !== legacy.digest)) return { confirmation: legacy };
+    const handle = await this.launch(pkg, item, true, save);
+    try {
+      if (legacy) {
+        if (!handle.didSave || !handle.save) throw Error(t('plugins.launchFailed'));
+        // 试运行期间旧版可能继续落盘，不能用已过时的副本提交新棋局。
+        const current = await readLegacyBoard(legacy.file).catch(() => null);
+        if (!current || pluginDigest(current) !== legacy.digest) throw Error(t('plugins.boardReadFailed'));
+      }
+      return { legacy, recovered: !!invalid, save: legacy || save !== null ? handle.save : undefined };
+    } finally { this.dispose(handle); }
+  }
+
+  // 重装时保留目录可能已移回安装目录。只归档本次读取的原件，不移动安装期间被换入的新文件。
+  async archiveLegacyBoard({ legacy, recovered }, installed) {
+    const file = legacy.instance ? path.join(installed.folder, 'match3.json') : legacy.file;
+    const backup = 'match3-' + (recovered ? 'recovered-' : 'previous-') + randomUUID() + '.json';
+    try {
+      if (pluginDigest(await readLegacyBoard(file)) !== legacy.digest) throw Error(t('plugins.boardReadFailed'));
+      await fs.rename(file, path.join(installed.folder, backup));
+      if (recovered) this.store.warnings.push(t('plugins.match3Recovered'));
+    } catch { this.store.warnings.push(t('plugins.boardReadFailed')); }
   }
 
   // 实例身份由绑定的 WebContents 决定，调用方没有指定其他编号或路径的能力。
-  async launch(pkg, item, probe) {
+  async launch(pkg, item, probe, save = item?.state?.save ?? null) {
     if (!pkg.view || !pkg.entry) throw Error(t('plugins.badSignature'));
-    const save = await this.saved(pkg, item);
-    const handle = { ...isolatedView(pkg.view), id: pkg.manifest.id, save, item, probe, hadSave: save !== null };
+    const handle = { ...isolatedView(pkg.view), id: pkg.manifest.id, save, item, probe };
     const { wc, url, id } = handle;
     const ready = Promise.withResolvers();
-    const failed = () => ready.reject(Error(t('plugins.badPackage') + ' ' + id));
-    const timer = setTimeout(failed, 12000);
+    // 主文档异常可能不会传给隔离的预加载脚本。只报告启动失败，不根据报错正文决定存档处理。
+    const failed = () => ready.reject(Error(t('plugins.launchFailed') + ' ' + id));
+    const initializationError = ({ level, message, frame }) => {
+      if (frame === wc.mainFrame && level === 'error' && message.startsWith('Uncaught ')) failed();
+    };
+    wc.on('console-message', initializationError);
+    // 初始化超时和崩溃不能作为安装包损坏的证据，给首次解码素材的设备留出时间。
+    const timer = setTimeout(failed, 30000);
     wc.ipc.on('dg:isolated-failure', failed);
     wc.ipc.on('dg:isolated-close', () => { if (handle === this.active) this.close(); });
     wc.once('render-process-gone', () => {
@@ -146,7 +227,7 @@ export class PluginViews {
         throw Error(t('plugins.badSignature'));
       if (action === 'ready') { ready.resolve(); return; }
       if (action === 'load') return { ...this.state(), probe, locale, save: handle.save, settings: item?.state.settings ?? pkg.defaults };
-      if (action === 'save' && probe) { handle.save = safeData(data); return; }
+      if (action === 'save' && probe) { handle.save = safeData(data); handle.didSave = true; return; }
       if (probe) throw Error(t('plugins.badPackage'));
       return this.store.run(async () => {
         if (handle.closed || this.store.items.get(id) !== item || !item.state.enabled) throw Error(t('plugins.versionError'));
@@ -163,6 +244,12 @@ export class PluginViews {
         throw Error(t('plugins.badPackage'));
       });
     });
+    // 试运行和首次打开都要在挂入窗口前等待页面就绪。隐藏页节流会挂起图片解码，
+    // 导致页面永远等不到解码完成。只在这段有超时限制的初始化期间允许渲染。
+    const throttled = wc.getBackgroundThrottling();
+    // 导航会创建新的渲染帧，须等到该帧的 DOM 就绪再设置。
+    const startRendering = () => wc.setBackgroundThrottling(false);
+    wc.once('dom-ready', startRendering);
     try {
       await Promise.all([wc.loadURL(url), ready.promise]);
       return handle;
@@ -171,6 +258,10 @@ export class PluginViews {
       throw error;
     } finally {
       clearTimeout(timer);
+      wc.off('dom-ready', startRendering);
+      // 挂到管理窗口之前恢复原策略，最小化和切换桌面后仍由系统正常节流。
+      if (!wc.isDestroyed()) wc.setBackgroundThrottling(throttled);
+      wc.off('console-message', initializationError);
     }
   }
 

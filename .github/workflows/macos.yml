@@ -56,7 +56,7 @@ jobs:
         env:
           DG_PLUGIN_CHANNEL_FILE: ${{ inputs.shared_plugins && format('{0}/plugin-check/plugin-channel.json', runner.temp) || '' }}
         run: npm run package:mac
-      # 完整的原生输入、窗口跟随等桌面场景仍可在本机执行 npm run verify:package。
+      # 完整的原生输入、窗口跟随等桌面场景在独立测试机执行 npm run verify:package。
       - name: 校验两个安装包的版本、内容与签名
         run: npm run verify:package -- --archives-only
       # 运行解包应用，验证实际签名目录、角色插件和旧存档在成品内可用。

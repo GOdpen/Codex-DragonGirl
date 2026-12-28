@@ -36,7 +36,9 @@
     "match3.bossMode": "Boss mode",
     "match3.updating": "Updating",
     "match3.bossModeError": "Could not save the boss mode setting",
-    "match3.controls": "Drag or select adjacent pieces to swap. Tap a Dash or Crest to activate it.",
+    "match3.controls": "Drag or select adjacent pieces to swap. Tap a Dash or Crest to activate it. Frozen pieces can fall but cannot swap. Each hit breaks one layer of ice. The last hit also clears the piece.",
+    "match3.singleIce": "One layer of ice, cannot swap",
+    "match3.doubleIce": "Two layers of ice, cannot swap",
     "match3.red-heart": "Red wing heart",
     "match3.gold-seal": "Yellow dragon square",
     "match3.blue-star": "Blue horn star",
@@ -115,6 +117,12 @@
     "plugins.install": "Install and enable",
     "plugins.badSignature": "Invalid official plugin signature",
     "plugins.badPackage": "Incomplete or incompatible plugin",
+    "plugins.launchFailed": "The plugin could not start. Please try again.",
+    "plugins.invalidBoard": "The old board is incomplete. You can keep the original file and start a new game.",
+    "plugins.recoverBoard": "Keep file and start over",
+    "plugins.newerBoard": "This board needs a newer version of Match 3. Update the plugin to continue. Your file is unchanged.",
+    "plugins.boardReadFailed": "Could not verify the old board. Check that the file is readable and no longer being written.",
+    "plugins.match3Recovered": "Match 3 could not read the old board. The original file was kept and a new board was created.",
     "plugins.repairPending": "Your game and settings are saved. The missing game files will download when you reconnect.",
     "plugins.offline": "The catalog is unavailable. Installed plugins still work.",
     "plugins.autoUpdate": "Installed official plugins update automatically",
@@ -472,6 +480,7 @@
     "ui.composer-status-covered": "Another window covers the composer. The counter will appear when it is visible.",
     "ui.composer-status-ready": "The current conversation's composer has been located.",
     "ui.composer-status-unavailable": "The composer counter is temporarily unavailable. Retrying shortly.",
+    "ui.composer-status-paused": "Capture paused after repeated failures. Leave the conversation and reopen it to retry.",
     "presentation.composer-usage": "Turn {0} · Cache {1}",
     "ui.when-pro-reports-only-a-weekly-quota": "When Pro reports only a weekly quota, add a 5-hour row using the weekly progress.",
     "ui.companion-size": "Companion size",
@@ -1194,6 +1203,13 @@
     "ui.tokens": "Tokens"
   },
   "releases": {
+    "1.10.7": [
+      "Ice in Match 3 and fixes for the composer and alerts",
+      "Match 3 adds one or two layers of ice. Frozen pieces can fall but cannot swap. Matches and power-ups break one layer per round. You can resume existing games.",
+      "On older versions of Windows, the counter uses a different capture method to avoid slowing virtual desktop switches. Capture pauses after repeated failures.",
+      "Alerts now play even when sounds load slowly. DragonGirl also detects pending questions and approvals from the Microsoft Store version of Codex.",
+      "Match 3 checks old boards before importing them. If a file is damaged, you can keep it and start a new game."
+    ],
     "1.10.6": [
       "Official plugins install and update separately. Match 3, water reminders and optional companions download on demand and retain saves and settings.",
       "Import community character ZIP files from Plugins and switch companions, outfits and art styles in Companion settings."

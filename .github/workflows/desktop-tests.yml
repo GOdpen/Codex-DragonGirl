@@ -1,0 +1,70 @@
+name: 三端桌面专项验收
+
+# 候选版本和正式安装包按同一提交并行验收，也可从 Actions 手动选择已推送的分支。
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/release-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      # 与安装包工作流使用同一个旧版本，避免升级验收回退到当前版本的模拟数据。
+      - uses: actions/checkout@v4
+        with:
+          ref: 72356f5700d0e6b0de96fc41a9eb1b7caad197d8
+          path: .artifacts/refactor/v1.10.5
+          persist-credentials: false
+          sparse-checkout: |
+            src
+            assets/plugins
+            locales
+            examples/plugins
+      - name: 准备独立的 X11 桌面和中文字体
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth xdotool x11-utils openbox dbus-x11 fonts-noto-cjk libgtk-3-0t64 libnss3 libgbm1 libasound2t64
+      - run: npm ci
+      - run: node scripts/tools/fetch-reference-audio.mjs --offline
+      - name: 选用运行器自带的 Xcode
+        if: runner.os == 'macOS'
+        run: echo "DEVELOPER_DIR=$(xcode-select -p)" >> "$GITHUB_ENV"
+      - name: 编译原生窗口桥与启动助手
+        if: runner.os != 'Linux'
+        run: npm run build:native
+      - name: 验证升级后继续使用原有数据
+        run: npm run test:upgrade
+      - name: 运行当前平台的桌面验收
+        if: runner.os != 'Linux'
+        run: npm run verify:project
+      - name: 在虚拟桌面运行 Linux 验收
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s '-screen 0 1920x1080x24 -dpi 96' dbus-run-session -- sh -c 'openbox & exec npm run verify:project'
+      # 只上传验收报告和日志，不收集独立用户数据或插件开发签名文件。
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-${{ matrix.runner }}
+          path: |
+            .artifacts/project-audit/*.log
+            .artifacts/project-audit/verification.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14

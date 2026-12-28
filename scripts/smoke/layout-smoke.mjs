@@ -1,3 +1,4 @@
+import '../require-test-desktop.mjs';
 import { _electron } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';

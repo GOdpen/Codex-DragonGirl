@@ -64,7 +64,9 @@ export async function buildFiles(folder) {
     for (const dir of ['renderer', 'shared', 'assets'])
       await collect(files, path.join(plugin, dir), 'view/plugins/match3/' + dir + '/', /\.(js|css|json|webp|wav)$/);
     await collect(files, path.join(plugin, 'view'), 'view/', /\.(js|css|html)$/);
-    for (const file of ['src/shared/i18n.js', 'src/shared/plugins.js'])
+    // 按页面和样式表内的相对路径收录共享资源。隔离视图只依赖本包，不从宿主读取缺失样式或图片。
+    for (const file of ['src/shared/i18n.js', 'src/shared/plugins.js',
+      'src/renderer/dashboard-theme.css', 'src/renderer/dashboard/controls.css', 'assets/characters/dragon-gear/horns.webp'])
       files.set('view/' + file, await fs.readFile(path.join(root, file)));
     // 语言表只导出游戏使用的词条，无需将整个管理页目录放进包中。
     for (const locale of (await fs.readdir(path.join(root, 'locales'))).filter(name => name.endsWith('.json')).sort()) {
@@ -145,6 +147,7 @@ export async function prepareReleaseChannel() {
 export async function buildDistribution() {
   await fs.mkdir(staging, { recursive: true, mode: 0o700 });
   if (process.env.DG_PLUGIN_CHANNEL_FILE) return prepareChannel(process.env.DG_PLUGIN_CHANNEL_FILE);
+  const { version: hostVersion } = JSON.parse(await fs.readFile(path.join(root, 'package.json')));
   const key = await readKey();
   const publicKey = createPublicKey(key).export({ type: 'spki', format: 'pem' });
   const baseURL = process.env.DG_PLUGIN_BASE_URL || '';
@@ -153,7 +156,8 @@ export async function buildDistribution() {
   for (const folder of (await fs.readdir(path.join(root, 'plugins'), { withFileTypes: true }))
     .filter(item => item.isDirectory()).map(item => item.name).sort()) {
     const input = await buildFiles(folder);
-    const pkg = signedPackage(key, input);
+    // 冰层存档必须配合新版的旧档检查和隐藏视图初始化，旧客户端继续使用原签名包。
+    const pkg = signedPackage(key, input, folder === 'match3' ? '1.10.7' : '1.10.6');
     packages.push(pkg);
     // 角色与陪伴配置共用头像。功能插件提供预先压缩的封面，不把完整安装资源放入目录。
     const role = CHARACTERS.slice(1).find(item => item.id === folder);
@@ -169,20 +173,25 @@ export async function buildDistribution() {
   if (baseURL) {
     const previous = await fs.readFile(path.join(out, 'plugin-channel.json'), 'utf8').then(JSON.parse, error => {
       if (error.code !== 'ENOENT') throw error;
+      return fs.readFile(path.join(root, 'scripts/release/official-channel.json'), 'utf8').then(JSON.parse);
     });
     if (previous?.baseURL === baseURL) {
       if (previous.publicKey !== publicKey) throw Error('发布公钥发生变化，需要先配置新通道');
-      const prior = new OfficialChannel(previous, { hostVersion: '1.10.6', directory: out });
+      const prior = new OfficialChannel(previous, { hostVersion, directory: out });
       for (const { info } of packages) {
         const old = prior.entries.get(info.id);
         if (old && old.version === info.version && old.sha256 !== info.sha256)
           throw Error(info.id + ' 的内容有改动，请提高插件版本号');
       }
+      // 客户端按宿主版本筛选后再选最高版本。保留签过名的旧条目及原始 ZIP，不能借升级改写旧包。
+      const legacy = new OfficialChannel(previous, { hostVersion: '1.10.6', directory: out });
+      const game = legacy.entries.get('official.match3');
+      if (game) entries.push(game.envelope);
     }
   }
   const catalog = envelope(key, 'index', { revision: Date.now(), entries, thumbnails });
   const config = { publicKey, baseURL, catalog };
-  const verifier = new OfficialChannel(config, { hostVersion: '1.10.6', directory: out, mirror: staging });
+  const verifier = new OfficialChannel(config, { hostVersion, directory: out, mirror: staging });
   for (const { bytes, signed, info } of packages) {
     await verifier.open(signed, bytes);
     await fs.writeFile(path.join(staging, info.sha256 + '.zip'), bytes);

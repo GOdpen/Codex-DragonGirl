@@ -22,7 +22,9 @@ DragonGirl is a desktop companion and a **dashboard for Codex quotas and local u
 
 - **Plugins** let you install official add-ons in one click or import community ZIP files. Installed official plugins update automatically when compatible versions are available. They work offline and keep their previous version if an update fails. Install Water break under Plugins, set hours and serving size, then log drinks from the thought bubble above the companion or from its menu. Plugin reminders can appear alongside system bubbles. When they overlap, the first bubble stays in front. Click the exposed part of the other bubble to bring it forward. Even if you click a button, it takes a second click to log a drink. History lets you review estimated intake, edit entry times and amounts, delete entries, and add missing drinks. Disabling keeps your data. When uninstalling, choose whether to keep it for a future install or delete it permanently.
 - **DragonGirl Match 3** is an optional official plugin. Install it from **Plugins** and choose **Start game** on its card. Drag or select adjacent gems on the 8×8 board and use power-ups to clear levels offline. Your game saves automatically when you play. Replaying a level keeps your level number and total score. With Boss mode enabled, press `Esc` to hide the board and mute game sounds. Press it again to resume.
+  - Each new piece on a starting board, replay, or refill has a 5% chance of one ice layer, 3% of two layers, and 3% of being a power-up. The rest are ordinary gems. Frozen gems can fall but cannot swap. A color match or power-up breaks one layer per round. Breaking the last layer also clears the gem.
 - **Composer Tokens** are off by default. On macOS and Windows, enable **Show Tokens in the composer** under **System Settings → Appearance** and save. The overlay shows this turn’s usage and the cache hit rate for the current local conversation. DragonGirl locates the composer by analyzing the bottom of the Codex window locally. It never saves or uploads frames and stops capture when you leave the local conversation. macOS requires Screen Recording permission.
+  On Windows 10 and Windows 11 before 24H2, DragonGirl automatically avoids the capture API that can slow down virtual desktop switching. After repeated capture failures, the counter pauses. Reopen the conversation to retry.
 - **Create a plugin** with the [single-image character](examples/plugins/character), [reminder](examples/plugins/eye-break) or [interactive focus list](examples/plugins/focus), [format reference](docs/plugins/README.en.md) and [AI authoring guide](docs/plugins/AI.en.md). Plugins use declared rules and local media. The app does not execute third-party scripts.
 
 - **Desktop companion.** Drag, snap, resize, or flip the character. Transparent areas let clicks pass through. Import a custom character image or tap your selected companion to interact. In **System Settings**, find **Snap to edges** under **Appearance** and **Show bubble on click** under **Bubble**. Set **Bubble size** to match the companion (default) or choose 100%, 125%, or 150% of the standard size. Text, thought dots, and plugin buttons scale together. Turning off **Show bubble on click** also hides task and quota alert bubbles. Changing either switch applies it to all instances, including those you open later.
@@ -191,17 +193,22 @@ npm ci
 npm run build:native
 npm start
 
-# General checks
-node scripts/tools/fetch-reference-audio.mjs
+# Local checks list native desktop cases as skipped
+node scripts/tools/fetch-reference-audio.mjs --offline
 npm run check
-npm test
+npm run test:quiet
+# Optional. Install the headless runtime once with npx playwright install --only-shell chromium
+npm run test:match3:headless
+
+# Run desktop checks on GitHub-hosted runners or a dedicated test machine
+npm run test:isolated
 npm run test:match3
 # Composer test on macOS and Windows. The test app needs Screen Recording permission on macOS.
 npm run test:composer
 npm run verify:project
 ```
 
-Run desktop verification in a real desktop session. Tests use their own app and data folders. The sound tests use a cached copy of the original audio. Builds are written to `output/`, and test reports are under `.artifacts/`.
+Local `npm test` defaults to quiet mode. To test a pushed branch on all three platforms, run **三端桌面专项验收** in GitHub Actions. On dedicated test machines, configure `DRAGONGIRL_TEST_DESKTOP=isolated` only in the isolated test session. Desktop tests use their own app and data folders. The sound tests use a cached copy of the original audio. Builds are written to `output/`, and test reports are under `.artifacts/`.
 
 ```sh
 # Windows x64, on Windows or GitHub Actions

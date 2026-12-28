@@ -2,6 +2,7 @@
 export const MATCH3_AUDIO_GAINS = Object.freeze({
   select: .46, swap: .48, invalid: .50, match: .95, drop: .25,
   award: .76, breath: .76, blessing: .82, flame: 1, level: .84,
+  'ice-crack': .42, 'ice-break': .53,
 });
 
 // 协议、播放器和打包共用游戏的固定路径白名单。

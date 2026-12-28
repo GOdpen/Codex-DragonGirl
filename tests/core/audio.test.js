@@ -108,14 +108,20 @@ test('消消乐自选音效的来源、音量及随包文件一致', async () =>
   const source = JSON.parse(await fs.readFile(MATCH3_AUDIO_SOURCES, 'utf8'));
   assert.equal(source.title, '龙娘消消乐自选音效');
   assert.equal(source.license, 'CC0-1.0');
-  const cues = ['select', 'swap', 'invalid', 'match', 'drop', 'award', 'breath', 'blessing', 'flame', 'level'];
+  const cues = ['select', 'swap', 'invalid', 'match', 'drop', 'award', 'breath', 'blessing', 'flame', 'level',
+    'ice-crack', 'ice-break'];
   assert.deepEqual(Object.keys(MATCH3_AUDIO_FILES).sort(), cues.map(cue => 'match3-' + cue).sort());
   assert.deepEqual(source.files.map(({ file }) => file).sort(), cues.map(cue => 'audio/' + cue + '.wav').sort());
   // 核对实际选中的原声编号，连消与普通消除使用同一段圆润泡泡。
   assert.deepEqual(source.files.map(({ sourceId }) => sourceId), [
     'fs-677861', 'oga-rpg-pack_RPG_Sound_Pack_battle_swing2', 'interface-sounds_error_008',
     'fs-683587', 'impact-sounds_impactWood_light_002', 'interface-sounds_confirmation_001',
-    'fs-877978', 'fs-844398', 'fs-792520', 'fs-258142',
+    'fs-877978', 'fs-844398', 'fs-792520', 'fs-258142', 'fs-760566', 'fs-878249',
+  ]);
+  // 分别核对试听时选定的 E 和 G，防止打包时把破冰两阶段对调。
+  assert.deepEqual(source.files.slice(-2).map(({ file, sourceSha256 }) => [file, sourceSha256]), [
+    ['audio/ice-crack.wav', '7e376ea387691880aed27d240751bb5274317ba1d0b5e08bb2c8b3ffba3bacd3'],
+    ['audio/ice-break.wav', 'c77cc5b681fa5ce2dbc5eb4c56294aeec2e039b1deef101c8867a11bb9b58d11'],
   ]);
   const originals = new Set();
   for (const { file, sourceFile, sourceUrl, sourceSha256, license, gain, processing, sha256 } of source.files) {
@@ -410,6 +416,30 @@ test('超时的冷加载交互丢弃，下一次点击使用已解码原声', as
   assert.equal(context.sources.length, 0);
   await engine.play('press');
   assert.equal(context.sources.length, 1);
+});
+
+// 主任务与等待提示不受手势音的冷启动时限影响，后到的解码仍须服从新请求与总静音。
+test('内置提示音冷加载超过 250 毫秒仍起播，取消或静音后不补播', async () => {
+  const context = new TestContext();
+  let now = 0;
+  const engine = new SoundEngine({
+    createContext: () => context,
+    now: () => now,
+    // 模拟首次加载或从后台恢复时的慢速读取。
+    fetchFile: async () => {
+      now += 400;
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(4) };
+    },
+  });
+  engine.settings = normalizeSettings({ questionSound: true, approvalSound: true });
+  for (const event of ['complete', 'question', 'approval']) assert.equal((await engine.play(event)).event, event);
+  const stale = engine.play('error');
+  await engine.play('complete');
+  assert.equal(await stale, false);
+  const muted = engine.play('quota');
+  await engine.configure({ ...engine.settings, soundEnabled: false });
+  assert.equal(await muted, false);
+  assert.equal(context.sources.length, 4);
 });
 
 // 模拟实时设备，内置缓冲跨设备复用，测试主动控制音频时钟及挂起、恢复结果。

@@ -4,12 +4,16 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { EventEmitter } from 'node:events';
+import { PassThrough } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { ConversationUsage, findConversationLog, readDesktopThread, threadFromDesktopRoute } from '../../src/core/composer-usage.js';
 import { normalizeSettings } from '../../src/core/settings.js';
 import { composerUsageText } from '../../src/shared/presentation.js';
 import { composerPlacement, stabilizeComposerAnchor, COMPOSER_ANCHOR_GRACE, COMPOSER_LEFT_SHIFT, COMPOSER_UP_SHIFT } from '../../src/shared/composer-placement.js';
 import { detectComposerAnchor } from '../../src/shared/composer-anchor.js';
+import { observeWindowsComposer } from '../../src/workers/windows-composer.js';
 
 const first = '01a2a111-1111-7111-8111-111111111111';
 const second = '01a2a222-2222-7222-8222-222222222222';
@@ -246,6 +250,47 @@ function toolbar(scale, modelWidth, dark = false, labelShift = 0, hover = false,
   return { width, height, data, ringX };
 }
 
+// 将相同工具栏按 Windows 桥的二进制格式分块发送，核对跨管道边界的尺寸与坐标。
+test('Windows 灰度采样复用同一进程，拆分和缩放后仍能定位输入栏', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(),
+    kill() { this.killed = true; } });
+  let launches = 0;
+  const anchors = [];
+  const stop = observeWindowsComposer({ id: 42, pid: 7 }, anchor => anchors.push(anchor), () => { launches++; return child; });
+  t.after(stop);
+  for (const scale of [1, 1.5]) {
+    const source = toolbar(scale, 90);
+    const { width, height, data } = source, fullHeight = Math.round(660 * scale);
+    const header = Buffer.alloc(12), band = Buffer.alloc(width * 330, 255);
+    header.writeUInt32LE(width);
+    header.writeUInt32LE(fullHeight, 4);
+    header.writeUInt32LE(330, 8);
+    for (let i = 0; i < width * height; i++) band[band.length - width * height + i] = data[i * 4];
+    assert.equal(child.stdin.read().toString(), 'frame\n');
+    child.stdout.write(header.subarray(0, 7));
+    await setImmediate();
+    child.stdout.write(header.subarray(7));
+    for (let offset = 0; offset < band.length; offset += 16384) {
+      child.stdout.write(band.subarray(offset, offset + 16384));
+      await setImmediate();
+    }
+    const found = detectComposerAnchor(source), result = anchors.at(-1);
+    assert.equal(result.width, width);
+    assert.equal(result.height, fullHeight);
+    assert.equal(result.right, found.right / width);
+    assert.ok(Math.abs(result.y * fullHeight - (fullHeight - height + found.y)) < 1);
+    assert.equal(Object.hasOwn(result, 'pixels'), false);
+    t.mock.timers.tick(500);
+  }
+  stop();
+  t.mock.timers.tick(60000);
+  assert.equal(launches, 1);
+  assert.equal(anchors.length, 2);
+  assert.equal(child.killed, true);
+});
+
+// 使用不同主题和缩放校验视频的工具栏定位结果。
 test('视觉定位跟随长短模型名、浅深色工具栏与缩放比例，空白画面不会产生锚点', () => {
   for (const scale of [0.8, 1, 1.5]) {
     for (const dark of [false, true]) {

@@ -1,8 +1,9 @@
+import '../require-test-desktop.mjs';
 import { installRoleFixtures } from './installed-roles.mjs';
 import { pluginZip, communityFiles } from '../../tests/fixtures/plugin-zip.js';
 import { WATER_ID, readPluginFolder } from '../../src/core/plugin-package.js';
 import { MATCH3_ID } from '../../src/shared/plugins.js';
-import { newGame } from '../../plugins/match3/shared/match3.js';
+import { legacyMatch3 } from '../../tests/fixtures/match3.js';
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -67,7 +68,7 @@ async function chooseZip(files) {
 async function match3() {
   const card = page.locator(`[data-plugin="${MATCH3_ID}"]`);
   const source = path.join(data, 'match3.json');
-  const saved = { ...newGame(), score: 730 };
+  const saved = legacyMatch3();
   await fs.writeFile(source, JSON.stringify(saved));
   // 独立版的棋盘只存在于沙箱，必须在实际隔离视图中读取并验证续玩和卸载。
   if (await page.locator('.plug-refresh').count()) {

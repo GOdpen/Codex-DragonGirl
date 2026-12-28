@@ -72,7 +72,6 @@ function mount() {
           </div>
         </div>
         <button id="match3-restart" class="primary" disabled>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h7"/></svg>
           <span data-i18n="match3.restart"></span>
         </button>
       </div>

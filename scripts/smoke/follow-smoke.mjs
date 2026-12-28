@@ -1,3 +1,4 @@
+import '../require-test-desktop.mjs';
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -49,7 +50,8 @@ async function fixture(name) {
     args = ['/nologo', '/target:winexe', '/platform:x64', '/reference:System.Windows.Forms.dll', '/reference:System.Drawing.dll', `/out:${executable}`, path.join(root, 'tests/fixtures/WindowFixture.cs')];
   }
   const build = spawnSync(command, args, { encoding: 'utf8', timeout: 30000,
-    env: { ...process.env, ...(isMac ? { DEVELOPER_DIR: '/Library/Developer/CommandLineTools' } : {}) } });
+    // 夹具沿用工作流为原生桥选择的工具链。
+    env: { ...process.env, ...(isMac ? { DEVELOPER_DIR: process.env.DEVELOPER_DIR || '/Library/Developer/CommandLineTools' } : {}) } });
   assert.equal(build.status, 0, build.stdout + build.stderr);
   const child = spawn(executable, isMac ? [directory] : ['--controlled', directory], {
     stdio: 'ignore', env: { ...process.env, CODEX_HOME: home, ...(isMac ? { DRAGONGIRL_FIXTURE_SECONDARY: '1' } : {}) },

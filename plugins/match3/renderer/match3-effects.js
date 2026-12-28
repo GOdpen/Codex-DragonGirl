@@ -97,10 +97,10 @@ export function paintMatch3Effects(layer, tiles, round, reduced) {
     canvas.setAttribute('aria-hidden', 'true');
     content.append(canvas);
   }
-  // 道具本身负责所有命中格的绘制，普通三连才添加短促的小星火。
+  // 道具与碎冰各自有独立光效，只有普通棋子添加短促的小星火。
   if (!reduced) {
     for (const index of round.cleared) {
-      if (!powered.has(index)) {
+      if (!powered.has(index) && !round.broken.includes(index)) {
         const { x, y } = cells[index];
         content.append(matchSpark(x, y));
       }
@@ -108,5 +108,5 @@ export function paintMatch3Effects(layer, tiles, round, reduced) {
   }
   layer.replaceChildren(content);
   if (canvas) playPowers(canvas, frames, box.width, box.height, reduced, lastWave);
-  return { cues, lead: frames.length ? (reduced ? reducedLead : powerLead + lastWave) : 0 };
+  return { cells, cues, lead: frames.length ? (reduced ? reducedLead : powerLead + lastWave) : 0 };
 }

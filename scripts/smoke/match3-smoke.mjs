@@ -1,3 +1,4 @@
+import '../require-test-desktop.mjs';
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -437,17 +438,15 @@ async function loadFixture(card, board) {
   assert.deepEqual(await snapshot(), game);
 }
 
-// 固定补充棋子的随机序列，通过真实移动命令产生三轮普通消除并观察实际起播的音频节点。
-async function checkOrdinaryCascade(card, board) {
-  await loadFixture(card, board);
-  await observeCues();
+// 只固定下一步补位，避免随机补进的冰或道具改变后续测试所需的落点。
+async function fixNextRefill() {
   await application.evaluate(() => {
     const { store } = globalThis.__dragonGirlApp.dashboard.plugins.hosts.get('official.match3').match3;
     const apply = store.apply;
     store.apply = function (action, move) {
       if (action !== 'match3-move') return apply.call(this, action, move);
       const originalRandom = Math.random;
-      let seed = 21;
+      let seed = 45;
       Math.random = () => ((seed = Math.imul(seed, 1664525) + 1013904223 | 0) >>> 0) / 4294967296;
       try {
         return apply.call(this, action, move);
@@ -457,6 +456,13 @@ async function checkOrdinaryCascade(card, board) {
       }
     };
   });
+}
+
+// 固定补充棋子的随机序列，通过真实移动命令产生三轮普通消除并观察实际起播的音频节点。
+async function checkOrdinaryCascade(card, board) {
+  await loadFixture(card, board);
+  await observeCues();
+  await fixNextRefill();
   await drag(26, 27);
   // 在第一轮重力补充的真实中间帧检查时序、位移与顶部新棋子的淡入，确保填充过程可见。
   const falling = await page.waitForFunction(() => {
@@ -745,6 +751,7 @@ try {
   await observeCues();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const positionBefore = await page.locator('#match3-board').boundingBox();
+  await fixNextRefill();
   await holdNextCommand('match3-move');
   await drag(19, 27, true);
   await application.evaluate(() => globalThis.__dragonGirlApp.dashboard.testMatch3Held);
@@ -779,6 +786,7 @@ try {
   for (const cue of ['swap', 'match', 'drop', 'award', 'level'])
     assert.ok(firstCues.some(event => event.cue === cue && event.enabled && event.volume === .35), cue);
   await assertMotionCleared();
+  await fixNextRefill();
   await drag(51, 59);
   const reward = await snapshot();
   assert.equal(reward.board[59], DRAGON);
@@ -788,6 +796,7 @@ try {
   // 和相邻棋子交换龙娘头像，至少应获得对应颜色的整盘得分。
   const neighbor = [58, 60, 51].find(index => reward.board[index] < ROW) ?? 58;
   const count = reward.board.filter(piece => piece === reward.board[neighbor]).length;
+  await fixNextRefill();
   await drag(59, neighbor);
   const blessing = await snapshot();
   assert.ok(blessing.score >= reward.score + 3 * (count + 1));
@@ -796,6 +805,7 @@ try {
   // 单点飞梭后在道具动画中关窗，验证恢复的是已经落盘的最终棋局。
   const dash = blessing.board.indexOf(ROW);
   assert.ok(dash >= 0);
+  await fixNextRefill();
   await page.locator('#match3-board button').nth(dash).click();
   await page.locator('#match3-board[aria-busy="true"] .match3-power-canvas').waitFor();
   const closed = page.waitForEvent('close');
@@ -822,9 +832,10 @@ try {
   assert.equal(game.level, resumed.level);
   assert.equal(game.points, 0);
   assert.notDeepEqual(game.board, resumed.board);
-  assert.ok(game.board.every(piece => piece < ROW), '普通开局不应出现龙娘或其他道具');
+  // 重玩可以出现冰块与道具，无效交换回弹用两颗可手动移动的普通棋子验证。
   const tiles = page.locator('#match3-board button');
-  const invalid = game.board.findIndex((_, index) => index % SIZE !== SIZE - 1 && !canSwap(game.board, index, index + 1));
+  const invalid = game.board.findIndex((piece, index) => piece < ROW && index % SIZE !== SIZE - 1 &&
+    game.board[index + 1] < ROW && !canSwap(game.board, index, index + 1));
   assert.ok(invalid >= 0);
   await tiles.nth(invalid).click();
   await tiles.nth(invalid + 1).click();

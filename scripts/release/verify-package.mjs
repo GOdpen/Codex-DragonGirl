@@ -3,11 +3,15 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { verifyMacBundleVersion, verifyReleaseFile, verifyReleasePayload } from './release-payload.mjs';
+import { requireTestDesktop } from '../test-environment.mjs';
+
+// 单独验签不启动桌面应用。完整验收必须在读取清单和挂载映像前通过环境检查。
+const archivesOnly = process.argv.includes('--archives-only');
+if (!archivesOnly) requireTestDesktop();
 const root = process.cwd(),
   output = path.join(root, 'output'),
   manifest = JSON.parse(await fs.readFile(path.join(output, 'release-manifest.json'), 'utf8')),
   temp = await fs.mkdtemp(path.join(os.tmpdir(), 'dragongirl-install-check-'));
-const archivesOnly = process.argv.includes('--archives-only');
 let mounted = false;
 // 每个外部工具都使用独立参数数组，保存输出便于检查失败原因。
 function run(command, args, env = process.env) {

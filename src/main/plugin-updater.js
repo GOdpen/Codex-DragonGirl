@@ -98,16 +98,21 @@ export class PluginUpdater {
   // 取消下载同时废弃其提交资格。重复点击同一项只下载一次。
   cancel(id) {
     this.jobs.get(id)?.controller.abort();
+    if (id === MATCH3_ID) this.recovery = null;
     this.staged.delete(id);
     this.errors.delete(id);
   }
 
   // 用户点击和后台检查进入同一条安装路径，校验旧实例和当前目录以防异步覆盖。
-  obtain(id, previous = this.store.items.get(id)) {
+  obtain(id, previous = this.store.items.get(id), recover = false) {
     const entry = this.channel.entries.get(id);
     if (!entry || this.lifetime.signal.aborted) throw Error(t('plugins.offline'));
     if (this.jobs.has(id)) return this.jobs.get(id).promise;
-    const job = { controller: new AbortController(), progress: 0 };
+    // 等待用户选择时复用已验证的安装包，后台任务不得自动接受重开棋局。
+    const recovery = id === MATCH3_ID && this.recovery?.pkg.entry.sha256 === entry.sha256 ? this.recovery : null;
+    if (recovery && !recover) return Promise.resolve(this.manager.list());
+    if (id === MATCH3_ID) this.recovery = null;
+    const job = { controller: new AbortController(), progress: 0, recovery };
     this.jobs.set(id, job);
     this.errors.delete(id);
     this.manager.refresh();
@@ -125,7 +130,7 @@ export class PluginUpdater {
   async install(entry, previous, job) {
     const { id } = entry;
     const signal = job.controller.signal;
-    const candidate = this.staged.get(id);
+    const candidate = job.recovery?.pkg ?? this.staged.get(id);
     this.staged.delete(id);
     const pkg = candidate?.entry.sha256 === entry.sha256 ? candidate : await this.channel.download(entry, signal, percent => {
       if (percent - job.progress < 5) return;
@@ -143,18 +148,17 @@ export class PluginUpdater {
         return this.manager.list();
       }
       const existing = previous ?? this.store.retained.get(id);
-      let save;
-      if (pkg.view) save = await this.host.moduleHost.probe(pkg, existing);
+      const migration = pkg.view ? await this.host.moduleHost.probe(pkg, existing, job.recovery?.source) : null;
       signal.throwIfAborted();
-      if (this.host.moduleHost?.active?.id === id) throw Error(t('plugins.versionError'));
-      const installed = await this.store.install(pkg, true, save);
-      // 旧棋局首次迁移成功后保留在同一安装实例，避免用户永久卸载后重复导入。
-      if (id === MATCH3_ID && save && !previous?.state.signed) {
-        const legacy = path.join(this.host.monitor.directory, 'match3.json');
-        await fs.rename(legacy, path.join(installed.folder, 'match3-previous.json')).catch(error => {
-          if (error.code !== 'ENOENT') this.store.warnings.push(error.message);
-        });
+      if (this.host.moduleHost?.active?.id === id || this.channel.entries.get(id)?.sha256 !== entry.sha256)
+        throw Error(t('plugins.versionError'));
+      if (id === MATCH3_ID && migration?.confirmation) {
+        this.recovery = { pkg, source: migration.confirmation };
+        return this.manager.list();
       }
+      const installed = await this.store.install(pkg, true, migration?.save);
+      // 安装提交成功后才允许归档本次读取的旧棋局。
+      if (id === MATCH3_ID && migration?.legacy) await this.host.moduleHost.archiveLegacyBoard(migration, installed);
       if (previous) this.manager.cancel(previous);
       this.manager.syncCharacters();
       this.manager.panels.schedule();
@@ -168,6 +172,7 @@ export class PluginUpdater {
   async stop() {
     clearTimeout(this.timer);
     this.lifetime.abort();
+    this.recovery = null;
     this.staged.clear();
     for (const id of this.jobs.keys()) this.cancel(id);
     await Promise.allSettled([...this.jobs.values()].map(job => job.promise));

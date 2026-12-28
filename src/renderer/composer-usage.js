@@ -1,5 +1,5 @@
-import { detectComposerAnchor } from '../shared/composer-anchor.js';
-import { COMPOSER_ANCHOR_GRACE, COMPOSER_LEFT_SHIFT, COMPOSER_UP_SHIFT } from '../shared/composer-placement.js';
+import { detectComposerAnchor, normalizedComposerAnchor } from '../shared/composer-anchor.js';
+import { COMPOSER_ANCHOR_GRACE, COMPOSER_LEFT_SHIFT, COMPOSER_UP_SHIFT, COMPOSER_RETRY_DELAYS, COMPOSER_STABLE_MS } from '../shared/composer-placement.js';
 
 const bridge = window.composerUsage;
 const metrics = document.getElementById('metrics');
@@ -14,6 +14,7 @@ const graphics = canvas.getContext('2d', { willReadFrequently: true });
 const labelMask = document.createElement('canvas');
 const maskGraphics = labelMask.getContext('2d', { willReadFrequently: true });
 let capture = null, timer = null, retry = null, serial = 0, previous = null, previousAt = 0;
+let requested = null, opening = false, trackEvents;
 let imageSize = '', content = null, lastMeasurement = '', paintedDpr = 0;
 
 // 窗口切换或关闭立即释放指定窗口的视频流，无截图文件或跨窗口采集。
@@ -21,6 +22,8 @@ function stopCapture() {
   clearInterval(timer);
   clearTimeout(retry);
   timer = retry = null;
+  trackEvents?.abort();
+  trackEvents = null;
   capture?.getTracks().forEach(track => track.stop());
   capture = null;
   video.srcObject = null;
@@ -32,8 +35,8 @@ function stopCapture() {
 }
 
 // 只回传归一化几何、缩放比例和底色，视频画面与对话内容始终留在本地渲染器内存。
-function sendAnchor(target, anchor) {
-  bridge.anchor({ generation: target.generation, anchor });
+function sendAnchor(target, anchor, paused = false) {
+  bridge.anchor({ generation: target.generation, anchor, paused });
 }
 
 // 将当前已经绘制的透明字形换算成视频像素，用来识别捕获画面中自己的悬浮文字。
@@ -66,8 +69,7 @@ function analyze(target) {
     const found = detectComposerAnchor(graphics.getImageData(0, 0, width, band), previous, capturedLabel());
     if (found && !found.obscured) { previous = found; previousAt = Date.now(); }
     else if (Date.now() - previousAt > COMPOSER_ANCHOR_GRACE) previous = null;
-    sendAnchor(target, found ? { left: found.left / width, right: found.right / width,
-      y: (height - band + found.y) / height, scale: found.scale, dark: found.dark, width, height, obscured: !!found.obscured } : null);
+    sendAnchor(target, normalizedComposerAnchor(found, width, height, band));
   } catch {
     // 重排期间的一次失败交给主进程的短时容错处理，下一帧继续沿已确认位置查找。
     if (Date.now() - previousAt > COMPOSER_ANCHOR_GRACE) previous = null;
@@ -75,36 +77,57 @@ function analyze(target) {
   }
 }
 
-// Chromium 的指定窗口捕获接口直接使用原生桥提供的窗口编号，低帧率足够跟随工具栏。
-async function startCapture(target) {
-  const current = ++serial;
+// 正在打开的 getUserMedia 无法取消，连续切换时只保留最后一个目标，迟到的流立即释放。
+function setTarget(target) {
+  if (target && target.generation === requested?.generation) return;
+  requested = target;
+  serial++;
   stopCapture();
-  if (!target) return;
-  sendAnchor(target, null);
+  if (target && !opening) void startCapture(target);
+}
+
+// 视频播放失败与轨道结束共用一次退避，重复失败后等用户重新打开对话或切换开关。
+async function startCapture(target, failures = 0) {
+  const current = ++serial;
+  let started;
+  // 先撤销本次尝试，再清理轨道，避免 ended 和 play 拒绝同时安排重试。
+  function failed() {
+    if (current !== serial) return;
+    serial++;
+    stopCapture();
+    if (started !== undefined && Date.now() - started >= COMPOSER_STABLE_MS) failures = 0;
+    const delay = COMPOSER_RETRY_DELAYS[failures];
+    sendAnchor(target, null, delay === undefined);
+    if (delay !== undefined) retry = setTimeout(() => void startCapture(target, failures + 1), delay);
+  }
+  let stream;
+  opening = true;
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { cursor: 'never', mandatory: {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { cursor: 'never', mandatory: {
       chromeMediaSource: 'desktop', chromeMediaSourceId: target.sourceId,
       maxWidth: target.width, maxHeight: target.height, maxFrameRate: 3,
     } } });
-    if (current !== serial) { stream.getTracks().forEach(track => track.stop()); return; }
+  } catch { /* 窗口已切换时忽略旧请求的错误，其余失败统一退避。 */ }
+  opening = false;
+  if (current !== serial) {
+    stream?.getTracks().forEach(track => track.stop());
+    if (requested) void startCapture(requested);
+    return;
+  }
+  if (!stream) { failed(); return; }
+  try {
     capture = stream;
+    trackEvents = new AbortController();
+    const tracks = stream.getVideoTracks();
+    if (!tracks.length || tracks.some(track => track.readyState === 'ended')) { failed(); return; }
+    for (const track of tracks) track.addEventListener('ended', failed, { once: true, signal: trackEvents.signal });
     video.srcObject = stream;
     await video.play();
     if (current !== serial) return;
+    started = Date.now();
     analyze(target);
     timer = setInterval(() => analyze(target), 500);
-    // 最小化、窗口退出或捕获结束不会留下原对话的悬浮文字。
-    for (const track of stream.getVideoTracks()) track.addEventListener('ended', () => {
-      if (current !== serial) return;
-      stopCapture(); sendAnchor(target, null);
-      retry = setTimeout(() => { if (current === serial) void startCapture(target); }, 2000);
-    }, { once: true });
-  } catch {
-    if (current !== serial) return;
-    stopCapture(); sendAnchor(target, null);
-    // 权限或宿主短暂变化时延后重试，关闭功能会取消这项工作。
-    retry = setTimeout(() => { if (current === serial) void startCapture(target); }, 2000);
-  }
+  } catch { failed(); }
 }
 
 // 测量实际字形外接框，同时考虑末尾字形可能超出文本的常规前进宽度。
@@ -164,6 +187,6 @@ bridge.onContent(value => {
   label.textContent = content?.text || '';
   fitMetrics();
 });
-bridge.onTarget(target => void startCapture(target));
+bridge.onTarget(setTarget);
 window.addEventListener('resize', fitMetrics);
-window.addEventListener('unload', () => { serial++; stopCapture(); });
+window.addEventListener('unload', () => setTarget(null));

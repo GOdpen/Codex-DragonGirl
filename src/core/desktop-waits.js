@@ -13,7 +13,11 @@ const REQUEST_ID = /^[a-z0-9_.:-]{1,180}$/i;
 
 // 只读桌面客户端的日志，命令行的工具调用无法区分人工审批和自动放行。
 export function desktopLogRoots(platform = process.platform, env = process.env, home = os.homedir()) {
-  if (platform === 'win32') return env.LOCALAPPDATA ? [path.join(env.LOCALAPPDATA, 'Codex', 'Logs')] : [];
+  // Microsoft Store 安装的桌面端会将日志重定向到包内 LocalCache，普通安装沿用原路径。
+  if (platform === 'win32') return env.LOCALAPPDATA ? [
+    path.join(env.LOCALAPPDATA, 'Codex', 'Logs'),
+    path.join(env.LOCALAPPDATA, 'Packages', 'OpenAI.Codex_2p2nqsd0c76g0', 'LocalCache', 'Local', 'Codex', 'Logs'),
+  ] : [];
   if (platform === 'darwin') return [path.join(home, 'Library', 'Logs', 'com.openai.codex')];
   const config = env.XDG_CONFIG_HOME || path.join(home, '.config');
   return ['Codex', 'ChatGPT', 'com.openai.codex'].map(name => path.join(config, name, 'logs'));

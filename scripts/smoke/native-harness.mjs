@@ -1,8 +1,10 @@
-import { BrowserWindow, screen, app } from 'electron';
+import '../require-test-desktop.mjs';
 import fs from 'node:fs/promises';
 
 // 仅由显式测试模式调用；真实鼠标动作下，角色的输入路由保持原样运行。
 export async function startNativeHarness(companion, report) {
+  // 通过环境检查后才在 Electron 主进程中获取窗口接口。
+  const { BrowserWindow, screen, app } = await import('electron');
   const area = screen.getPrimaryDisplay().workArea;
   companion.character = { ...companion.character, x: area.x + 420, y: area.y + 240 };
   companion.applyCharacter();

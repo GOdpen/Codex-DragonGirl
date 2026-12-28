@@ -1,3 +1,4 @@
+import './require-test-desktop.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,12 +9,15 @@ const artifacts = path.join(root, '.artifacts/project-audit');
 await fs.mkdir(artifacts, { recursive: true });
 const suite = [
   ['syntax', ['scripts/check.mjs']],
-  ['unit', ['scripts/test.mjs']],
+  ['unit', ['scripts/test.mjs', '--require-desktop']],
 ];
 // Linux 独立桌面在 X11 下做窗口与统计联动验收，使用系统原生桥的平台继续跑完整桌面套件。
 if (process.platform === 'linux') suite.push(['linux', ['scripts/smoke/linux-smoke.mjs']]);
 else suite.push(
-  ...(process.platform === 'win32' ? [['windows', ['scripts/smoke/windows-smoke.mjs']]] : [
+  // Windows 的输入栏定位可在托管机测试。macOS 实际窗口捕获需另用已获录屏权限的独立测试机。
+  ...(process.platform === 'win32' ? [
+    ['windows', ['scripts/smoke/windows-smoke.mjs']], ['composer', ['scripts/smoke/composer-usage-smoke.mjs']],
+  ] : [
     ['desktop', ['scripts/smoke/desktop-smoke.mjs']], ['app', ['scripts/smoke/app-smoke.mjs']],
   ]),
   ...['update', 'startup', 'position', 'follow', 'bubble', 'bubble-refresh', 'facing', 'eyes', 'blink', 'expression', 'menu', 'sad', 'account-tests', 'performance', 'audio-library']

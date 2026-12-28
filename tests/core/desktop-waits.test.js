@@ -72,6 +72,19 @@ test('只识别明确的本机等待通知，跳过未知编号、远程会话�
   assert.ok(desktopLogRoots('linux', { XDG_CONFIG_HOME: 'config' }).every(dir => dir.startsWith('config')));
 });
 
+// 独立模拟商店版 Windows 桌面端，只有包目录下存在当天的通知日志。
+test('Windows 商店版提问和审批从 LocalCache 进入等待列表', async t => {
+  const { root, sources } = await fixture(t);
+  const now = Date.now();
+  const logs = path.join(root, 'Packages', 'OpenAI.Codex_2p2nqsd0c76g0', 'LocalCache', 'Local', 'Codex', 'Logs',
+    ...new Date(now).toISOString().slice(0, 10).split('-'));
+  await fs.mkdir(logs, { recursive: true });
+  await fs.writeFile(path.join(logs, 'codex-desktop-fixture.log'), question(now) + '\r\n' + direct(now) + '\r\n');
+  const reader = new DesktopWaitReader(now - 1000, desktopLogRoots('win32', { LOCALAPPDATA: root }));
+  assert.deepEqual((await reader.scan(sources, now)).map(wait => wait.event), ['question', 'approval']);
+  assert.deepEqual(await reader.scan(sources, now), []);
+});
+
 // 真文件追加、截断、跨日与多实例均走相同扫描器，启动前和超过有效期的行不得补发。
 test('桌面日志保留半行、跟踪轮转并只向唯一匹配的主对话派送', async (t) => {
   const { file, sources, home, logs, store } = await fixture(t);

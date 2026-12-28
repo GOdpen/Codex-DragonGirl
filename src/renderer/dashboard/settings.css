@@ -81,43 +81,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.switch {
-  position: relative;
-  display: block;
-  appearance: none;
-  -webkit-appearance: none;
-  width: 40px;
-  height: 24px;
-  flex: 0 0 40px;
-  margin: 0;
-  border: 1px solid var(--switch-border);
-  border-radius: 20px;
-  background: var(--switch-track);
-  cursor: pointer;
-  transition:
-    background-color 120ms,
-    border-color 120ms;
-}
-.switch::before {
-  content: '';
-  position: absolute;
-  left: 3px;
-  top: 3px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--switch-thumb);
-  box-shadow: 0 1px 3px var(--shadow-raised);
-  transition: transform 120ms;
-}
-.switch:checked {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.switch:checked::before {
-  background: var(--accent-ink);
-  transform: translateX(16px);
-}
 .range-control {
   gap: 16px;
 }

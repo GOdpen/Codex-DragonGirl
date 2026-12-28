@@ -1,3 +1,4 @@
+import '../require-test-desktop.mjs';
 import { _electron as electron } from 'playwright';
 import electronPath from 'electron';
 import fs from 'node:fs/promises';

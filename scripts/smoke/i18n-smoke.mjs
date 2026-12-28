@@ -1,3 +1,4 @@
+import '../require-test-desktop.mjs';
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -12,6 +13,7 @@ import { DASHBOARD_THEMES } from '../../src/shared/dashboard-theme.js';
 import { MATCH3_ID } from '../../src/shared/plugins.js';
 import { PIECES } from '../../plugins/match3/shared/match3.js';
 import { readReleaseVersion } from '../release/release-payload.mjs';
+import { installRoleFixtures } from './installed-roles.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
 const version = await readReleaseVersion(root);
@@ -98,7 +100,13 @@ async function checkMatch3(page, locale) {
   }
   const play = card.locator('.plug-play');
   assert.equal(await play.textContent(), messages[previousBoard ? 'match3.continue' : 'match3.start']);
+  // 正式包在独立的 WebContentsView 内运行已验签页面，源码模式仍在管理页中显示棋盘。
+  const opened = binary ? page.context().waitForEvent('page') : null;
   await play.click();
+  if (opened) {
+    page = await opened;
+    await page.waitForURL(/^dg-module:\/\//);
+  }
   await page.locator('#match3-board[aria-busy="false"]').waitFor();
   assert.equal(await page.locator('#title').textContent(), messages['match3.title']);
   assert.equal(await page.locator('#match3-status').textContent(), '');
@@ -112,8 +120,10 @@ async function checkMatch3(page, locale) {
   const pieces = await page.locator('#match3-board button').evaluateAll(tiles => tiles.map(tile => tile.dataset.piece));
   assert.equal(pieces.length, 64);
   // 棋盘复用已有按钮，换语言后同一颗普通棋子也要切换为对应语言的无障碍名称。
-  const firstPiece = PIECES[Number(pieces[0])];
-  assert.equal(await page.locator('#match3-board button').first().getAttribute('aria-label'), messages['match3.' + firstPiece]);
+  const ordinary = pieces.findIndex(piece => Number(piece) < PIECES.length);
+  assert.ok(ordinary >= 0);
+  assert.equal(await page.locator('#match3-board button').nth(ordinary).getAttribute('aria-label'),
+    messages['match3.' + PIECES[Number(pieces[ordinary])]]);
   if (previousBoard) assert.deepEqual(pieces, previousBoard);
   previousBoard = pieces;
   const back = page.locator('#match3-back');
@@ -312,6 +322,8 @@ async function checkStaticTimeline(page) {
 
 try {
   if (preview) await fs.mkdir(preview, { recursive: true });
+  // 角色为可选插件，成品需要在隔离目录预装后再检查六语菜单。
+  if (binary) await installRoleFixtures(env);
   await fs.writeFile(preferences, JSON.stringify({ mode: 'desktop', notifications: false, motion: false }));
   const page = await launch();
   await mockResetSource();

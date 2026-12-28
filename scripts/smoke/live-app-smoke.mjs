@@ -1,3 +1,4 @@
+import '../require-test-desktop.mjs';
 import { installReferenceAudio } from '../tools/install-reference-audio.mjs';
 import { _electron } from 'playwright';
 import assert from 'node:assert/strict';

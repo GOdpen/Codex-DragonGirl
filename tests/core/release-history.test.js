@@ -39,9 +39,9 @@ test('语言目录自动列出已安装语言并覆盖离线发布历史', () =>
       for (const [version] of RELEASE_DATES) assert.ok(releaseTranslation(version).length > 1, version);
     }
     // 离线历史收录上一版的实际发布时间，当前版本由应用提供，不能提前编造日期。
-    assert.deepEqual(RELEASE_DATES[0], ['1.10.5', '2026-12-25T08:12:33Z']);
-    assert.equal(RELEASE_DATES.some(([version]) => version === '1.10.6'), false);
-    assert.deepEqual(RELEASE_DATES[1], ['1.10.4', '2026-12-23T10:54:58Z']);
+    assert.deepEqual(RELEASE_DATES[0], ['1.10.6', '2026-12-27T06:42:35Z']);
+    assert.equal(RELEASE_DATES.some(([version]) => version === '1.10.7'), false);
+    assert.deepEqual(RELEASE_DATES[1], ['1.10.5', '2026-12-25T08:12:33Z']);
   } finally {
     useLanguage(languageFor('zh-CN'));
   }

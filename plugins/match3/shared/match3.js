@@ -1,13 +1,35 @@
-// 只有四色宝石参与配色。道具使用独立编号，不作为第五种颜色随机掉落。
+// 旧编号保持不变。两组冰封棋子在四色基础上分别加 8 和 12，冰层与棋子一起存档和下落。
 export const PIECES = ['red-heart', 'gold-seal', 'blue-star', 'green-tail'];
 export const SIZE = 8;
-export const GAME_VERSION = 3;
+export const GAME_VERSION = 4;
 const COLORS = PIECES.length;
 const COUNT = SIZE * SIZE;
 export const ROW = COLORS;
 export const COLUMN = COLORS + 1;
 export const AREA = COLORS + 2;
 export const DRAGON = COLORS + 3;
+export const SINGLE_ICE = DRAGON + 1;
+export const DOUBLE_ICE = SINGLE_ICE + COLORS;
+
+// 开局、重玩和所有补位共用一次互斥抽取，道具中的四个编号等概率。
+const SINGLE_CHANCE = .05;
+const DOUBLE_CHANCE = .03;
+const POWER_CHANCE = .03;
+
+// 道具没有普通颜色，不能把更高编号的冰封棋子算作道具。
+export function isPower(piece) {
+  return piece >= ROW && piece <= DRAGON;
+}
+
+// 交换、连消与回放共用相同的冰层判断。
+export function iceLayers(piece) {
+  return piece >= DOUBLE_ICE ? 2 : piece >= SINGLE_ICE ? 1 : 0;
+}
+
+// 检查配色时只去掉冰层，保留四种道具各自的身份。
+export function basePiece(piece) {
+  return piece >= SINGLE_ICE ? piece % COLORS : piece;
+}
 
 // 新关卡的目标值独立于历史累计得分，最高难度固定在 8000 分。
 export function levelTarget(level) {
@@ -70,10 +92,10 @@ function lines(board) {
       let offset = 0;
       while (offset < SIZE) {
         const first = start + step * offset;
-        const shade = board[first];
+        const shade = basePiece(board[first]);
         const cells = [first];
         offset++;
-        while (offset < SIZE && shade < COLORS && board[start + step * offset] === shade) {
+        while (offset < SIZE && shade < COLORS && basePiece(board[start + step * offset]) === shade) {
           cells.push(start + step * offset);
           offset++;
         }
@@ -87,7 +109,9 @@ function lines(board) {
 // 临时交换后只需检查两个落点附近的三连，查找提示时不改变原棋局。
 export function canSwap(board, first, second) {
   if (!adjacent(first, second)) return false;
-  if (board[first] >= ROW || board[second] >= ROW) return true;
+  // 冰封时两端都不能交换，即使另一端是可以主动触发的道具。
+  if (iceLayers(board[first]) || iceLayers(board[second])) return false;
+  if (isPower(board[first]) || isPower(board[second])) return true;
   if (board[first] === board[second]) return false;
   for (const [target, source] of [[first, second], [second, first]]) {
     const shade = board[source];
@@ -95,7 +119,7 @@ export function canSwap(board, first, second) {
       let length = 1;
       for (const delta of [step, -step]) {
         let index = target;
-        while (index + delta !== source && adjacent(index, index + delta) && board[index + delta] === shade) {
+        while (index + delta !== source && adjacent(index, index + delta) && basePiece(board[index + delta]) === shade) {
           index += delta;
           length++;
         }
@@ -118,9 +142,10 @@ export function findMove(board) {
 
 // 按行布置时只需要检查左侧和上方。道具没有普通颜色，不会构成三连。
 function fits(board, index, piece) {
-  if (piece >= ROW) return true;
-  if (index % SIZE >= 2 && board[index - 1] === piece && board[index - 2] === piece) return false;
-  return index < SIZE * 2 || board[index - SIZE] !== piece || board[index - SIZE * 2] !== piece;
+  if (isPower(piece)) return true;
+  const shade = basePiece(piece);
+  if (index % SIZE >= 2 && basePiece(board[index - 1]) === shade && basePiece(board[index - 2]) === shade) return false;
+  return index < SIZE * 2 || basePiece(board[index - SIZE]) !== shade || basePiece(board[index - SIZE * 2]) !== shade;
 }
 
 // 旧局迁移时尽量沿用原色，不合适再从其余可选颜色中挑选。
@@ -129,10 +154,22 @@ function nextColor(board, random, preferred) {
   return choices.includes(preferred) ? preferred : choices[Math.floor(random() * choices.length)];
 }
 
+// 先抽类型，再独立抽颜色或道具。只有开局限制颜色，补位仍然允许自然连消。
+function drawPiece(random, opening) {
+  const roll = random();
+  const iceChance = SINGLE_CHANCE + DOUBLE_CHANCE;
+  if (roll >= iceChance && roll < iceChance + POWER_CHANCE)
+    return ROW + Math.floor(random() * (DRAGON - ROW + 1));
+  const shade = opening ? nextColor(opening, random) : Math.floor(random() * COLORS);
+  if (roll < SINGLE_CHANCE) return SINGLE_ICE + shade;
+  if (roll < iceChance) return DOUBLE_ICE + shade;
+  return shade;
+}
+
 // 开局避开自然三连，遇到没有可行交换的棋盘再洗牌。
 export function newGame(random = Math.random) {
   const board = [];
-  while (board.length < COUNT) board.push(nextColor(board, random));
+  while (board.length < COUNT) board.push(drawPiece(random, board));
   return { version: GAME_VERSION, score: 0, level: 1, points: 0, board: findMove(board) ? board : shuffle(board, random) };
 }
 
@@ -155,11 +192,20 @@ export function shuffle(board, random = Math.random) {
     }
     if (shuffled.length === COUNT && findMove(shuffled)) return shuffled;
   }
-  // 极端分布或恒定随机源下使用四色交错盘兜底，保留原有道具。
-  return board.map((piece, index) => {
+  // 极端分布或恒定随机源下使用四色交错盘兜底，保留道具和每颗棋子的冰层。
+  const fallback = board.map((piece, index) => {
     const row = Math.floor(index / SIZE);
-    return piece >= ROW ? piece : (row + index) % 2 + (row % 4 >= 2 ? 2 : 0);
+    return isPower(piece) ? piece : piece - basePiece(piece) + (row + index) % 2 + (row % 4 >= 2 ? 2 : 0);
   });
+  // 全盘冰封等极端情况只解冻保障下一步所需的格子，避免死盘再次写入存档。
+  if (!findMove(fallback)) {
+    const power = fallback.findIndex(isPower);
+    const first = power < 0 ? 1 : power;
+    const second = first < SIZE ? first + SIZE : first - SIZE;
+    fallback[first] = basePiece(fallback[first]);
+    fallback[second] = basePiece(fallback[second]);
+  }
+  return fallback;
 }
 
 // 先检查存档大小和数字边界，再按版本解释格子编号。
@@ -171,7 +217,7 @@ function validData(game, maxPiece) {
 
 // 存档必须是一张已结算、还有下一步的完整棋盘。
 export function validGame(game) {
-  return game?.version === GAME_VERSION && validData(game, DRAGON) &&
+  return game?.version === GAME_VERSION && validData(game, DOUBLE_ICE + COLORS - 1) &&
     Number.isSafeInteger(game.level) && game.level >= 1 && game.level <= Math.floor(game.score / 500) + 1 &&
     Number.isSafeInteger(game.points) && game.points >= 0 && game.points < levelTarget(game.level) &&
     !lines(game.board).length && !!findMove(game.board);
@@ -179,6 +225,11 @@ export function validGame(game) {
 
 // 第一版转换六色棋子，第二版直接保留棋盘；两种旧档都保留累计分数、关数与过关比例。
 export function migrateGame(saved, random = Math.random) {
+  // 第三版已有独立本关进度，校验旧编号后原样保留棋盘，不在存档升级时补发冰块或道具。
+  if (saved?.version === 3 && validData(saved, DRAGON)) {
+    const migrated = { version: GAME_VERSION, score: saved.score, level: saved.level, points: saved.points, board: [...saved.board] };
+    return validGame(migrated) ? migrated : null;
+  }
   if (![1, 2].includes(saved?.version) || !validData(saved, saved.version === 1 ? 24 : DRAGON)) return null;
   let board = [...saved.board];
   if (saved.version === 1) {
@@ -200,7 +251,7 @@ export function migrateGame(saved, random = Math.random) {
 }
 
 // 相交的消除线只生成一次奖励，优先五连，其次交点，普通四连优先落在交换位置。
-function rewards(matches, moved) {
+function rewards(board, matches, moved) {
   const created = new Map();
   const used = new Set();
   for (const match of matches) {
@@ -220,10 +271,13 @@ function rewards(matches, moved) {
     }
     const longest = group.reduce((best, line) => line.cells.length > best.cells.length ? line : best);
     const { cells, step } = longest;
-    const position = moved.find(index => cells.includes(index)) ?? cells[Math.floor(cells.length / 2)];
-    if (cells.length >= 5) created.set(position, DRAGON);
-    else if (joint !== undefined) created.set(joint, AREA);
-    else if (cells.length === 4) created.set(position, step === 1 ? ROW : COLUMN);
+    if (cells.length < 4 && joint === undefined) continue;
+    const power = cells.length >= 5 ? DRAGON : joint !== undefined ? AREA : step === 1 ? ROW : COLUMN;
+    const preferred = power === AREA ? joint : moved.find(index => cells.includes(index)) ?? cells[Math.floor(cells.length / 2)];
+    // 交点或中点若是双层冰，奖励换到同组另一处实际消除的位置，不能覆盖保留下来的棋子。
+    const position = iceLayers(board[preferred]) < 2 ? preferred :
+      group.flatMap(line => line.cells).find(index => iceLayers(board[index]) < 2);
+    if (position !== undefined) created.set(position, power);
   }
   return created;
 }
@@ -231,7 +285,7 @@ function rewards(matches, moved) {
 // 龙娘头像被范围效果击中时清除最多的普通颜色，相同数量按棋子顺序决定。
 function mostCommon(board) {
   const counts = Array(COLORS).fill(0);
-  for (const piece of board) if (piece < COLORS) counts[piece]++;
+  for (const piece of board) if (!isPower(piece)) counts[basePiece(piece)]++;
   return counts.indexOf(Math.max(...counts));
 }
 
@@ -241,7 +295,7 @@ function expand(board, cleared, targets) {
   const waves = new Map();
   for (const index of cleared) {
     const piece = board[index];
-    if (piece < ROW) continue;
+    if (!isPower(piece)) continue;
     const row = Math.floor(index / SIZE);
     const column = index % SIZE;
     const hits = [];
@@ -249,7 +303,7 @@ function expand(board, cleared, targets) {
       const partner = targets.get(index);
       const target = partner < COLORS ? partner : mostCommon(board);
       board.forEach((other, position) => {
-        if (partner === DRAGON || other === target) hits.push(position);
+        if (partner === DRAGON || basePiece(other) === target) hits.push(position);
       });
     } else if (piece === AREA) {
       for (let vertical = Math.max(0, row - 1); vertical <= Math.min(SIZE - 1, row + 1); vertical++) {
@@ -263,7 +317,7 @@ function expand(board, cleared, targets) {
     // 同时交换的道具从第零波开始，后续只记录首次被波及的道具。
     const wave = waves.get(index) ?? 0;
     for (const hit of hits) {
-      if (!cleared.has(hit) && board[hit] >= ROW) waves.set(hit, wave + 1);
+      if (!cleared.has(hit) && isPower(board[hit])) waves.set(hit, wave + 1);
       cleared.add(hit);
     }
     effects.push({ piece, origin: index, hits, wave });
@@ -272,20 +326,21 @@ function expand(board, cleared, targets) {
 }
 
 // 从底向上压实每列，记录每格的实际下落距离，供界面逐轮回放。
-function refill(board, cleared, created, random) {
+function refill(board, cleared, cracked, created, random) {
   const next = [];
   const drops = [];
   for (let column = 0; column < SIZE; column++) {
     let destination = COUNT - SIZE + column;
     for (let index = destination; index >= 0; index -= SIZE) {
       if (cleared.has(index) && !created.has(index)) continue;
-      next[destination] = created.get(index) ?? board[index];
+      // 先在命中处降一层，再让整颗棋子按原列的空位数下落。
+      next[destination] = cracked.has(index) ? board[index] - COLORS : created.get(index) ?? board[index];
       drops[destination] = (destination - index) / SIZE;
       destination -= SIZE;
     }
     const missing = Math.floor(destination / SIZE) + 1;
     for (; destination >= 0; destination -= SIZE) {
-      next[destination] = Math.floor(random() * COLORS);
+      next[destination] = drawPiece(random);
       drops[destination] = missing;
     }
   }
@@ -305,19 +360,29 @@ export function playMove(game, first, second, random = Math.random) {
   const targets = new Map();
   // 对调后按落点触发道具。两个道具交换时一起生效，重叠格仍只结算一次。
   for (const [index, other] of [[first, second], [second, first]]) {
-    if (board[index] >= ROW) targets.set(index, board[other]);
+    if (isPower(board[index])) targets.set(index, board[other]);
   }
   let matches = lines(board);
   while (matches.length || targets.size) {
-    const created = rewards(matches, rounds.length ? [] : [second, first]);
+    const created = rewards(board, matches, rounds.length ? [] : [second, first]);
     const cleared = new Set([...targets.keys(), ...matches.flatMap(line => line.cells)]);
     const effects = expand(board, cleared, targets);
     targets.clear();
-    const frame = refill(board, cleared, created, random);
+    // 配色和道具都扩散完再判定冰层，交叉命中一轮只碎一次。仅实际消除的格子得分。
+    const cracked = new Set();
+    const broken = [];
+    for (const index of cleared) {
+      if (iceLayers(board[index]) === 2) {
+        cleared.delete(index);
+        cracked.add(index);
+      } else if (iceLayers(board[index]) === 1) broken.push(index);
+    }
+    const frame = refill(board, cleared, cracked, created, random);
     const gain = Math.min(roundScore(cleared.size, rounds.length), Number.MAX_SAFE_INTEGER - score);
     score += gain;
     ({ level, points } = advanceProgress(level, points, gain));
-    rounds.push({ ...frame, cleared: [...cleared], awarded: [...created.values()], effects, score, level, points });
+    rounds.push({ ...frame, cleared: [...cleared], cracked: [...cracked], broken, awarded: [...created.values()],
+      effects, score, level, points });
     board = frame.board;
     matches = lines(board);
     // 对失常的随机源设置上限，防止无穷连消阻塞主进程。

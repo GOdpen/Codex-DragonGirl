@@ -1,3 +1,4 @@
+import '../require-test-desktop.mjs';
 import { installRoleFixtures } from './installed-roles.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';

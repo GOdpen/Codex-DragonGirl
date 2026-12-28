@@ -1,3 +1,4 @@
+import '../require-test-desktop.mjs';
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -285,7 +286,8 @@ async function verifyDragonEyeRender(name) {
 try {
   if (process.platform === 'darwin') {
     const result = spawnSync('/usr/bin/xcrun', ['swiftc', '-module-cache-path', path.join(os.tmpdir(), 'dragongirl-swift-cache'), path.join(root, 'tests/fixtures/MenuProbe.swift'), '-o', menuProbe], {
-      encoding: 'utf8', timeout: 30000, env: { ...process.env, DEVELOPER_DIR: '/Library/Developer/CommandLineTools' },
+      // 托管机的菜单探针沿用已选定的 Xcode。
+      encoding: 'utf8', timeout: 30000, env: { ...process.env, DEVELOPER_DIR: process.env.DEVELOPER_DIR || '/Library/Developer/CommandLineTools' },
     });
     assert.equal(result.status, 0, result.stdout + result.stderr);
   }

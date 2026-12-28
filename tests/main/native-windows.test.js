@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { desktopSkip } from '../../scripts/test-environment.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -9,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
 // 用真实 Windows 内存边界复现跨页失败，同时验收完整终止符和白名单。
-test('Windows 原生桥按可读区域读取 UTF-16 环境块', { skip: process.platform !== 'win32', timeout: 15000 }, async (t) => {
+test('Windows 原生桥按可读区域读取 UTF-16 环境块', { skip: desktopSkip('win32'), timeout: 15000 }, async (t) => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-environment-boundary-'));
   t.after(() => fs.rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
   const executable = path.join(temp, 'boundary.exe');
@@ -22,7 +23,7 @@ test('Windows 原生桥按可读区域读取 UTF-16 环境块', { skip: process.
 });
 
 // 用真实 Win32 窗口检查目录隔离、敏感字段过滤、最小化与聚焦恢复。
-test('Windows 原生桥读取窗口并仅公开环境白名单', { skip: process.platform !== 'win32', timeout: 40000 }, async (t) => {
+test('Windows 原生桥读取窗口并仅公开环境白名单', { skip: desktopSkip('win32'), timeout: 40000 }, async (t) => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), '龙娘 窗口测试-'));
   const executable = path.join(temp, 'Codex.exe');
   const csc = path.join(process.env.SystemRoot, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
@@ -156,4 +157,34 @@ test('Windows 原生桥读取窗口并仅公开环境白名单', { skip: process
   const reopened = panelSnapshot().processes.find(p => p.pid === other.pid);
   assert.deepEqual(reopened.windows.map(w => w.id), [otherId]);
   assert.equal(reopened.modalOpen, false);
+
+  // 真实 Win32 夹具画成深蓝色，验证兼容桥只向指定句柄请求底部灰度条，不把其他实例的窗口当作宿主。
+  await fs.writeFile(path.join(otherHome, 'command'), 'video-bounds 150 150 900 610');
+  const deadlineForSize = Date.now() + 6000;
+  let host;
+  do {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    host = panelSnapshot().processes.find(p => p.pid === other.pid)?.windows[0];
+  } while (host?.width !== 900 && Date.now() < deadlineForSize);
+  assert.equal(host?.width, 900);
+  // 一次进程请求多帧，并在标准输入结束后等待子进程自行退出。
+  function sample(pid) {
+    return spawnSync(bridge, ['--composer', String(pid), String(otherId)], {
+      input: 'frame\nframe\n', windowsHide: true, timeout: 10000, maxBuffer: 2 * 1024 * 1024,
+    });
+  }
+  const rejected = sample(child.pid);
+  assert.equal(rejected.status, 1);
+  assert.equal(rejected.stdout.length, 0);
+  const frames = sample(other.pid);
+  assert.equal(frames.status, 0, frames.stderr.toString());
+  const length = 12 + host.width * 330;
+  assert.equal(frames.stdout.length, 2 * length);
+  for (const offset of [0, length]) {
+    assert.equal(frames.stdout.readUInt32LE(offset), host.width);
+    assert.equal(frames.stdout.readUInt32LE(offset + 4), host.height);
+    assert.equal(frames.stdout.readUInt32LE(offset + 8), 330);
+    const center = frames.stdout[offset + 12 + 165 * host.width + 450];
+    assert.ok(Math.abs(center - ((11 * 54 + 37 * 183 + 73 * 19) >> 8)) <= 2);
+  }
 });

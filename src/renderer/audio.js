@@ -324,7 +324,7 @@ export class SoundEngine {
     }
   }
 
-  // 冷加载的内置交互和提醒仍有时间限制；用户选择的长片段在加载完成后可正常播放。
+  // 短时限只用于按压、松开和即时特效，任务提醒遵循解码超时和请求有效性检查。
   readyBuffer(id, requestedAt, valid, start) {
     if (!id) return Promise.resolve(false);
     return this.preparePlayback(valid, (device) => this.buffers.get(id) ?? this.load(id, device).then((buffer) =>
@@ -398,7 +398,8 @@ export class SoundEngine {
     this.stopChannel(channel);
     const generation = this.generation, request = ++this.sequence;
     this[channel + 'Request'] = request;
-    return this.readyBuffer(id, preview ? null : this.now(),
+    // 后台首次读盘可能超过点击音的 250 毫秒时限，不能因此丢掉完成、提问或审批提示。
+    return this.readyBuffer(id, null,
       () => generation === this.generation && this[channel + 'Request'] === request,
       (buffer, device) => this.startBuffer(device, id, buffer, event, device.ctx.currentTime, channel));
   }

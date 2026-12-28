@@ -7,8 +7,8 @@ using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
 
-// Windows 桥只读取目录、网络白名单和窗口几何；层级控制仅作用于父进程创建的角色窗口。
-internal static class DragonBridge
+// 常驻窗口桥只读取目录、网络白名单和窗口几何。输入栏兼容采样使用独立进程与管道。
+internal static partial class DragonBridge
 {
     private delegate bool WindowCallback(IntPtr window, IntPtr parameter);
     private static readonly string[] NetworkKeys = { "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS" };
@@ -538,6 +538,11 @@ internal static class DragonBridge
             // 只有进程与窗口编号齐全时才接受气泡发起的焦点切换。
             int owner;
             long hostId, bubbleId;
+            // 只有输入栏 Worker 可按需启动的独立模式输出二进制窄条，绝不混入窗口快照。
+            if (args.Length == 3 && args[0] == "--composer"
+                && int.TryParse(args[1], out pid) && pid > 0
+                && long.TryParse(args[2], out hostId) && hostId > 0)
+                return SampleComposer(pid, new IntPtr(hostId));
             if (args.Length == 5 && args[0] == "--focus-from-bubble"
                 && int.TryParse(args[1], out pid) && pid > 0
                 && long.TryParse(args[2], out hostId) && hostId > 0

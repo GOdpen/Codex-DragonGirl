@@ -1,10 +1,12 @@
+import '../require-test-desktop.mjs';
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { newGame, findMove, validGame } from '../../plugins/match3/shared/match3.js';
+import { findMove, GAME_VERSION, migrateGame, validGame } from '../../plugins/match3/shared/match3.js';
+import { legacyMatch3 } from '../../tests/fixtures/match3.js';
 import { out } from '../release/plugin-dist.mjs';
 import { legacyInstall } from './legacy-plugins.mjs';
 
@@ -43,7 +45,8 @@ async function launch() {
   assert.ok(page && pet, '管理页或桌宠未启动 ' + errors.join(' / '));
   // Windows 冷启动时还要创建解码沙箱，超时应覆盖大角色包的解码时间。
   page.setDefaultTimeout(executablePath ? 120000 : 50000);
-  pet.setDefaultTimeout(30000);
+  // 旧档升级也要等待大角色包下载并完成解码，成品使用与管理页相同的联网验收时限。
+  pet.setDefaultTimeout(executablePath ? 120000 : 30000);
   await page.locator('[data-tab="plugins"]').click();
   await page.locator('.plug-refresh').waitFor();
 }
@@ -101,8 +104,7 @@ try {
   await fs.mkdir(data);
   await fs.mkdir(path.join(env.DRAGONGIRL_FIXTURE_HOME, '.codex/sessions'), { recursive: true });
   await fs.writeFile(path.join(data, 'settings.json'), JSON.stringify({ locale: 'zh-CN', mode: 'desktop' }));
-  const original = newGame();
-  original.score = 730;
+  const original = legacyMatch3();
   await fs.writeFile(path.join(data, 'match3.json'), JSON.stringify(original));
   await launch();
   if (executablePath) {
@@ -156,7 +158,8 @@ try {
   // 在签名页面完成一次有效交换，验证宿主持久化真实变化。
   const move = findMove(original.board);
   const before = await application.evaluate(() => globalThis.__dragonGirlApp.dashboard.plugins.store.items.get('official.match3').state.save);
-  assert.equal(before.score, 730);
+  // 正式通道也必须安装可识别冰层的规则，不能用上一版的成功启动代替新版迁移。
+  assert.deepEqual(before, migrateGame(original));
   const pair = Array.isArray(move) ? move : [move.first, move.second];
   await application.evaluate(async (_, pair) => {
     await globalThis.__dragonGirlApp.dashboard.moduleHost.active.wc.executeJavaScript(
@@ -219,10 +222,75 @@ try {
     };
   });
   assert.deepEqual(await installed(), ['official.maro', 'official.match3', 'official.water']);
-  assert.deepEqual(restored, { character: 'maro', outfit: 'cardigan-redraw', signed: true, game: expected.game,
+  // 升级到冰层版只允许存档版本变化，棋盘、道具、关卡和分数必须与旧版逐项一致。
+  assert.ok(validGame(restored.game));
+  assert.deepEqual(restored, { character: 'maro', outfit: 'cardigan-redraw', signed: true,
+    game: { ...expected.game, version: GAME_VERSION },
     folder: expected.folder, boss: false, water: 325, enabled: false, cup: 425 });
   assert.deepEqual(errors, []);
   console.log(expected.legacy ? '1.10.5' : '兼容夹具', '旧档离线启动、仅恢复焦糖开衫麻吕、损坏副本补齐、喝水与棋局保留通过');
+  await application.close();
+  application = null;
+
+  // 用同一份验签包复现无法迁移的旧棋盘。安装完成后核对原件字节、警告和新棋盘，不能只检查安装按钮。
+  env.DG_PLUGIN_MIRROR = mirror;
+  const damaged = path.join(temp, 'damaged-board');
+  env.DRAGONGIRL_DATA_DIR = damaged;
+  await fs.mkdir(damaged);
+  await fs.writeFile(path.join(damaged, 'settings.json'), JSON.stringify({ locale: 'zh-CN', mode: 'desktop' }));
+  const legacyFile = path.join(damaged, 'match3.json');
+  const newer = JSON.stringify({ ...original, version: GAME_VERSION + 1 });
+  await fs.writeFile(legacyFile, newer);
+  await launch();
+  const recovered = page.locator('[data-plugin="official.match3"]');
+  // 新版规则才认识的棋局不能被判作坏档，也不能提供重开按钮。
+  const incompatible = await application.evaluate(async () => {
+    const manager = globalThis.__dragonGirlApp.dashboard.plugins;
+    try { await manager.command('install', { id: 'official.match3' }); }
+    catch (error) { return error.message; }
+  });
+  assert.match(incompatible, /棋局来自更新版本/);
+  assert.equal(await fs.readFile(legacyFile, 'utf8'), newer);
+  assert.equal(await recovered.locator('.plug-recover-board').count(), 0);
+  assert.deepEqual(await installed(), []);
+  const partial = JSON.stringify({ ...original, board: original.board.slice(0, 17) });
+  await fs.writeFile(legacyFile, partial);
+  await recovered.locator('.plug-install').click();
+  const confirmation = recovered.locator('.plug-recover-board');
+  await confirmation.waitFor();
+  assert.equal(await fs.readFile(legacyFile, 'utf8'), partial);
+  assert.deepEqual(await installed(), []);
+  // 目录复查不等于用户同意重开。确认时切断下载，必须复用当前签名包。
+  await application.evaluate(async () => {
+    const { plugins } = globalThis.__dragonGirlApp.dashboard;
+    await plugins.updater.check();
+    plugins.store.channel.download = async () => { throw Error('不应重新下载'); };
+  });
+  assert.deepEqual(await installed(), []);
+  // 两份内容不同的坏档不能共用确认。替换成写到一半的文件后，必须再次征得同意。
+  const raw = partial.slice(0, -4);
+  await fs.writeFile(legacyFile, raw);
+  await application.evaluate(async () => {
+    await globalThis.__dragonGirlApp.dashboard.plugins.command('recover-board', { id: 'official.match3' });
+  });
+  assert.equal(await fs.readFile(legacyFile, 'utf8'), raw);
+  assert.deepEqual(await installed(), []);
+  await confirmation.click();
+  await recovered.locator('.plug-enable').waitFor();
+  const result = await application.evaluate(() => {
+    const store = globalThis.__dragonGirlApp.dashboard.plugins.store;
+    const item = store.items.get('official.match3');
+    return { signed: item.state.signed, save: item.state.save, folder: item.folder, warnings: store.warnings };
+  });
+  assert.ok(result.signed && validGame(result.save));
+  assert.ok(result.warnings.some(warning => warning.includes('已保留原文件')));
+  const backups = (await fs.readdir(result.folder)).filter(name => name.startsWith('match3-recovered-'));
+  assert.equal(backups.length, 1);
+  assert.equal(await fs.readFile(path.join(result.folder, backups[0]), 'utf8'), raw);
+  await recovered.locator('.plug-play').click();
+  for (let i = 0; i < 125 && !(await gameState())?.ready; i++) await new Promise(resolve => setTimeout(resolve, 90));
+  assert.deepEqual(await gameState(), { tiles: 64, ready: true, isolated: true, status: 'saved' });
+  console.log('损坏棋局保留原件，签名游戏可安装并进入新棋盘');
 } finally {
   if (errors.length) console.warn(errors);
   await application?.close();

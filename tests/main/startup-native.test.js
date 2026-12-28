@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { desktopSkip } from '../../scripts/test-environment.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -24,7 +25,7 @@ async function until(check, message, timeout = 22000) {
 }
 
 // 原生进程与主程序控制器在隔离目录通信，覆盖开关机以外的完整日常生命期。
-test('原生启动助手：等待、去重、主动退出暂停、多实例、重开及更新交接', { skip: !['darwin', 'win32'].includes(process.platform), timeout: 120000 }, async (t) => {
+test('原生启动助手：等待、去重、主动退出暂停、多实例、重开及更新交接', { skip: desktopSkip(), timeout: 120000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), '龙娘 联动-'));
   const startup = path.join(directory, 'startup');
   const configFile = path.join(startup, 'config.json');
@@ -95,7 +96,7 @@ test('原生启动助手：等待、去重、主动退出暂停、多实例、�
 });
 
 // 程序缺失时必须停止自动重试，后台助手不能不断创建失败进程或打扰用户。
-test('原生启动失败有限重试并保留可读错误', { skip: !['darwin', 'win32'].includes(process.platform), timeout: 70000 }, async (t) => {
+test('原生启动失败有限重试并保留可读错误', { skip: desktopSkip(), timeout: 70000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-startup-failure-'));
   const configFile = path.join(directory, 'config.json');
   const hostsFile = path.join(directory, 'hosts.json');

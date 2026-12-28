@@ -12,14 +12,19 @@ permissions:
 jobs:
   check:
     runs-on: macos-15
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
           cache: npm
-      # 日常检查不下载 Electron 运行时，也不依赖原生桌面授权。
+      # 单元测试使用模拟 Electron，真实窗口和联动测试使用托管机编译的原生组件。
       - run: npm ci --ignore-scripts
       - run: npm run check
-      - run: node --test tests/plugins/*.test.js tests/core/usage.test.js tests/core/storage.test.js
+      - name: 编译原生组件并验证全部适用的单元测试
+        run: |
+          export DEVELOPER_DIR="$(xcode-select -p)"
+          node scripts/tools/fetch-reference-audio.mjs --offline
+          npm run build:native
+          npm run test:isolated

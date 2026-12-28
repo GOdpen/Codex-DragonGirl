@@ -7,7 +7,7 @@ import { PluginStore } from '../core/plugin-store.js';
 import { matchesRule, quotaChanged, quotaWindows } from '../core/plugin-rules.js';
 import { activeWindow, calendar, PluginClock } from '../core/plugin-clock.js';
 import { isQuiet } from '../core/settings.js';
-import { pluginText, pluginMessage, parameter } from '../shared/plugins.js';
+import { MATCH3_ID, pluginText, pluginMessage, parameter } from '../shared/plugins.js';
 import { locale, t } from '../shared/i18n.js';
 import { createOfficialHosts } from './official-hosts.js';
 import { CHARACTERS } from '../shared/characters.js';
@@ -140,10 +140,13 @@ export class PluginManager {
     );
     // 游戏状态由固定宿主提供，清单中的任何字段都不会生成交互入口。
     const host = official && this.hosts.get(manifest.id);
+    // 只对已确认损坏的旧棋局提供保留原档并重开的操作，界面不接触文件路径或摘要。
+    const recoverBoard = manifest.id === MATCH3_ID && !!this.updater?.recovery;
     return {
       downloadSize: this.store.channel?.entries.get(manifest.id)?.size,
       progress: this.updater?.jobs.get(manifest.id)?.progress,
-      downloadError: pkg.recovering ? t('plugins.repairPending') : this.updater?.errors.get(manifest.id),
+      recoverBoard,
+      downloadError: recoverBoard ? t('plugins.invalidBoard') : this.updater?.errors.get(manifest.id) ?? (pkg.recovering ? t('plugins.repairPending') : undefined),
       recovering: !!pkg.recovering,
       view: !!pkg.view,
       hasSave: !!state?.save,
@@ -278,6 +281,9 @@ export class PluginManager {
     if (action === 'list') return this.list();
     // 外部操作不能传下载地址或运行入口，只能按已签名目录里的编号查找。
     if (this.updater && action === 'check') return this.updater.check();
+    // 仅接受当前卡片的明确选择，普通安装、重试下载和自动更新不改写损坏的棋局。
+    if (this.updater && action === 'recover-board' && value.id === MATCH3_ID && this.updater.recovery)
+      return this.updater.obtain(MATCH3_ID, this.store.items.get(MATCH3_ID), true);
     if (this.updater && (action === 'install' || action === 'retry')) return this.updater.obtain(value.id);
     if (this.updater && action === 'open-view') return this.host.moduleHost.open(value.id, value.bounds);
     if (this.updater && action === 'close-view') return this.host.moduleHost.close();

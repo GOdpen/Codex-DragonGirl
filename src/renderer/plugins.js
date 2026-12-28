@@ -538,6 +538,12 @@ export class PluginsView {
     card.append(head);
     const actions = el('div', 'plug-list-actions');
     card.append(actions);
+    // 操作明确说明会保留旧文件并创建新局，不把旧档错误显示成下载失败。
+    if (item.recoverBoard) {
+      actions.append(button(t('plugins.recoverBoard'), () => this.call('recover-board', { id }), 'primary plug-recover-board'));
+      if (item.installed) actions.append(button(t('plugins.remove'), () => this.confirmRemoval(item), 'plug-remove'));
+      return card;
+    }
     if (!item.installed) {
       const install = button(t(item.downloadError ? 'plugins.retryDownload' : item.retained ? 'plugins.restoreInstall' : 'plugins.install'),
         () => this.call('install', { id }), 'primary plug-install');

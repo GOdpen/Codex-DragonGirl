@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { desktopSkip } from '../../scripts/test-environment.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -10,7 +11,7 @@ import { followWindowFrame } from '../../src/shared/follow-window.js';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
 // 用真实的系统窗口验证原生桥输出与跟随选择，覆盖画中画和文件面板的窗口层级。
-test('macOS 跟随跳过画中画，文件面板、移动及最小化后正确恢复', { skip: process.platform !== 'darwin', timeout: 60000 }, async (t) => {
+test('macOS 跟随跳过画中画，文件面板、移动及最小化后正确恢复', { skip: desktopSkip('darwin'), timeout: 60000 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-mac-window-'));
   let child;
   t.after(async () => {
@@ -27,7 +28,8 @@ test('macOS 跟随跳过画中画，文件面板、移动及最小化后正确�
   await fs.writeFile(path.join(contents, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>WindowFixture</string><key>CFBundleIdentifier</key><string>com.inhamirei.dragongirl.window-fixture</string><key>CFBundleName</key><string>DragonGirl Window Fixture</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>`);
   const build = spawnSync('/usr/bin/xcrun', ['swiftc', '-module-cache-path', path.join(os.tmpdir(), 'dragongirl-swift-cache'), path.join(root, 'tests/fixtures/WindowFixture.swift'), '-o', executable], {
     encoding: 'utf8', timeout: 30000,
-    env: { ...process.env, DEVELOPER_DIR: '/Library/Developer/CommandLineTools' },
+    // 托管机与窗口桥共用选定的 Xcode，独立测试机仍可使用命令行工具。
+    env: { ...process.env, DEVELOPER_DIR: process.env.DEVELOPER_DIR || '/Library/Developer/CommandLineTools' },
   });
   assert.equal(build.status, 0, build.stdout + build.stderr);
   child = spawn(executable, [directory], { stdio: 'ignore', env: { ...process.env, CODEX_HOME: directory } });

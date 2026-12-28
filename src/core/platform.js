@@ -1,4 +1,5 @@
 import path from 'node:path';
+import os from 'node:os';
 
 // Linux 安装菜单和 Electron 管理窗口共用同一张标准尺寸的龙娘图标。
 export const LINUX_APP_ICON = 'assets/characters/avatars/dragon-linux.png';
@@ -28,6 +29,13 @@ function windowsEnvironment(source, allowed, allowEmpty = false) {
 // 只有提供原生窗口桥的平台支持跟随其他应用窗口。
 export function supportsNativeDesktop(platform = process.platform) {
   return platform === 'darwin' || platform === 'win32';
+}
+
+// 微软确认 24H2（26100）起包含修复。较早的系统无法按补丁号可靠判断，统一避开 WGC。
+export function useNativeComposerCapture(platform = process.platform, release = os.release()) {
+  if (platform !== 'win32') return false;
+  const build = Number(release.split('.')[2]);
+  return !Number.isInteger(build) || build < 26100;
 }
 
 // Linux 用户登录项和进程联动独立于窗口跟随能力。

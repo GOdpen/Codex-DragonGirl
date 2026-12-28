@@ -12,7 +12,8 @@ let command, args;
 if (process.platform === 'win32') {
   command = path.join(process.env.SystemRoot || process.env.WINDIR || 'C:\\Windows', 'Microsoft.NET/Framework64/v4.0.30319/csc.exe');
   args = ['/nologo', '/optimize+', '/target:exe', '/platform:x64', '/reference:System.Web.Extensions.dll',
-    `/out:${path.join(root, 'native/bin/dragongirl-native.exe')}`, path.join(root, 'native/DragonBridge.cs')];
+    '/reference:System.Drawing.dll', `/out:${path.join(root, 'native/bin/dragongirl-native.exe')}`,
+    path.join(root, 'native/DragonBridge.cs'), path.join(root, 'native/ComposerCapture.cs')];
 } else if (process.platform === 'darwin') {
   command = '/usr/bin/xcrun';
   args = [

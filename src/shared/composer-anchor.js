@@ -241,11 +241,17 @@ function removeCapturedLabel(image, previous, overlay) {
   }
 }
 
-// 输入为宿主底部的 RGBA 窄条，优先复用上次麦克风位置，窗口或缩放变化才重新搜索。
+// 视频和 Windows 原生窄条都以完整窗口为基准，传给主进程的结果不含像素。
+export function normalizedComposerAnchor(found, width, height, band) {
+  return found ? { left: found.left / width, right: found.right / width,
+    y: (height - band + found.y) / height, scale: found.scale, dark: found.dark, width, height, obscured: !!found.obscured } : null;
+}
+
+// 视频帧提供 RGBA，Windows 兼容采样直接提供同一权重的灰度窄条。
 export function detectComposerAnchor(frame, previous = null, overlay = null) {
-  const { width, height, data } = frame;
-  if (width < 240 || height < 40 || data.length !== width * height * 4) return null;
-  const image = { width, height, pixels: luminance(frame) };
+  const { width, height, data, pixels } = frame;
+  if (width < 240 || height < 40 || (pixels ? pixels.length !== width * height : data?.length !== width * height * 4)) return null;
+  const image = { width, height, pixels: pixels || luminance(frame) };
   removeCapturedLabel(image, previous, overlay);
   let obscured = null;
   if (previous?.microphone) {

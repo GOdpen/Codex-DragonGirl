@@ -236,3 +236,18 @@ test('安装包信任配置兼容 CRLF 检出，拒绝更换主机、密钥、�
     assert.throws(() => verifyChannelConfig(Buffer.from(JSON.stringify(changed, null, 2)), windows), /信任配置/);
   }
 });
+
+// 新旧客户端共同使用公开目录，旧客户端不可接收依赖新版旧档恢复逻辑的冰层版。
+test('消消乐正式目录为 1.10.6 保留原版，1.10.7 可取得冰层版', async () => {
+  const config = JSON.parse(await fs.readFile(new URL('../../scripts/release/official-channel.json', import.meta.url)));
+  const versions = ['1.10.6', '1.10.7'].map(hostVersion =>
+    new OfficialChannel(config, { directory: '.', hostVersion }).entries);
+  for (const entries of versions) assert.equal(entries.size, 5);
+  const previous = versions[0].get('official.match3');
+  assert.equal(previous.version, '1.0.9');
+  assert.equal(previous.sha256, 'fbeca34ebc814a67838f2a4578c5de611a1db785526949057b08df881d927084');
+  const next = versions[1].get('official.match3');
+  assert.equal(next.minimum, '1.10.7');
+  assert.equal(next.version, '1.1.0');
+  assert.notEqual(previous.sha256, next.sha256);
+});

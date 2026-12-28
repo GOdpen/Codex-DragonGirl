@@ -240,6 +240,46 @@
 }
 #match3-board .match3-power img { width: 95%; }
 
+.match3-ice-art {
+  position: absolute;
+  overflow: hidden;
+  pointer-events: none;
+}
+.match3-ice {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: initial;
+  stroke: none;
+  stroke-width: initial;
+  stroke-linecap: initial;
+  stroke-linejoin: initial;
+  pointer-events: none;
+}
+#match3-board [data-ice] img {
+  position: relative;
+  z-index: 1;
+  width: 82%;
+  filter: drop-shadow(0 1.5px 1px #12336a69);
+}
+#match3-board [data-ice="2"] img {
+  width: 80%;
+  filter: saturate(1.14) contrast(1.1) drop-shadow(0 1px 1px #153481a8);
+}
+.match3-ice-lid {
+  z-index: 2;
+  opacity: .86;
+}
+.match3-ice-burst {
+  position: absolute;
+  width: var(--cell);
+  height: var(--cell);
+  translate: -50% -50%;
+  overflow: visible;
+  pointer-events: none;
+}
+
 #match3-effects {
   position: absolute;
   inset: 0;
@@ -372,7 +412,9 @@
 .match3-guide-blessing img { width: 91%; }
 .match3-guide-flame img { width: 86%; }
 #match3-restart {
+  flex: none;
   width: 100%;
+  padding-inline: 8px;
   min-height: clamp(40px, 5cqw, 54px);
   font-size: clamp(14px, 1.7cqw, 17px);
 }

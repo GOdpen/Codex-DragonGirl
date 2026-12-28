@@ -1,3 +1,4 @@
+import '../require-test-desktop.mjs';
 import { _electron as electron } from 'playwright';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -5,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { useNativeComposerCapture } from '../../src/core/platform.js';
 import { COMPOSER_LEFT_SHIFT, COMPOSER_UP_SHIFT } from '../../src/shared/composer-placement.js';
 
 // 独立桌面验收：使用真实透明窗口和指定窗口的视频捕获，账号、路由及日志均为隔离夹具。
@@ -13,7 +15,8 @@ const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-composer-smoke-'));
 const user = await fs.realpath(temp);
 const home = path.join(user, '.codex');
 const data = path.join(user, 'data');
-const binary = process.env.DRAGONGIRL_TEST_EXECUTABLE;
+let binary = process.env.DRAGONGIRL_TEST_EXECUTABLE;
+const nativeCapture = useNativeComposerCapture();
 const preview = process.env.DRAGONGIRL_COMPOSER_SCREENSHOTS;
 const threadOne = '01a2a111-1111-7111-8111-111111111111';
 const threadTwo = '01a2a222-2222-7222-8222-222222222222';
@@ -60,7 +63,7 @@ async function state() {
     const overlay = globalThis.__dragonGirlApp.dashboard.composerOverlay;
     return { visible: overlay.window?.isVisible() || false, ready: !!overlay.ready,
       usage: overlay.usage, anchor: overlay.anchor, bounds: overlay.window?.getBounds(), worker: !!overlay.worker,
-      target: overlay.target?.frame?.id, capture: overlay.capture?.sourceId, status: overlay.status,
+      target: overlay.target?.frame?.id, capture: overlay.capture?.native ? 'native' : overlay.capture?.sourceId, status: overlay.status,
       frame: overlay.target?.frame, preferredWidth: overlay.preferredWidth, textFits: overlay.textFits, lastAnchor: overlay.lastConfirmedAnchorAt,
       permissionRequested: globalThis.composerPermissionRequested || 0 };
   });
@@ -92,7 +95,16 @@ try {
   route.run('electron-owner-atoms:fixture', 'desktop-last-route-v1', JSON.stringify(`/local/${threadOne}`));
   const env = { ...process.env, DRAGONGIRL_TEST: '1', DRAGONGIRL_MONITOR_TEST: '1', DRAGONGIRL_FIXTURE_HOME: user, DRAGONGIRL_DATA_DIR: data };
   delete env.ELECTRON_RUN_AS_NODE;
-  application = await electron.launch({ cwd: root, env, ...(binary ? { executablePath: binary, args: [] } : { args: [root] }) });
+  const args = binary ? [] : [root];
+  // 兼容桥会核实宿主进程名。只在本轮临时目录创建同名夹具，不给正式程序增加绕过校验的开关。
+  if (nativeCapture) {
+    const original = binary || (await import('electron')).default;
+    const runtime = path.join(user, 'runtime');
+    await fs.cp(path.dirname(original), runtime, { recursive: true });
+    binary = path.join(runtime, 'Codex.exe');
+    await fs.rename(path.join(runtime, path.basename(original)), binary);
+  }
+  application = await electron.launch({ cwd: root, env, args, ...(binary ? { executablePath: binary } : {}) });
   const dashboard = window => window.url().endsWith('/dashboard.html');
   const page = application.windows().find(dashboard) || await application.waitForEvent('window', { predicate: dashboard });
   await page.locator('[data-tab="settings"]').click();
@@ -132,6 +144,7 @@ try {
   });
   const initial = await until(async () => { const value = await state(); return value.visible && value.usage?.total === 1200 && value.textFits && value.preferredWidth ? value : null; }, '开启后未显示当前对话统计');
   assert.equal(initial.status, 'ready');
+  assert.equal(initial.capture === 'native', nativeCapture);
   assert.equal(await page.locator('#composer-permission').isVisible(), false);
   const overlayPage = application.windows().find(window => window.url().endsWith('/composer-usage.html'));
   assert.ok(overlayPage);
@@ -170,18 +183,20 @@ try {
     const overlay = globalThis.__dragonGirlApp.dashboard.composerOverlay;
     globalThis.composerHideEvents = 0;
     overlay.window.on('hide', () => { globalThis.composerHideEvents++; });
+    // PrintWindow 只绘制宿主自身，实际悬浮窗不会进入宿主画面，不向聊天内容重复注入字形。
+    if (overlay.nativeCapture) return;
     await globalThis.composerFixture.webContents.executeJavaScript(`(()=>{const image=document.createElement('img');image.id='own-overlay';image.src=${JSON.stringify(value.image)};Object.assign(image.style,{position:'fixed',left:'${value.left}px',top:'${value.top}px',width:'${value.width}px',height:'${value.height}px',pointerEvents:'none',zIndex:'30'});document.body.append(image)})()`);
   }, { image: ownImage, left, top, width: initial.bounds.width, height: initial.bounds.height });
   const inkStart = Date.now();
   await until(async () => { const value = await state(); return value.lastAnchor > inkStart + 800 && value.visible && value.textFits; }, '捕获自身字形后统计未保持可见');
   assert.equal(await application.evaluate(() => globalThis.composerHideEvents), 0);
   // 只截取测试页内的合成输入框和实际渲染字形，避免将用户窗口或会话内容写入验收目录。
-  if (preview) {
+  if (preview && !nativeCapture) {
     await fs.mkdir(preview, { recursive: true });
     await example.locator('#own-overlay').evaluate(image => image.decode());
     await example.locator('.box').screenshot({ path: path.join(preview, 'composer-fixture.png'), scale: 'css' });
   }
-  await application.evaluate(() => globalThis.composerFixture.webContents.executeJavaScript("document.querySelector('#own-overlay').remove()"));
+  if (!nativeCapture) await application.evaluate(() => globalThis.composerFixture.webContents.executeJavaScript("document.querySelector('#own-overlay').remove()"));
 
   // 一次短暂丢帧不能导致隐藏，真实问答卡片取代输入栏时不能移动到侧栏的加载环。
   await application.evaluate(() => globalThis.composerFixture.webContents.executeJavaScript("document.querySelector('#ring').style.visibility='hidden'"));
@@ -281,9 +296,26 @@ try {
   });
   route.run('electron-owner-atoms:fixture', 'desktop-last-route-v1', JSON.stringify('/home'));
   await until(async () => { const value = await state(); return !value.visible && !value.capture && !value.anchor && value.worker; }, '离开对话后仍在采集');
-  await overlayPage.waitForFunction(() => window.stoppedComposerVideo === true);
+  if (!nativeCapture) await overlayPage.waitForFunction(() => window.stoppedComposerVideo === true);
   route.run('electron-owner-atoms:fixture', 'desktop-last-route-v1', JSON.stringify(`/local/${threadTwo}`));
   await until(async () => { const value = await state(); return value.visible && value.capture && value.usage?.latest === 120; }, '返回对话后没有恢复采集和计数');
+  // 模拟切换虚拟桌面时宿主从可见列表移除，检查旧定位被丢弃且恢复后只显示当前会话。
+  await application.evaluate(() => {
+    const { monitor } = globalThis.__dragonGirlApp;
+    globalThis.composerHosts = monitor.processes;
+    monitor.processes = [];
+    monitor.emit('windows');
+  });
+  await until(async () => {
+    const value = await state();
+    return !value.visible && !value.capture && !value.anchor && value.status === 'waiting-host';
+  }, '切换到其他桌面后仍在采集');
+  await application.evaluate(() => {
+    const { monitor } = globalThis.__dragonGirlApp;
+    monitor.processes = globalThis.composerHosts;
+    monitor.emit('windows');
+  });
+  await until(async () => { const value = await state(); return value.visible && value.capture && value.usage?.latest === 120; }, '返回宿主桌面后没有恢复');
   await option.uncheck();
   await page.locator('#save-settings').click();
   await until(async () => !(await state()).worker && !(await state()).ready, '关闭开关后仍在采集');

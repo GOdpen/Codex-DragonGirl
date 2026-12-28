@@ -36,7 +36,9 @@
     "match3.bossMode": "防老闆模式",
     "match3.updating": "正在更新",
     "match3.bossModeError": "無法儲存防老闆模式設定",
-    "match3.controls": "拖曳或依次點選相鄰棋子交換。點擊飛梭或徽章可直接使用。",
+    "match3.controls": "拖曳或依次點選相鄰棋子交換。點擊飛梭或徽章可直接使用。冰封棋子不能交換，會自動落下。每次命中打碎一層冰，最後一層與棋子一起消除。",
+    "match3.singleIce": "單層冰，不能交換",
+    "match3.doubleIce": "雙層冰，不能交換",
     "match3.red-heart": "紅色龍翼心",
     "match3.gold-seal": "黃色龍娘方塊",
     "match3.blue-star": "藍色雙角星",
@@ -115,6 +117,12 @@
     "plugins.install": "安裝並啟用",
     "plugins.badSignature": "官方插件簽署無效",
     "plugins.badPackage": "插件不完整或與目前版本不兼容",
+    "plugins.launchFailed": "插件啟動失敗，請稍後重試。",
+    "plugins.invalidBoard": "舊棋局資料不完整。你可以保留原檔並建立新棋局。",
+    "plugins.recoverBoard": "保留舊檔並建立新棋局",
+    "plugins.newerBoard": "棋局來自較新版本。請先更新消消樂，原存檔未有改動。",
+    "plugins.boardReadFailed": "無法確認舊棋局檔案。請檢查檔案是否可讀，或是否仍在寫入。",
+    "plugins.match3Recovered": "消消樂無法讀取舊棋局，已保留原檔並建立新棋局。",
     "plugins.repairPending": "舊版棋局和設定已保留，連線後會自動補齊遊戲檔案。",
     "plugins.offline": "官方目錄暫時無法使用，已安裝的插件可以繼續使用。",
     "plugins.autoUpdate": "已安裝的官方插件會自動更新",
@@ -472,6 +480,7 @@
     "ui.composer-status-covered": "輸入欄被其他視窗遮擋，露出後自動顯示。",
     "ui.composer-status-ready": "已定位目前對話的輸入欄。",
     "ui.composer-status-unavailable": "輸入欄統計暫時無法啟動，稍後自動重試。",
+    "ui.composer-status-paused": "多次擷取失敗，已暫停輸入欄統計。請離開目前的對話再重新開啟。",
     "presentation.composer-usage": "本輪 {0} · 快取 {1}",
     "ui.when-pro-reports-only-a-weekly-quota": "Pro 僅有周額度時，在氣泡中多顯示一行，進度與周額度一致。",
     "ui.companion-size": "角色大小",
@@ -1194,6 +1203,13 @@
     "ui.tokens": "Tokens"
   },
   "releases": {
+    "1.10.7": [
+      "消消樂冰塊、輸入欄與提示音修正",
+      "消消樂新增單層冰和雙層冰。冰封棋子可以落下，但不能交換。連起同色棋子或使用道具，每輪可打碎一層冰。舊棋局可繼續遊玩。",
+      "舊版 Windows 改用兼容方式定位輸入欄，避免視窗擷取拖慢虛擬桌面切換。連續失敗後會暫停擷取。",
+      "修正提示音載入較慢時漏播的問題，並支援讀取 Windows 商店版 Codex 的等候通知。",
+      "消消樂會檢查舊棋局。如資料損毀，可選擇保留原檔並建立新棋局。"
+    ],
     "1.10.6": [
       "官方插件可獨立安裝和更新。消消樂、飲水提醒及自選角色按需下載，更新保留存檔和設定。",
       "匯入第三方角色 ZIP 後，可在陪伴設定切換角色、服飾和畫風。"

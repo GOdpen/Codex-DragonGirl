@@ -2,6 +2,7 @@ import { BrowserWindow, ipcMain, screen, shell, systemPreferences } from 'electr
 import { Worker } from 'node:worker_threads';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { useNativeComposerCapture } from '../core/platform.js';
 import { followWindowFloating, followWindowFrame } from '../shared/follow-window.js';
 import { composerPlacement, nearComposerAnchor, stabilizeComposerAnchor, COMPOSER_ANCHOR_GRACE, COMPOSER_LEFT_SHIFT } from '../shared/composer-placement.js';
 import { composerUsageText } from '../shared/presentation.js';
@@ -18,13 +19,14 @@ function currentHost(monitor, previous) {
   const processes = focused ? [focused] : monitor.processes;
   const order = (monitor.windowOrder || []).map(String);
   const hosts = [];
-  for (const process of processes) {
-    if (!known.has(process.home)) continue;
-    const frame = followWindowFrame(process);
+  for (const host of processes) {
+    if (!known.has(host.home)) continue;
+    const frame = followWindowFrame(host);
     if (!frame) continue;
-    const geometry = process.coordinateSpace === 'physical' && process.platform === 'win32'
+    // 原生快照只标注物理坐标，平台来自 Electron 进程，不能读取宿主记录上不存在的 platform。
+    const geometry = host.coordinateSpace === 'physical' && process.platform === 'win32'
       ? { ...frame, ...screen.screenToDipRect(null, frame), physicalBounds: frame } : frame;
-    hosts.push({ home: process.home, pid: process.pid, frame: geometry });
+    hosts.push({ home: host.home, pid: host.pid, frame: geometry });
   }
   const retained = !focused && hosts.find(host => host.pid === previous?.pid && host.frame.id === previous.frame.id);
   // 原生窗口顺序中越靠前的宿主越接近当前使用位置。
@@ -50,24 +52,11 @@ export class ComposerOverlay {
     this.generation = this.captureGeneration = 0;
     this.contentRevision = 0;
     this.lastConfirmedAnchorAt = 0;
+    this.nativeCapture = useNativeComposerCapture();
+    // 兼容路径只接受账本 Worker 的结果，渲染器不接收任何可用于启动视频的目标。
     this.onAnchor = (event, message) => {
-      if (!this.fromRenderer(event) || !this.target || message?.generation !== this.captureGeneration) return;
-      const candidate = validAnchor(message.anchor) ? message.anchor : null;
-      const now = Date.now();
-      // 交互问答和临时工具栏可能生成一次错误的远距离定位，连续两帧核验后才移动。
-      if (candidate && !candidate.obscured && this.anchor && candidate.width === this.anchor.width
-        && candidate.height === this.anchor.height && !nearComposerAnchor(this.anchor, candidate, 20)) {
-        if (!nearComposerAnchor(this.pendingAnchor, candidate, 5)) {
-          this.pendingAnchor = candidate;
-          this.layout();
-          return;
-        }
-      }
-      this.pendingAnchor = null;
-      const hovering = this.cursorOverOverlay();
-      this.anchor = stabilizeComposerAnchor(this.anchor, candidate, hovering, this.lastConfirmedAnchorAt, now);
-      if (candidate && (!candidate.obscured || hovering && this.anchor)) this.lastConfirmedAnchorAt = now;
-      this.layout();
+      if (this.nativeCapture || !this.fromRenderer(event) || !this.capture || message?.generation !== this.captureGeneration) return;
+      this.acceptAnchor(message);
     };
     // 文字的实际宽度与最近一次内容版本绑定，旧渲染结果不能改变新窗口的尺寸。
     this.onMeasured = (event, value) => {
@@ -86,6 +75,27 @@ export class ComposerOverlay {
     ipcMain.on('dg:composer-measured', this.onMeasured);
     this.onDisplayChange = () => this.sync();
     for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, this.onDisplayChange);
+  }
+
+  // 两条捕获路径共用几何校验与短暂遮挡容错，连续失败暂停时立即撤下旧文字。
+  acceptAnchor(message) {
+    this.capturePaused = message.paused === true;
+    const candidate = validAnchor(message.anchor) ? message.anchor : null;
+    const now = Date.now();
+    // 交互问答和临时工具栏可能生成一次错误的远距离定位，连续两帧核验后才移动。
+    if (candidate && !candidate.obscured && this.anchor && candidate.width === this.anchor.width
+      && candidate.height === this.anchor.height && !nearComposerAnchor(this.anchor, candidate, 20)) {
+      if (!nearComposerAnchor(this.pendingAnchor, candidate, 5)) {
+        this.pendingAnchor = candidate;
+        this.layout();
+        return;
+      }
+    }
+    this.pendingAnchor = null;
+    const hovering = this.cursorOverOverlay();
+    this.anchor = this.capturePaused ? null : stabilizeComposerAnchor(this.anchor, candidate, hovering, this.lastConfirmedAnchorAt, now);
+    if (candidate && (!candidate.obscured || hovering && this.anchor)) this.lastConfirmedAnchorAt = now;
+    this.layout();
   }
 
   // 两个渲染报告都只接受当前独立悬浮窗的主文档。
@@ -170,11 +180,18 @@ export class ComposerOverlay {
       return;
     }
     this.ensureWindow();
+    // 原生采样器在每帧读取实际物理尺寸，调整窗口大小无需重启采样进程。
+    if (this.nativeCapture) {
+      this.capture ??= { native: true };
+      this.layout();
+      return;
+    }
     const width = Math.max(320, Math.min(3200, Math.round(target.frame.width)));
     const height = Math.max(240, Math.min(2400, Math.round(target.frame.height)));
     const capture = this.capture;
     // 明显的尺寸变化重新协商视频分辨率，小幅变化由同一条视频流自动调整。
     if (!capture || Math.abs(width / capture.width - 1) > 0.18 || Math.abs(height / capture.height - 1) > 0.18) {
+      this.capturePaused = false;
       this.anchor = null;
       this.pendingAnchor = null;
       this.lastConfirmedAnchorAt = 0;
@@ -224,6 +241,11 @@ export class ComposerOverlay {
       changed = true;
       worker.on('message', message => {
         if (this.worker !== worker || !this.target || message.generation !== this.generation) return;
+        // 同一 Worker 顺序发布路由状态和对应的锚点，离开聊天后不再接收定位。
+        if (message.type === 'anchor') {
+          if (this.capture?.native && this.usage) this.acceptAnchor(message);
+          return;
+        }
         const availabilityChanged = !!this.usage !== !!message.usage;
         this.thread = message.thread;
         this.usage = message.usage;
@@ -242,18 +264,21 @@ export class ComposerOverlay {
         this.workerRetry = setTimeout(() => this.sync(), 1500);
       });
     }
-    if (changed) this.worker.postMessage({ generation: this.generation, home: this.target.home });
+    if (changed) this.worker.postMessage({ generation: this.generation, home: this.target.home,
+      nativeHost: this.nativeCapture ? { pid: this.target.pid, id: this.target.frame.id } : null });
   }
 
   // 页面加载后才把当前目标交给指定窗口捕获器，停用也通过此通道停止视频轨道。
   sendTarget() {
-    if (this.ready && this.window && !this.window.isDestroyed()) this.window.webContents.send('dg:composer-target', this.capture || null);
+    if (!this.nativeCapture && this.ready && this.window && !this.window.isDestroyed())
+      this.window.webContents.send('dg:composer-target', this.capture || null);
   }
 
   // 输入栏坐标随着宿主移动、缩放和模型选择器变化而更新，不重建透明窗口。
   layout() {
     if (!this.target) { this.hide(); return; }
     if (!this.usage) { this.hide(); this.setStatus('waiting-data'); return; }
+    if (this.capturePaused) { this.hide(); this.setStatus('paused'); return; }
     // 视频流彻底停滞时也要结束短暂的容错等待，避免在旧输入栏位置一直显示数据。
     if (this.anchor && this.lastConfirmedAnchorAt > 0 && Date.now() - this.lastConfirmedAnchorAt > COMPOSER_ANCHOR_GRACE) {
       this.anchor = this.pendingAnchor = null;
@@ -303,6 +328,7 @@ export class ComposerOverlay {
     this.hide();
     if (!this.capture) return;
     this.capture = this.anchor = this.pendingAnchor = null;
+    this.capturePaused = false;
     this.lastConfirmedAnchorAt = 0;
     this.preferredWidth = this.textFits = null;
     this.contentKey = '';

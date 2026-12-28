@@ -203,6 +203,46 @@
       },
       "gain": 0.84,
       "sha256": "af58d7d8176b0ab803f25c9257ee4e77380a1b88328c03f365832122d7cb0727"
+    },
+    {
+      "file": "audio/ice-crack.wav",
+      "usage": "双层冰破裂后保留单层冰",
+      "name": "冰晶轻敲",
+      "sourceId": "fs-760566",
+      "author": "NoisyRedFox",
+      "sourcePack": "freesound",
+      "sourceFile": "760566_14357801-hq.mp3",
+      "sourceUrl": "https://freesound.org/people/NoisyRedFox/sounds/760566/",
+      "downloadUrl": "https://cdn.freesound.org/previews/760/760566_14357801-hq.mp3",
+      "sourceSha256": "7e376ea387691880aed27d240751bb5274317ba1d0b5e08bb2c8b3ffba3bacd3",
+      "license": "CC0-1.0",
+      "processing": {
+        "format": "PCM WAV 16-bit, 44.1 kHz, stereo",
+        "edit": "原声解码为双声道，留出峰值余量",
+        "gainApplied": 0.95
+      },
+      "gain": 0.42,
+      "sha256": "f9f33e9627e6286977cecd37b6b0ddfb24bf6575856c4a8f0441dcabcd0d383f"
+    },
+    {
+      "file": "audio/ice-break.wav",
+      "usage": "最后一层冰与棋子同时消除",
+      "name": "清亮双响",
+      "sourceId": "fs-878249",
+      "author": "Qvantor",
+      "sourcePack": "freesound",
+      "sourceFile": "878249_19512113-hq.mp3",
+      "sourceUrl": "https://freesound.org/people/Qvantor/sounds/878249/",
+      "downloadUrl": "https://cdn.freesound.org/previews/878/878249_19512113-hq.mp3",
+      "sourceSha256": "c77cc5b681fa5ce2dbc5eb4c56294aeec2e039b1deef101c8867a11bb9b58d11",
+      "license": "CC0-1.0",
+      "processing": {
+        "format": "PCM WAV 16-bit, 44.1 kHz, stereo",
+        "edit": "原声解码并重采样，保留完整尾音",
+        "gainApplied": 1
+      },
+      "gain": 0.53,
+      "sha256": "887e99f903220197eaa8cfcc85c445b54beedfafa683f7d3fb5ab9ca15c4bdbe"
     }
   ]
 }

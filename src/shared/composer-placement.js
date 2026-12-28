@@ -2,6 +2,9 @@
 export const COMPOSER_LEFT_SHIFT = 6;
 export const COMPOSER_UP_SHIFT = 2;
 export const COMPOSER_ANCHOR_GRACE = 2200;
+// 短命视频轨道和无响应的采样进程共用有限重试预算，稳定工作十秒后才恢复额度。
+export const COMPOSER_RETRY_DELAYS = [2000, 4000, 8000, 16000, 32000];
+export const COMPOSER_STABLE_MS = 10000;
 
 // 将视频帧中的归一化锚点转换为宿主实际逻辑坐标，Windows 跨 DPI 时以锚点所在屏幕为准。
 export function composerPlacement(frame, anchor, screen, preferredWidth = null) {

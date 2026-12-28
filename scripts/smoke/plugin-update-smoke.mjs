@@ -1,4 +1,8 @@
+import '../require-test-desktop.mjs';
 import { _electron as electron } from 'playwright';
+import electronPath from 'electron';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { generateKeyPairSync } from 'node:crypto';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
@@ -74,6 +78,70 @@ async function verifyGoal(goal) {
   throw Error('游戏页面没有采用新版关卡目标 ' + goal);
 }
 
+// 在签名包的独立页面验证控件和图片，避免管理窗口中的全局样式掩盖漏打包问题。
+async function verifyGameControls() {
+  const throttled = await app.evaluate(() =>
+    globalThis.__dragonGirlApp.dashboard.moduleHost.active.wc.getBackgroundThrottling());
+  assert.equal(throttled, true, '游戏就绪后应恢复后台节流');
+  const layout = await app.evaluate(() => {
+    const { wc } = globalThis.__dragonGirlApp.dashboard.moduleHost.active;
+    return wc.executeJavaScript(`(async () => {
+      const button = document.querySelector('#match3-restart');
+      // 重玩按钮只显示居中的本地化文字，不能留下图标或为图标预留的空位。
+      const text = button.querySelector('span');
+      const label = text.getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      const toggle = document.querySelector('#match3-boss-mode').getBoundingClientRect();
+      const horn = new Image();
+      horn.src = getComputedStyle(document.querySelector('.match3-horn')).backgroundImage.slice(5, -2);
+      await Promise.all([horn, ...document.images].map(image => image.decode()));
+      button.click();
+      const dialog = document.querySelector('#match3-confirm');
+      const cancel = dialog.querySelector('[value="cancel"]');
+      const cancelFocused = dialog.open && document.activeElement === cancel;
+      cancel.click();
+      return {
+        toggle: [toggle.width, toggle.height],
+        textOnly: button.childElementCount === 1 && !text.childElementCount && !!text.textContent.trim(),
+        centered: Math.abs((label.left - box.left) - (box.right - label.right)) <= 1,
+        fits: box.left <= label.left && label.right <= box.right &&
+          box.top <= label.top && label.bottom <= box.bottom && box.bottom <= innerHeight,
+        cancel: cancelFocused && !dialog.open,
+        theme: document.documentElement.dataset.dashboardTheme,
+      };
+    })()`);
+  });
+  assert.deepEqual(layout.toggle, [40, 24]);
+  assert.ok(layout.textOnly && layout.centered && layout.fits && layout.cancel, JSON.stringify(layout));
+  assert.ok(['light', 'dark'].includes(layout.theme));
+}
+
+// 调试器会改变隐藏页面的渲染调度。直接启动 Electron，等实际安装记录更新后再核对存档。
+async function verifyUnattendedUpdate(env, previous) {
+  const child = spawn(electronPath, [root], { cwd: root, env, stdio: 'ignore', windowsHide: true });
+  const closed = once(child, 'close');
+  try {
+    const stateFile = path.join(previous.folder, 'state.json');
+    const deadline = Date.now() + 45000;
+    while (Date.now() < deadline && child.exitCode === null && child.signalCode === null) {
+      const state = JSON.parse(await fs.readFile(stateFile, 'utf8'));
+      if (state.release !== previous.release) {
+        const signed = JSON.parse(await fs.readFile(path.join(previous.folder, state.release, 'signature.json'), 'utf8'));
+        assert.equal(JSON.parse(signed.payload).version, '2.0.5');
+        assert.deepEqual(state.save, previous.save);
+        console.log('未连接调试工具时，隐藏页面能完成图片解码和自动升级');
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    throw Error('独立启动时未完成消消乐更新');
+  } finally {
+    // 此处只结束本次测试创建的临时实例，等待释放数据目录后再清理。
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+    await closed;
+  }
+}
+
 // 使用生产命令入口检查目录、启动或关闭视图。关闭视图会自动重新检查之前推迟的更新。
 async function command(action) {
   await app.evaluate(async (_, { id, action }) => {
@@ -113,7 +181,8 @@ try {
   const first = await inspect();
   assert.equal(first.build, '1');
   await verifyGoal(2500);
-  assert.deepEqual(first.save, original);
+  await verifyGameControls();
+  assert.deepEqual((await inspect()).save, original, '取消重玩改变了已保存的棋局');
   await publish(2);
   await command('check');
   assert.deepEqual(await inspect(), first, '打开的界面被后台更新替换');
@@ -163,6 +232,10 @@ try {
     !globalThis.__dragonGirlApp.companion.stopping), true);
   await command('open-view');
   assert.deepEqual(await inspect(), final);
+  await app.close();
+  app = null;
+  await publish(5);
+  await verifyUnattendedUpdate(env, final);
   console.log('独立代码更新、使用中暂缓、失败后旧版可用、迁移副本隔离和后续自动恢复通过');
 } finally {
   await app?.close();

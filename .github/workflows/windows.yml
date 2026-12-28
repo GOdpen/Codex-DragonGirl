@@ -52,7 +52,9 @@ jobs:
       - name: 准备隔离音效测试缓存
         run: node scripts/tools/fetch-reference-audio.mjs --offline
       - name: 验证统计、交互与真实 Windows 窗口
-        run: npm test
+        run: npm run test:isolated
+      - name: 验证输入栏定位、暂停采集及恢复
+        run: npm run test:composer
       - name: 验证功能插件独立更新与失败回退
         run: npm run test:plugin-update
       - name: 构建 Windows 便携包与安装版

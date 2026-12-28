@@ -5,6 +5,8 @@ import { t, useLanguage } from './src/shared/i18n.js';
 
 const api = window.officialPlugin;
 const initial = await api.load();
+// 首次绘制与运行时主题切换使用同一属性，棋盘、控件和确认弹窗同步变色。
+document.documentElement.dataset.dashboardTheme = initial.dark ? 'dark' : 'light';
 let game = initial.save;
 let revision = 0, active = true, volume = 0;
 const clips = new Set(), timers = new Set();
@@ -77,7 +79,7 @@ match3Page.back().onclick = () => api.close();
 
 // 主程序隐藏窗口时暂停播放，恢复时从同一局继续。
 function update(options) {
-  document.documentElement.dataset.theme = options.dark ? 'dark' : 'light';
+  document.documentElement.dataset.dashboardTheme = options.dark ? 'dark' : 'light';
   volume = options.volume;
   active = options.visible;
   if (!active || !volume) stopEffects();

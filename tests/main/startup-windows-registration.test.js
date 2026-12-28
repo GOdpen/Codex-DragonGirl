@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { desktopSkip } from '../../scripts/test-environment.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -25,7 +26,9 @@ async function matchesHelper(command, helper) {
 
 // 真实注册验证仅在一次性的 Windows CI 用户下执行，本机单测不修改登录项。
 test('Windows 原生助手注册和移除当前用户登录项，中文空格路径保持完整', {
-  skip: process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true', timeout: 120000,
+  skip: desktopSkip('win32') || (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted'
+    ? '仅限一次性 GitHub 托管运行器' : false),
+  timeout: 120000,
 }, async (t) => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), '龙娘 启动注册-'));
   const helper = path.join(directory, '启动 助手.exe');

@@ -4,6 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { pluginZip } from '../../tests/fixtures/plugin-zip.js';
+import { GAME_VERSION } from '../../plugins/match3/shared/match3.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const baseline = path.join(root, '.artifacts/refactor/v1.10.5');
@@ -44,7 +45,8 @@ async function verify(expected, round) {
     const session = plugins.describe(current.pkg, current).match3.session;
     const opened = await plugins.command('match3-open', { id: game, session });
     assert.equal(opened.bossMode, false);
-    assert.deepEqual(opened.game, expected.board);
+    // 冰层扩展仅升级存档版本，不重抽任何旧棋子或重新结算本关分数。
+    assert.deepEqual(opened.game, { ...expected.board, version: GAME_VERSION });
     if (round === 1) {
       assert.ok(plugins.store.retained.has(sample));
       const preview = await plugins.previewZip(expected.archive);

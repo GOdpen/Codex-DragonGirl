@@ -3,8 +3,11 @@ import { test } from 'node:test';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { AREA, COLUMN, DRAGON, GAME_VERSION, PIECES, ROW, SIZE, canSwap, findMove, levelProgress, levelTarget, newGame, playMove, restartLevel, roundScore, shuffle, validGame } from '../../plugins/match3/shared/match3.js';
+import { AREA, COLUMN, DOUBLE_ICE, DRAGON, GAME_VERSION, PIECES, ROW, SINGLE_ICE, SIZE, basePiece,
+  canSwap, findMove, iceLayers, isPower, levelProgress, levelTarget, migrateGame, newGame, playMove,
+  restartLevel, roundScore, shuffle, validGame } from '../../plugins/match3/shared/match3.js';
 import { Match3Store } from '../../plugins/match3/main/match3-store.js';
+import { frozenMatch3, iceRefills, legacyMatch3 } from '../fixtures/match3.js';
 
 // 固定补充序列，测试不受页面特效或其他进程消耗随机数的影响。
 function sequence(seed = 12) {
@@ -21,18 +24,156 @@ function fixture(changes = {}) {
   return { board: Object.assign(board, changes), score: 100, level: 1, points: 100, version: GAME_VERSION };
 }
 
-// 普通棋子和道具分离，初始盘不会自然掉落头像或其他奖励。
-test('只有四色宝石参与开局和补充，三个同类道具不会自行消除', () => {
+// 单独指定几个抽取结果，其余走固定序列，避免测试依赖随机运气。
+function draws(...values) {
+  const random = sequence();
+  return () => values.length ? values.shift() : random();
+}
+
+// 每个百分位在三条入口各抽一次，直接核对边界，不使用带误差的概率断言。
+test('开局、重玩和顶部补位都按单层 5%、双层 3%、道具 3%、普通 89% 互斥抽取', () => {
+  for (let percentile = 0; percentile < 100; percentile++) {
+    const roll = percentile / 100;
+    const expected = percentile < 5 ? SINGLE_ICE : percentile < 8 ? DOUBLE_ICE : percentile < 11 ? ROW : 0;
+    const opened = newGame(draws(roll, 0));
+    const replay = restartLevel(opened, draws(roll, 0));
+    const fill = playMove(fixture({ 0: ROW }), 0, 0, draws(roll, 0)).rounds[0];
+    assert.deepEqual([opened, replay, fill].map(frame => frame.board[0]), [expected, expected, expected]);
+    assert.ok(validGame(opened) && validGame(replay));
+  }
+  // 抽中道具时再独立区分两种飞梭、徽章和祝福，均不带冰。
+  for (const [i, power] of [ROW, COLUMN, AREA, DRAGON].entries()) {
+    const game = newGame(draws(.09, i / 4));
+    assert.equal(game.board[0], power);
+    assert.equal(iceLayers(power), 0);
+  }
+});
+
+// 初始盘允许带冰与道具，仍不允许预先存在的消除线。
+test('冰下与未结冰的同色棋子一起配色，三个同类道具不会自行消除', () => {
   const random = sequence();
   assert.equal(PIECES.length, 4);
   for (let round = 0; round < 80; round++) {
     const game = newGame(random);
     assert.ok(validGame(game));
-    assert.ok(game.board.every(piece => piece < ROW));
+    assert.ok(game.board.every(piece => isPower(piece) || basePiece(piece) < ROW));
   }
   assert.ok(validGame(fixture({ 0: ROW, 1: ROW, 2: ROW })));
-  const result = playMove(fixture({ 0: DRAGON, 1: DRAGON }), 0, 1, random);
-  assert.ok(result.rounds[0].board.every(piece => piece < ROW));
+  assert.ok(!validGame(fixture({ 0: 1, 1: SINGLE_ICE + 1, 2: DOUBLE_ICE + 1, 3: DRAGON })));
+  assert.ok(!validGame(fixture({ 0: DOUBLE_ICE + 4, 1: DRAGON })));
+  assert.ok(!validGame(fixture({ 0: SINGLE_ICE + .5, 1: ROW })));
+});
+
+// 不能通过相邻普通棋子、道具、点按或移动提示绕开冰封状态。
+test('冰封棋子不能主动或被动换位，但能被普通棋子凑成的三连命中并随列下落', () => {
+  const game = frozenMatch3();
+  const original = structuredClone(game);
+  assert.ok(validGame(game));
+  for (const [first, second] of [[10, 9], [9, 10], [10, 10], [3, 4], [4, 3]]) {
+    assert.equal(canSwap(game.board, first, second), false);
+    assert.equal(playMove(game, first, second), null);
+  }
+  for (const power of [ROW, COLUMN, AREA, DRAGON]) {
+    const next = fixture({ 0: power, 1: SINGLE_ICE + 1 });
+    assert.equal(playMove(next, 0, 1), null);
+    assert.equal(playMove(next, 1, 0), null);
+  }
+  // 同一个原本可成三连的交换，只要任一端结冰就不能作为合法移动提示。
+  const possible = fixture({ 25: 1 });
+  assert.ok(canSwap(possible.board, 19, 27));
+  for (const ice of [SINGLE_ICE, DOUBLE_ICE]) {
+    const locked = fixture({ 25: 1, 19: ice + 1 });
+    assert.equal(canSwap(locked.board, 19, 27), false);
+    assert.equal(canSwap(locked.board, 27, 19), false);
+  }
+  const random = draws(...iceRefills);
+  const first = playMove(game, 17, 18, random);
+  assert.deepEqual(game, original);
+  assert.equal(first.rounds.length, 1);
+  const [frame] = first.rounds;
+  assert.deepEqual(frame.cleared, [18, 26]);
+  assert.deepEqual(frame.cracked, [10]);
+  assert.deepEqual(frame.broken, []);
+  assert.equal(frame.drops[26], 2);
+  assert.equal(frame.board[26], SINGLE_ICE);
+  assert.equal(frame.board[10], SINGLE_ICE + 3);
+  assert.equal(frame.board[2], ROW);
+  assert.equal(first.game.score, 6);
+  assert.ok(validGame(first.game));
+  const second = playMove(first.game, 19, 27, random);
+  assert.deepEqual(second.rounds[0].broken, [26]);
+  assert.deepEqual(second.rounds[0].cracked, []);
+  assert.deepEqual(second.rounds[0].cleared, [25, 26, 27]);
+  assert.equal(second.game.score, 15);
+  assert.ok(validGame(second.game));
+});
+
+// 双祝福清盘后让新棋子形成交叉消除，交点上的厚冰必须和奖励分别保留。
+test('补位连消的交点是双层冰时，徽章改在实际消除的格子生成', () => {
+  const { board } = fixture({ 25: 1, 27: DOUBLE_ICE + 1, 35: 1, 43: 1, 51: 2 });
+  const rolls = [];
+  // 按补位的列顺序依次指定冰层和底色，以实际规则完成两轮结算。
+  for (let col = 0; col < SIZE; col++) {
+    for (let i = board.length - SIZE + col; i >= 0; i -= SIZE)
+      rolls.push(iceLayers(board[i]) ? .06 : .8, (basePiece(board[i]) + .5) / PIECES.length);
+  }
+  const { rounds } = playMove(fixture({ 0: DRAGON, 1: DRAGON }), 0, 1, draws(...rolls));
+  assert.deepEqual(rounds[0].board, board);
+  assert.deepEqual(rounds[1].cracked, [27]);
+  assert.deepEqual(rounds[1].awarded, [AREA]);
+  assert.equal(rounds[1].board[25], AREA);
+  assert.equal(rounds[1].board[43], SINGLE_ICE + 1);
+});
+
+// 横竖道具与徽章重叠命中时，厚冰只掉一层，薄冰和图案只记一次消除。
+test('道具连锁按冰下颜色与实际命中去重，祝福和双头像也遵守冰层规则', () => {
+  const game = fixture({ 26: ROW, 28: AREA, 29: COLUMN, 21: DOUBLE_ICE + 1, 37: SINGLE_ICE + 1 });
+  const [round] = playMove(game, 26, 26, sequence()).rounds;
+  assert.deepEqual(round.cracked, [21]);
+  assert.deepEqual(round.broken, [37]);
+  assert.equal(round.score, game.score + 54);
+  assert.ok(!round.cleared.includes(21));
+  assert.equal(round.board[61], SINGLE_ICE + 1);
+  assert.equal(round.drops[61], 5);
+  for (const other of [1, DRAGON]) {
+    const next = fixture({ 0: DRAGON, 1: other, 5: DOUBLE_ICE + 1, 9: SINGLE_ICE + 1, 12: DOUBLE_ICE + 2 });
+    const [hit] = playMove(next, 0, 1, sequence()).rounds;
+    assert.deepEqual(hit.cracked, other === DRAGON ? [5, 12] : [5]);
+    assert.deepEqual(hit.broken, [9]);
+    assert.equal(hit.cleared.includes(5), false);
+  }
+});
+
+// 无论补位随机数是否异常，洗牌后都应该能实际换位，不能把冰封格当成提示。
+test('密集冰层洗牌后仍有可行交换，常规洗牌保留冰色和层数', () => {
+  const board = fixture({ 0: SINGLE_ICE, 8: DOUBLE_ICE + 1, 22: SINGLE_ICE }).board;
+  assert.deepEqual([...shuffle(board, sequence())].sort(), [...board].sort());
+  for (const roll of [0, .06, .09, .7]) {
+    const game = newGame(() => roll);
+    const move = findMove(game.board);
+    assert.ok(validGame(game));
+    assert.ok(move.every(index => !iceLayers(game.board[index])));
+    assert.ok(canSwap(game.board, ...move));
+  }
+});
+
+// 第三版已经有新难度的本关进度，升级不能按旧比例再换算或随机覆盖已有棋子。
+test('第三版存档升级只改版本号，冰层和进度可以完整落盘和重开', async context => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'dg-match3-ice-'));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const store = new Match3Store(directory);
+  const old = { ...legacyMatch3(), level: 2, score: 3500, points: 1000 };
+  await writeFile(store.file, JSON.stringify(old));
+  const { game } = await store.command('match3-open');
+  assert.deepEqual(game, { ...old, version: GAME_VERSION });
+  assert.equal(migrateGame({ ...old, board: frozenMatch3().board }), null);
+  assert.equal(migrateGame({ ...old, version: GAME_VERSION + 1 }), null);
+  const next = playMove(frozenMatch3(), 17, 18, draws(...iceRefills)).game;
+  await store.save(next);
+  const restored = new Match3Store(directory);
+  assert.deepEqual((await restored.command('match3-open')).game, next);
+  assert.deepEqual(await restored.command('match3-move', { first: 26, second: 25 }), { game: next, rounds: [] });
+  assert.deepEqual(JSON.parse(await readFile(store.file, 'utf8')), next);
 });
 
 // 耐玩难度的目标、连消上限、精确过关和重玩本关均与累计得分独立。
@@ -70,7 +211,7 @@ test('拒绝非法交换和不稳定存档，死盘洗牌后可继续交换', ()
   assert.ok(validGame({ ...game, board: shuffled }));
   assert.deepEqual([...shuffled].sort(), [...game.board].sort());
   assert.ok(validGame({ ...game, board: shuffle(game.board, () => 0) }));
-  assert.ok(!validGame(fixture({ 0: DRAGON + 1 })));
+  assert.ok(!validGame(fixture({ 0: DOUBLE_ICE + PIECES.length })));
   assert.ok(!validGame(fixture({ 0: 1, 1: 1, 2: 1, 3: DRAGON })));
 });
 
@@ -86,7 +227,7 @@ test('四连生成飞梭，五连生成龙娘头像，T 和 L 型生成徽章', 
     assert.ok(validGame(game));
     const result = playMove(game, 19, 27, sequence());
     assert.deepEqual(result.rounds[0].awarded, [expected]);
-    assert.deepEqual(result.rounds[0].board.filter(piece => piece >= ROW), [expected]);
+    assert.deepEqual(result.rounds[0].board.filter(isPower), [expected]);
     assert.ok(validGame(result.game));
   }
   const vertical = fixture({ 25: 1, 28: 1 });
