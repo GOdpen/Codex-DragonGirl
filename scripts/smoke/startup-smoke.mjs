@@ -17,6 +17,7 @@ const env = { ...process.env, DRAGONGIRL_TEST: '1', DRAGONGIRL_MONITOR_TEST: '1'
   DRAGONGIRL_DATA_DIR: data, DRAGONGIRL_FIXTURE_HOME: path.join(temp, 'user') };
 delete env.ELECTRON_RUN_AS_NODE;
 let application, statusTimer, hosts = ['fixture:1'];
+let pendingStatus = Promise.resolve();
 const revision = 'startup-smoke';
 const errors = [];
 
@@ -30,9 +31,11 @@ async function until(check, message, timeout = 20000) {
   throw new Error(message);
 }
 
-// 测试只向临时目录发布宿主快照，不连接系统中的实际 Codex 或账户。
-async function publish() {
-  await writeStartupJson(path.join(data, 'startup/status.json'), { revision, updatedAt: Date.now(), hosts, phase: hosts.length ? 'running' : 'waiting' });
+// 模拟单个启动助手顺序写入快照。定时心跳与宿主退出不能同时替换同一个 Windows 文件。
+function publish() {
+  const snapshot = { revision, updatedAt: Date.now(), hosts, phase: hosts.length ? 'running' : 'waiting' };
+  pendingStatus = pendingStatus.then(() => writeStartupJson(path.join(data, 'startup/status.json'), snapshot));
+  return pendingStatus;
 }
 
 // 安装包与源码共用同一组启动参数，验证成品也支持静默入口。
@@ -109,6 +112,10 @@ try {
   console.log(JSON.stringify(report));
 } finally {
   clearInterval(statusTimer);
-  if (application) await application.close();
-  await fs.rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  // 先排空在途心跳，写入失败也要释放测试实例并清理临时目录。
+  try { await pendingStatus; }
+  finally {
+    if (application) await application.close();
+    await fs.rm(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
 }

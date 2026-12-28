@@ -381,7 +381,7 @@ async function bubbles(locale) {
   const completion = {
     title: messages['presentation.this-turn-is-complete'],
     metrics: [
-      { label: messages['presentation.input'], value: '999.9M' },
+      { label: messages['presentation.input'], value: '128.7M' },
       { label: messages['presentation.output'], value: '999.9M' },
       { label: messages['dashboard.cache-hit-rate'], value: '100%' },
     ],
@@ -392,6 +392,16 @@ async function bubbles(locale) {
   }, completion);
   await bubble.locator('.completion-title').waitFor();
   await audit(bubble, locale, 0, 'Completion bubble', '.bubble-content');
+  // 各语言的指标名可以自然换行，但缩写数值不能拆行，三个指标也不能相互覆盖。
+  const values = await bubble.locator('.completion-value').evaluateAll(nodes => nodes.map(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const rects = [...range.getClientRects()].filter(rect => rect.width > 0);
+    const { x, right } = range.getBoundingClientRect();
+    return { x, right, singleLine: rects.length > 0 && Math.max(...rects.map(r => r.top)) < Math.min(...rects.map(r => r.bottom)) };
+  }));
+  assert.ok(values.length === 3 && values.every((value, index) => value.singleLine &&
+    (!index || value.x > values[index - 1].right)), locale + ' 完成气泡数值重叠或折行 ' + JSON.stringify(values));
   await application.evaluate(() => globalThis.__dragonGirlApp.companion.hideBubble());
 }
 

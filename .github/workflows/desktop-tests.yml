@@ -14,10 +14,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 不同组使用独立桌面，失败时可单独重跑，避免同一桌面上的多个程序争夺输入。
-        runner: [macos-15, windows-2022]
+        # Windows 各组独占桌面并可单独重跑。Apple 芯片托管机较紧张，复用同一台完成全部验收。
+        runner: [windows-2022]
         group: [core, interaction, characters, plugins]
         include:
+          - runner: macos-15
+            group: all
           - runner: ubuntu-24.04
             group: all
     runs-on: ${{ matrix.runner }}
@@ -60,8 +62,11 @@ jobs:
         if: matrix.group == 'core' || matrix.group == 'all'
         run: npm run test:upgrade
       - name: 运行当前平台的桌面验收
-        if: runner.os != 'Linux'
+        if: runner.os == 'Windows'
         run: npm run verify:project -- ${{ matrix.group }}
+      - name: 在持续唤醒的独立桌面运行 macOS 验收
+        if: runner.os == 'macOS'
+        run: caffeinate -di npm run verify:project
       - name: 在虚拟桌面运行 Linux 验收
         if: runner.os == 'Linux'
         run: xvfb-run -a -s '-screen 0 1920x1080x24 -dpi 96' dbus-run-session -- sh -c 'openbox & exec npm run verify:project'

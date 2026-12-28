@@ -336,7 +336,7 @@ async function observeEffects() {
       const frames = [];
       window.match3EffectFrames.push(frames);
       // 每格在中心区域内均匀抽样，覆盖比例能区分整行、整列与 3×3 爆破。
-      const sample = () => {
+      const sample = time => {
         const bytes = context.getImageData(0, 0, canvas.width, canvas.height).data;
         const ratios = cells.map(cell => {
           let visible = 0;
@@ -347,15 +347,16 @@ async function observeEffects() {
           }
           return visible / 49;
         });
-        frames.push({ time: performance.now(), ratios });
+        // 读取高分屏画布可能阻塞，持续时间按浏览器实际绘制这帧的时间统计。
+        frames.push({ time, ratios });
       };
-      sample();
       let last = performance.now();
+      sample(last);
       // 在整个播放期间抽取若干真实帧，减少读取画布对动画帧率的影响。
       const next = now => {
         if (!canvas.isConnected) return;
-        if (now - last >= 35) {
-          sample();
+        if (now - last >= 30) {
+          sample(now);
           last = now;
         }
         requestAnimationFrame(next);
@@ -401,7 +402,8 @@ async function checkSinglePower(card, base, piece, kind, { reduced = false } = {
     await page.screenshot({ path: path.join(preview, 'power-' + kind + '.png'), scale: 'css' });
   }
   const effect = await effectReadback();
-  assert.ok(effect.duration >= (reduced ? 90 : 200), '道具清晰可见并持续多个真实帧');
+  assert.ok(effect.duration >= (reduced ? 90 : 200),
+    '道具清晰可见并持续多个真实帧 ' + JSON.stringify({ kind, reduced, duration: effect.duration, frames: effect.frames.length }));
   if (piece === ROW || piece === COLUMN) {
     const first = piece === ROW ? 24 : 3;
     const last = piece === ROW ? 31 : 59;
