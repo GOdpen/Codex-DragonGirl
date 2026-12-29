@@ -156,6 +156,7 @@ try {
     const { paintStatus, paintCodeRain } = await import('./status-art.js');
     const canvas = document.createElement('canvas');
     canvas.width=332; canvas.height=295;
+    const ctx=canvas.getContext('2d',{willReadFrequently:true});
     const samples = new Map();
     function record(name,style) {
       if (!samples.has(name)) samples.set(name,new Map());
@@ -170,6 +171,17 @@ try {
       for (const name of ['wink','idea','think','stopped','sleep','search','computer','command','sweat','fire']) {
         const frame = ['sweat','fire'].includes(name) ? {[name]:0} : {pose:{name,start:0}};
         paintStatus(canvas,frame,name==='sweat'?2250:750,{portrait});
+        // 屏盖左缘向右下方倾斜。键盘左角若穿出屏盖，轮廓会在接近底部时突然向左折返。
+        if (name==='computer') {
+          const strip=ctx.getImageData(0,260,120,30);
+          let left=0;
+          for (let y=0;y<strip.height;y++) {
+            let x=0;
+            while (x<strip.width && strip.data[4*(y*strip.width+x)+3]<128) x++;
+            if (x===strip.width || x<left-1) throw Error(style+' 笔记本屏盖左缘不连续');
+            left=Math.max(left,x);
+          }
+        }
         record(name,style);
       }
       paintCodeRain(canvas,{name:'command',start:0},1250,{portrait});

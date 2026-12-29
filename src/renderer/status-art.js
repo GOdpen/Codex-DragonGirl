@@ -226,7 +226,8 @@ function laptop(c,t,{shape,gradient,star,ink,cream},flipped) {
   c.translate(665,1220);
   shape('M238 -142 Q346 -219 408 -188 Q467 -156 478 -14 L334 0Z',
     gradient(-195,-40,'#fffaff','#c4b3ea'),ink,10);
-  shape('M-367 -75 L-207 -139 L424 -117 L258 -16Z','#eee7ff',ink,11);
+  // 键盘左角与底座共用起点，藏在屏盖内侧，避免描边从左下方探出。
+  shape('M-317 -88 L-207 -139 L424 -117 L258 -16Z','#eee7ff',ink,11);
   for (let row=0;row<3;row++) {
     for (let col=0;col<4;col++) {
       const x = 196 + col*47 - row*37, y = -111 + row*18 + col*2;
