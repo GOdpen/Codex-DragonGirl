@@ -13,7 +13,7 @@ const target = process.env.DRAGONGIRL_STATUS_SCREENSHOTS;
 if (process.env.PWDEBUG) throw Error('仅支持无头验收');
 if (target) await fs.mkdir(target, { recursive: true });
 // 只运行静音的无头内核，不接受会选用用户桌面浏览器的通道覆盖。
-const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] });
+const browser = await chromium.launch({ headless: true, args: ['--mute-audio', '--disable-audio-output'] });
 const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 960, height: 960 } });
