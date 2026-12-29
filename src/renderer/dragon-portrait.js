@@ -97,8 +97,9 @@ function loadOriginalPortrait(style, outfit, preview) {
     outfit.replacesHairpin ? loadLayer(new URL(style.temple, root).href, patchWidth, patchHeight) : null,
     outfit.replacesBodice ? loadLayer(new URL(style.bodice, root).href, shoulderWidth, shoulderHeight) : null,
     outfit.hat ? loadLayer(new URL(DRAGON_CROWN_MASK, root).href, width, DRAGON_CROWN_HEIGHT) : null,
-    !preview && outfit.id === 'white' ? loadWhiteEyelids('original', style.id).catch(error => {
-      console.warn('原版白衣眼睑暂不可用，沿用内置眨眼：', error.message);
+    // 衣帽不改变眼区坐标。按前发加载同一套眼睑，让眨眼、手动表情和状态动作共用轮廓。
+    !preview ? loadWhiteEyelids('original', style.id).catch(error => {
+      console.warn('原版眼睑暂不可用，沿用内置眨眼：', error.message);
       return null;
     }) : null,
   ]);

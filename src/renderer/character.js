@@ -181,6 +181,8 @@ shade.setAttribute('aria-hidden', 'true');
 shade.hidden = true;
 character.append(shade);
 let shadeExpiry, lastShade;
+// 视线刷新和状态画布的帧率不同，阴影始终使用最近一次实际画出的眼睑进度。
+let statusClosed = 0, statusWink = 0;
 // 只在达到所选眨眼次数、待机即将接管时淡出。额度深浅独立，只同步眼睑的位置。
 function statusStrength() {
   return idlePauseTimer && layout.appearance.settings.idleOverridesStatus
@@ -196,14 +198,11 @@ function followEyelids() {
   const shapes = portraitArtwork?.whiteBlinkShape;
   const prayer = prayerProgress == null ? 0 : shapes ? Math.min(1, prayerProgress / .42)
     : prayerProgress >= .42 ? 1 : prayerProgress >= .12 ? .5 : 0;
-  const now = Date.now(), still = layout.appearance.settings.motion === false;
-  const strength = statusStrength();
-  const closed = Math.max(prayer,statusClosure(statusCycle?.pose,now,still)*strength);
-  const wink = winkClosure(statusCycle?.pose,now,still)*strength;
-  const closure = Math.max(closed,eyes.blink);
+  const wink = statusWink;
+  const closure = statusClosed || Math.max(prayer,eyes.blink);
   const sad = eyes.expressionName === 'sad' ? eyes.expression.amount : 0;
-  const slowClosure = closed > 0 && closed >= eyes.blink;
-  const gaze = eyes.dragonFace || prayerProgress != null ? 0 : 1-closure;
+  const slowClosure = statusClosed > 0 || (prayer > 0 && prayer >= eyes.blink);
+  const gaze = eyes.dragonFace || prayerProgress != null || statusClosed ? 0 : 1-closure;
   const dx = eyes.current.x * EYE_ARTWORK.travel.x * gaze;
   const dy = eyes.current.y * EYE_ARTWORK.travel.y * gaze;
   if (lastShade && lastShade.shapes === shapes && lastShade.closure === closure && lastShade.sad === sad
@@ -239,6 +238,7 @@ function stopStatus(keepSleep = false) {
   codeRain.hidden = true;
   statusCanvas.hidden = true;
   statusBusy = false;
+  statusClosed = statusWink = 0;
   statusCycle?.interrupt(Date.now(), layout?.statusActivity?.tool,keepSleep);
   followEyelids();
 }
@@ -271,6 +271,9 @@ function syncStatus() {
     if (blinking) eyes.paint();
     eyes.scheduleBlink();
   }
+  const strength = statusStrength(), still = settings.motion === false;
+  statusClosed = statusClosure(frame.pose,now,still)*strength;
+  statusWink = winkClosure(frame.pose,now,still)*strength;
   followEyelids();
   statusBusy = Boolean(frame.pose || frame.fire != null || frame.sweat != null);
   if (statusBusy && idleAction) interruptIdleAction(true);
@@ -279,7 +282,6 @@ function syncStatus() {
   statusCanvas.hidden = !statusBusy;
   codeRain.hidden = frame.pose?.name !== 'command';
   if (!statusCanvas.hidden) {
-    const strength = statusStrength();
     const width = Math.ceil(layout.rect.width * devicePixelRatio * 2);
     const height = Math.ceil(layout.rect.height * devicePixelRatio * 2);
     if (statusCanvas.width !== width || statusCanvas.height !== height) {
@@ -291,12 +293,12 @@ function syncStatus() {
         codeRain.width = width;
         codeRain.height = height;
       }
-      paintCodeRain(codeRain,frame.pose,now,{portrait:portraitArtwork,still:settings.motion === false,strength});
+      paintCodeRain(codeRain,frame.pose,now,{portrait:portraitArtwork,still,strength});
     }
     paintStatus(statusCanvas, frame, now, {
       portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
       clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
-      flipped: flip.value < 0, still: settings.motion === false, strength,
+      flipped: flip.value < 0, still, strength,
     });
   }
   const delay = statusBusy ? 33 : data.turns.length ? 250
@@ -694,7 +696,7 @@ function applyLayout(model) {
     // 祈祷式编程可直接接过待机合掌，避免先放手再抬手。
     if (model.praying && idleAction === 'prayer' && paintedKey === request.key) idleAction = null;
     interruptIdleAction();
-    if (model.appearance?.settings?.idleActionCycle !== true || request.outfit?.id !== 'white') idleCycle.restart();
+    if (model.appearance?.settings?.idleActionCycle !== true || !request.outfit) idleCycle.restart();
   }
   // 同步控制合掌光束和任务完成时的光晕动画。
   character.toggleAttribute('data-motion', motion);
@@ -848,13 +850,13 @@ function canPreviewDragonFace() {
     && layout.appearance?.settings?.expressionsEnabled !== false;
 }
 
-// 仅在白衣可见、动画开启且没有用户操作时启用循环。
+// 龙娘各套服饰共用待机动作。换装期间暂停计数，等对应立绘就绪后再继续。
 function idleCycleEnabled() {
   const settings = layout?.appearance?.settings;
-  return canPreviewDragonFace() && settings?.idleActionCycle === true && !layout.mail?.count
+  return canPreviewDragonFace() && settings?.idleActionCycle === true && !layout.appearance.pack
     && settings.motion !== false && settings.blinkEnabled !== false
-    && stage.dataset.gesture !== 'dragging' && portraitArtwork?.dataset.outfit === 'white'
-    && dragonOutfit(settings.dragonOutfitId).id === 'white';
+    && stage.dataset.gesture !== 'dragging'
+    && portraitArtwork?.dataset.outfit === dragonOutfit(settings.dragonOutfitId).id;
 }
 
 // 取消待机等待或动作，保留下一项的序号。

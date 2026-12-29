@@ -180,6 +180,22 @@ test('睡眠可被任务、信封、手动打断，开关关闭后不补播', ()
   assert.equal(rest.tick(612000,empty,settings).pose,null);
 });
 
+test('思考开始时只选一次姿势，下一轮可以切换睁眼与闭眼', () => {
+  for (const first of [.24,.25]) {
+    const draws=[first,0,.49-first,0];
+    const cycle=new StatusCycle(0,()=>draws.shift());
+    const closed=first<.25;
+    for (const time of [3000,4000,10999]) {
+      const {pose}=cycle.tick(time,work,settings);
+      assert.equal(pose.closed,closed);
+      assert.equal(statusClosure(pose,time)>0,closed && time>3000);
+    }
+    assert.equal(cycle.tick(11000,work,settings).pose,null);
+    assert.equal(cycle.tick(28000,work,settings).pose.closed,!closed);
+    assert.equal(draws.length,0);
+  }
+});
+
 test('灵感只取转圈结束后同一轮首次新增输出，不被别的会话、等待或输入触发', () => {
   const s=new StatusCycle(0,()=>.1);
   assert.equal(s.tick(3000,work,settings).pose.closed,true);

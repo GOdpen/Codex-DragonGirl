@@ -58,6 +58,26 @@ test('六种材质六款发型的阴影随下眼睑移动，闭眼再睁开可�
   }
 });
 
+test('慢闭眼在虹膜隐去后贴合移动中的睫毛，左右眼各自沿眼角展开', async () => {
+  for (const style of ART_STYLES) for (const hair of DRAGON_HAIRSTYLES) {
+    const shape=await loadWhiteEyeShape(style,hair.id);
+    for (const [i,points] of shadeProfile(shape).entries()) {
+      const {open,closed}=shape[i];
+      for (const t of [.92,.96,.99]) {
+        const left=open[0][0]*(1-t)+closed[0][0]*t;
+        const right=open.at(-1)[0]*(1-t)+closed.at(-1)[0]*t;
+        for (const p of points) {
+          const [x,y]=shadePoint(p,t,0,true);
+          const u=(x-left)/(right-left);
+          const lash=curve=>eyelidAt(curve,curve[0][0]*(1-u)+curve.at(-1)[0]*u)[2];
+          const edge=lash(open)*(1-t)+lash(closed)*t;
+          assert.ok(Math.abs(y-edge)<3,style+'/'+hair.id+' '+[x,y,edge]);
+        }
+      }
+    }
+  }
+});
+
 test('额度以百分比连续调节阴影，重置、未知和越界值不产生残留', () => {
   let last = 0;
   for (let n=100; n>=0; n-=.25) {

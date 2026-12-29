@@ -42,12 +42,11 @@ export async function previewArt(settings = {}) {
 }
 
 // 设置预览使用独立时间轴，不向任务线程发送伪造的状态。
-export function previewFrame(name, time) {
+export function previewFrame(name, time, closedThink = true) {
   const start = 0;
-  if (name === 'circles') return { darkness: time < 1000 ? 0 : time < 2000 ? .6 : .9 };
   if (name === 'sweat' || name === 'fire') return { [name]: start };
   if (name === 'think' && time >= DURATIONS.think) return { pose: { name:'idea', start:DURATIONS.think } };
-  return { pose: { name, start, closed: name === 'think' } };
+  return { pose: { name, start, closed: name === 'think' && closedThink } };
 }
 
 // 整个设置页共用一个预览窗口，关闭或切换角色时作废未完成的解码请求。
@@ -77,11 +76,14 @@ function makePreview(getSettings) {
   }
   close.onclick = cancel;
   dialog.oncancel = cancel;
-  replay.onclick = () => show(selected);
+  // 重播交替展示两种思考姿势。每段动画保持同一种姿势，桌宠仍按任务独立抽取。
+  let closedThink = true;
+  replay.onclick = () => show(selected, !closedThink);
   // 只有最后一次请求可以显示素材或错误信息，旧请求不能覆盖新的角色。
-  async function show(name) {
+  async function show(name, closed = true) {
     const request = ++sequence;
     selected = name;
+    closedThink = closed;
     title.textContent = t('status.' + name);
     cancelAnimationFrame(timer);
     let art;
@@ -116,7 +118,7 @@ function makePreview(getSettings) {
     const started = performance.now();
     function draw() {
       const time = Math.min(performance.now() - started, duration - 1);
-      const frame = previewFrame(name,time);
+      const frame = previewFrame(name,time,closed);
       paintStatus(layer, frame, time, art);
       if (name === 'command') paintCodeRain(canvas,frame.pose,time,art);
       else c.clearRect(0,0,canvas.width,canvas.height);
@@ -137,7 +139,6 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
   const toggle = form.querySelector('#status-toggle');
   const master = form.elements.expressionsEnabled;
   const circles = form.querySelector('#quota-circles-row');
-  form.querySelector('#preview-circles').onclick = () => preview('circles');
   const extras = element('fieldset');
   extras.id = 'status-dragon';
   list.append(extras);

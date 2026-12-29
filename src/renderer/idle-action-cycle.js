@@ -31,7 +31,7 @@ export class IdleActionCycle {
     this.blinks = 0;
   }
 
-  // 关闭循环或换下白衣后再开启时从第一项开始。
+  // 关闭循环或切走龙娘后再开启时从第一项开始。
   restart() {
     this.resetInterval();
     this.nextIndex = 0;

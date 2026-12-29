@@ -2,7 +2,7 @@ import { EYE_ARTWORK } from '../shared/gaze.js';
 import { SAD_EYES } from '../shared/sad.js';
 import { blinkColumn } from '../shared/blink.js';
 import { lidPose } from './white-sad.js';
-import { eyelidAt } from './white-blink.js';
+import { eyelidAt, irisVisibilityAt, prayerContour } from './white-blink.js';
 
 // 轮廓只随素材变化。每个采样点保存睁眼、闭眼及含泪位移，不为额度档位复制贴图。
 const cache = new WeakMap();
@@ -15,6 +15,7 @@ export function shadeProfile(shapes) {
   const profile = EYE_ARTWORK.eyes.map((eye,index) => {
     const { iris } = eye;
     const contour = shapes?.[index];
+    const sample = contour && prayerContour(contour.open,contour.closed);
     return Array.from({ length:41 }, (_,i) => {
       const x = (i-20)/20;
       const openX = iris.cx + x * iris.rx * 1.03;
@@ -28,10 +29,10 @@ export function shadeProfile(shapes) {
         const blinkY = eyelidAt(closed,blinkX)[2]-1;
         const closedX = mix(closed[0][0],closed.at(-1)[0],.5+.48*x);
         const closedY = eyelidAt(closed,closedX)[2];
-        return { openX, openY:bottom-5, lowerShift, blinkX, blinkY, closedX, closedY:closedY-1,
+        return { openX, openY:bottom-5, lowerShift, blinkX, blinkY, closedX, closedY:closedY-1, sample,
           depth, closedDepth:depth*(1+.85*x*x) };
       }
-      // 原版部分节日服饰没有独立眼睑，沿用原眨眼列、泪池及整张闭眼图集。
+      // 独立眼睑解码失败时，沿用原眨眼列、泪池及整张闭眼图集。
       const column = blinkColumn(openX,eye);
       const openY = column.bottom-12;
       const water = SAD_EYES[index];
@@ -50,8 +51,15 @@ export function shadeProfile(shapes) {
 // 先计算当前下眼线，再随眼睛平移。眨眼结束与表情切换都从同一套坐标还原。
 export function shadePoint(p, closure, sad, slowClosure = false) {
   if (p.blinkX != null && closure > 0 && closure < 1) {
-    // 自然眨眼跟随同一列虹膜，祈祷等慢闭眼保留原横坐标。虹膜隐去后才铺满闭眼睫毛。
-    const x = slowClosure ? p.openX : mix(p.openX,p.blinkX,closure);
+    if (slowClosure) {
+      const iris = irisVisibilityAt(closure);
+      const x = mix(p.closedX,p.openX,iris);
+      const { lid, bottom, visibleIris } = p.sample(x,closure);
+      const edge = visibleIris ? mix(lid,bottom,iris) : lid;
+      return [x,edge - (5-4*closure)];
+    }
+    // 自然眨眼跟随同一列虹膜，虹膜隐去后才铺满闭眼睫毛。
+    const x = mix(p.openX,p.blinkX,closure);
     const y = mix(p.openY+p.lowerShift*sad,p.blinkY,closure);
     const t = Math.max(0,(closure-.7)/.3);
     const spread = t*t*(3-2*t);
@@ -77,7 +85,8 @@ export function fatigue(c, amount, closure = 0, shapes, sad = 0, slowClosure = f
     path.closePath();
     const center = edge[20][1];
     c.save();
-    c.translate(dx*(1-single),dy*(1-single));
+    // 单眼动作从正视原画采样，另一只眼才需要叠加视线位移。
+    if (!single) c.translate(dx,dy);
     c.globalAlpha *= amount;
     const fill = c.createLinearGradient(0,center-24,0,center+45);
     fill.addColorStop(0,'#3f295b6a');

@@ -62,6 +62,7 @@ try {
     (await import('./i18n-dom.js')).translateDocument();
   });
   const circles = page.locator('#statusCircles');
+  assert.equal(await page.locator('#quota-circles-row button').count(),0);
   assert.equal(await page.locator('article [role=switch]:visible').count(),2);
   await circles.check();
   if (target) await page.locator('article').screenshot({path:path.join(target,'collapsed.png')});
@@ -209,10 +210,10 @@ try {
             const art=await previewArt({whiteArtStyle:style,dragonHairstyleId:hair.id,dragonOutfitId:outfit.id});
             const id=[style,hair.id,outfit.id].join('/');
             if ((art.portrait.dataset.artStyle || 'original') !== style || !art.hands || !art.closed) throw Error(id);
-            if ((style!=='original'||outfit.id==='white') && (!art.clean || art.eyeShapes?.length!==2)) throw Error(id);
+            if (!art.clean || art.eyeShapes?.length!==2) throw Error(id+' 缺少连续眼睑');
             count++;
             for (const [name,time] of Object.entries(moments)) {
-              const frame=previewFrame(name==='idea'?'think':name,time);
+              const frame=name==='circles'?{darkness:.9}:previewFrame(name==='idea'?'think':name,time);
               paintStatus(small,frame,time,art);
               if (!ctx.getImageData(0,0,240,213).data.some((x,i)=>i%4===3 && x>20)) throw Error(id+'/'+name);
               frames++;
@@ -234,6 +235,51 @@ try {
     if (target) await page.locator('#styles').screenshot({path:path.join(target,'styles.png')});
   }
 
+  // 用松绿格纹复现换装后眼睑交叉淡化的问题。直接读取睫毛和阴影像素，检查闭合和睁开两段。
+  await page.evaluate(async()=>{
+    const {previewArt,previewFrame}=await import('./dashboard/status-settings.js');
+    const {paintStatus}=await import('./status-art.js');
+    const art=await previewArt({dragonHairstyleId:'side-braid',dragonOutfitId:'pine-plaid',
+      dragonEyeId:'custom',dragonEyeColor:'#9060c0'});
+    const layer=document.createElement('canvas');
+    layer.width=1330;
+    layer.height=1182;
+    const c=layer.getContext('2d',{willReadFrequently:true});
+    function sample(name,time,closed=true) {
+      const frame=previewFrame(name,time,closed);
+      paintStatus(layer,frame,time,art);
+      const eyes=[491,833].map(x=>{
+        const data=c.getImageData(x,620,1,220).data;
+        for(let i=0;i<data.length;i+=4) if(data[i+3]>235 && data[i+1]<65) return i/4+620;
+        return null;
+      });
+      return eyes;
+    }
+    if (sample('think',1000,false).some(y=>y!==null)) throw Error('睁眼思考覆盖了眼睛');
+    for (const [name,times] of [['think',[80,160,340,7840,7920]],['wink',[80,152,340,1200,1300]]]) {
+      const frames=times.map(time=>sample(name,time));
+      if (name==='wink' && frames.some(pair=>pair[1]!==null)) throw Error('单眼动作覆盖右眼');
+      for (let i=0;i<(name==='wink'?1:2);i++) {
+        const ys=frames.map(pair=>pair[i]);
+        const [a,b,c,d,e]=ys;
+        if (ys.includes(null) || !(a<b && b<c && c>d && d>e)) throw Error(name+' 睫毛没有连续移动 '+ys);
+      }
+    }
+    // 虹膜消失前后，阴影上缘应与实际睫毛下缘相接，未眨动的一侧保持原样。
+    for(const time of [240,270,340,1010,1050]) {
+      const frame=previewFrame('wink',time);
+      paintStatus(layer,frame,time,art);
+      const raw=c.getImageData(491,715,1,120).data;
+      paintStatus(layer,{...frame,darkness:1},time,art);
+      const shaded=c.getImageData(491,715,1,120).data;
+      let last=-1,first=120;
+      for(let y=0;y<120;y++) {
+        if(raw[4*y+1]<65 && raw[4*y+3]>230) last=y;
+        if(raw[4*y+1]-shaded[4*y+1]>15) first=Math.min(first,y);
+      }
+      if(last<0 || Math.abs(first-last)>4) throw Error('单眼闭合时阴影脱离眼睑 '+[time,last,first]);
+    }
+  });
   // 用同一套画布绘制函数生成可供审阅的示例，对每一种动作检查非透明像素。
   await page.evaluate(async () => {
     const { previewArt, previewFrame } = await import('./dashboard/status-settings.js');
@@ -281,7 +327,7 @@ try {
     document.body.style.padding = '0';
     document.body.replaceChildren(sheet);
     for (const [name,time] of Object.entries({sleep:2000,think:6600,idea:DURATIONS.think+600,sweat:2200,fire:760,circles:2500,search:1300,command:1250,computer:1950,stopped:750,wink:650})) {
-      const frame = previewFrame(name === 'idea' ? 'think' : name,time);
+      const frame = name==='circles'?{darkness:.9}:previewFrame(name === 'idea' ? 'think' : name,time);
       if (name==='idea' && frame.pose?.name!=='idea') throw Error('思考预览未切换到灯泡');
       const box=document.createElement('div');
       box.style.cssText='background:#262331;border-radius:16px;text-align:center;padding:16px;color:#eeeaf8;font-size:17px';
@@ -493,19 +539,42 @@ try {
   await page.clock.runFor(8900);
   assert.equal(await page.locator('#status-art').isHidden(),true);
   const expression = () => page.locator('#character').getAttribute('data-expression');
-  for (const override of [false,true]) {
+  // 松绿格纹与白衣对照。任务一直运行，分别让思考在第三次眨眼前结束，或让工具跨过该时刻。
+  for (const [outfit,override,thinking] of [
+    ['pine-plaid',false,true], ['pine-plaid',true,true],
+    ['pine-plaid',false,false], ['pine-plaid',true,false], ['white',false,false], ['white',true,false],
+  ]) {
     await page.goto(origin+'/src/renderer/character.html');
     await page.waitForFunction(()=>window.ready,null,{polling:50});
-    await page.evaluate(({override,defaults})=>{
+    await page.evaluate(async({outfit,override,thinking,defaults})=>{
+      const {dragonHairstyle}=await import('../shared/dragon-gear.js');
       Math.random=()=>0;
       const model=window.model;
-      model.appearance.settings={ ...defaults, characterId:'dragon', dragonOutfitId:'white', blinkEnabled:false,
-        motion:true, expressionsEnabled:true, idleActionCycle:true, idleOverridesStatus:override, statusCommand:true };
-      model.statusActivity={level:0,turns:[{id:1,since:Date.now(),output:0}]};
+      const hair=outfit==='white'?'loose':'side-braid';
+      model.asset=location.origin+'/'+dragonHairstyle(hair).image;
+      model.appearance.settings={ ...defaults, characterId:'dragon', dragonHairstyleId:hair, dragonOutfitId:outfit,
+        motion:true, expressionsEnabled:true, idleActionCycle:true, blinkEnabled:false,
+        idleOverridesStatus:override, statusCommand:true, statusThink:thinking };
+      model.statusActivity={level:0,turns:[]};
       window.layout(model);
+    },{outfit,override,thinking,defaults:STATUS_DEFAULTS});
+    await page.waitForFunction(id=>document.querySelector('#portrait').dataset.outfit===id,outfit,{polling:50});
+    await page.evaluate(thinking=>{
+      const model=window.model;
+      model.statusActivity.turns=[{id:1,since:Date.now()-(thinking?4000:0),output:0}];
       model.appearance.settings.blinkEnabled=true;
       window.layout(model);
-    },{override,defaults:STATUS_DEFAULTS});
+    },thinking);
+    if (thinking) {
+      await page.clock.runFor(7500);
+      assert.equal(await page.locator('#status-art').isVisible(),true);
+      await page.clock.runFor(3300);
+      assert.equal(await page.locator('#status-art').isHidden(),true);
+      assert.equal(await expression(),null);
+      await page.clock.runFor(1500);
+      assert.equal(await expression(),'sad',outfit+' 思考结束后任务仍在运行，第三次眨眼应触发待机动作');
+      continue;
+    }
     await page.clock.runFor(8300);
     assert.equal(await expression(),null);
     await page.evaluate(()=>{

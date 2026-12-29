@@ -16,7 +16,6 @@
 #status-options button { min-height: 28px; padding: 4px 12px; font-size: 12px; }
 #status-dragon { min-width: 0; border: 0; margin: 0; padding: 0; }
 #quota-circles-row[hidden] { display: none; }
-#preview-circles { margin-left: 16px; min-height: 28px; padding: 4px 12px; font-size: 12px; }
 #status-toggle:disabled::after { display: none; }
 #idle-options { margin-left: 5px; padding-left: 16px; border-left: 2px solid var(--border); }
 #idle-options .setting-control { flex: 0 0 var(--control-width); }

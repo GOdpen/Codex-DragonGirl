@@ -540,7 +540,7 @@
     "ui.built-in-companions-gently-blink-from-time": "눈 깜빡임을 지원하는 캐릭터가 가끔 눈을 깜빡입니다.",
     "ui.animated-expressions": "표정 애니메이션",
     "ui.idle-action-cycle": "대기 동작 반복",
-    "ui.idle-action-cycle-help": "흰옷을 입고 설정한 횟수만큼 눈을 깜박이면 다음 대기 동작을 합니다. 모션 피드백과 자연스러운 눈 깜박임을 켜 주세요.",
+    "ui.idle-action-cycle-help": "설정한 횟수만큼 자연스럽게 눈을 깜박이면 다음 대기 동작을 합니다. 작업 중에도 횟수를 셉니다. 모션 피드백과 자연스러운 눈 깜박임을 켜 주세요.",
     "ui.show-a-happy-expression-on-click-or": "클릭하거나 작업이 끝나면 기뻐하고, 작업이 실패하면 슬퍼합니다.",
     "ui.startup-mode": "시작 방식",
     "ui.follow-codex-to-show-dragongirl-when-it": "Codex를 열면 드래곤걸이 표시되고, Codex가 완전히 종료되면 숨겨집니다. 자동 시작 시 관리 창은 열리지 않습니다.",

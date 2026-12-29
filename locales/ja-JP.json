@@ -540,7 +540,7 @@
     "ui.built-in-companions-gently-blink-from-time": "対応するキャラクターが時々まばたきします。",
     "ui.animated-expressions": "表情アニメーション",
     "ui.idle-action-cycle": "待機中のアクションループ",
-    "ui.idle-action-cycle-help": "白い衣装で指定の回数まばたきすると、次の待機モーションを再生します。動作フィードバックと自然なまばたきをオンにしてください。",
+    "ui.idle-action-cycle-help": "指定の回数まばたきすると、次の待機モーションを再生します。タスク中も回数を数えます。動作フィードバックと自然なまばたきをオンにしてください。",
     "ui.show-a-happy-expression-on-click-or": "クリック時やタスク完了時には喜び、タスクが失敗したときは悲しみを表します。",
     "ui.startup-mode": "起動方法",
     "ui.follow-codex-to-show-dragongirl-when-it": "Codex を起動すると龍娘を表示し、Codex が完全に終了すると非表示にします。自動起動時に管理画面は開きません。",
