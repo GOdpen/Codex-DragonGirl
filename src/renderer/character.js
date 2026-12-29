@@ -1,3 +1,6 @@
+import { paintStatus } from './status-art.js';
+import { StatusCycle } from '../shared/status-cycle.js';
+import { statusEnabled } from '../shared/status-expressions.js';
 import { requestMotionFrame, cancelMotionFrame } from './motion-frame.js';
 import { t, useLanguage } from '../shared/i18n.js';
 import { translateDocument } from './i18n-dom.js';
@@ -154,6 +157,74 @@ function updateInteractive() {
   if (enabled === lastInteractive) return;
   lastInteractive = enabled;
   bridge.interactive(enabled);
+}
+
+// 状态层不参与透明命中测试。静止时只等下一次状态更新、额度到期或瞌睡定时。
+const statusCanvas = document.createElement('canvas');
+statusCanvas.id = 'status-art';
+statusCanvas.hidden = true;
+statusCanvas.setAttribute('aria-hidden', 'true');
+character.append(statusCanvas);
+let statusCycle, statusTimer, statusBusy = false, lastDark = 0, darkTime = 0;
+
+function stopStatus(preserveIdle = false) {
+  clearTimeout(statusTimer);
+  statusCanvas.hidden = true;
+  statusBusy = false;
+  if (statusCycle) {
+    const sleepAt = statusCycle.nextSleep;
+    statusCycle.interrupt(Date.now(), layout?.statusActivity?.tool);
+    if (preserveIdle) statusCycle.nextSleep = sleepAt;
+  }
+}
+
+function syncStatus() {
+  clearTimeout(statusTimer);
+  const data = layout?.statusActivity, settings = layout?.appearance?.settings;
+  if (!data || !statusEnabled(settings) || !isDragonAsset(layout.asset) || layout.visible === false || document.hidden) {
+    stopStatus();
+    statusCycle = null;
+    lastDark = 0;
+    return;
+  }
+  const now = Date.now();
+  statusCycle ??= new StatusCycle(now);
+  // 手动菜单、祷文、按压、原任务表情和换装永远先完成。
+  if (idleAction && (data.turns.length || now >= statusCycle.nextSleep && settings.statusSleep && !layout.mail))
+    interruptIdleAction();
+  if (!canPreviewDragonFace() || assetLoading || preparingFace || prayerProgress !== null
+    || eyes.expressionStarted !== null || dragonMotion.pokeStarted !== null) {
+    stopStatus(!!idleAction);
+    statusTimer = setTimeout(syncStatus, 250);
+    return;
+  }
+  const frame = statusCycle.tick(now, data, settings, !!layout.mail);
+  const target = frame.darkness;
+  if (target !== lastDark && now - darkTime > 400) darkTime = now;
+  const step = Math.max(0, Math.min(1, (now - darkTime) / 400));
+  frame.darkness = lastDark = Math.max(lastDark - step, Math.min(lastDark + step, target));
+  darkTime = now;
+  statusBusy = Boolean(frame.pose || frame.fire != null || frame.sweat != null);
+  if (statusBusy) interruptIdleAction();
+  statusCanvas.hidden = !statusBusy && !frame.darkness;
+  if (!statusCanvas.hidden) {
+    const width = Math.ceil(layout.rect.width * devicePixelRatio * 2);
+    const height = Math.ceil(layout.rect.height * devicePixelRatio * 2);
+    if (statusCanvas.width !== width || statusCanvas.height !== height) {
+      statusCanvas.width = width;
+      statusCanvas.height = height;
+    }
+    paintStatus(statusCanvas, frame, now, {
+      closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
+      clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
+      flipped: flip.value < 0, still: settings.motion === false,
+    });
+  }
+  const reset = data.quota?.expires;
+  const wake = reset > now ? reset - now : Infinity;
+  const delay = statusBusy || target !== lastDark ? 33 : data.turns.length ? 250
+    : settings.statusSleep && !layout.mail ? Math.max(100, statusCycle.nextSleep - now) : Infinity;
+  if (Number.isFinite(Math.min(delay, wake))) statusTimer = setTimeout(syncStatus, Math.min(delay, wake, 2147483647));
 }
 
 // 只有真实鼠标消息改变目标，原生输入状态仍只在命中变化时切换。
@@ -551,6 +622,7 @@ function applyLayout(model) {
   character.style.width = `${model.rect.width}px`;
   character.style.height = `${model.rect.height}px`;
   updateWaitBadge();
+  syncStatus();
   if (prayerProgress !== null && portraitArtwork?.whiteBlink) paintPrayer(prayerProgress);
   routeCursor(lastCursor);
   if (!flip.settled || (animation && immediate)) wakeSpring();
@@ -629,7 +701,9 @@ function beginPointer(event) {
     return;
   event.preventDefault();
   expressionRequest += 1;
+  stopStatus();
   activePointer = event.pointerId;
+  syncStatus();
   interruptIdleAction();
   menuPress = isCharacterMenuPoint(layout.asset,
     imagePoint({ x: event.clientX, y: event.clientY }, layout.rect, renderedPose))
@@ -709,7 +783,7 @@ function interruptIdleAction() {
 
 // 等换装和主动动作都结束后，待机循环才可接手。
 function canStartIdleAction() {
-  return idleCycleEnabled() && !assetLoading && preparingFace === null && prayerProgress === null
+  return !statusBusy && !(statusCycle && layout?.statusActivity?.turns.length) && idleCycleEnabled() && !assetLoading && preparingFace === null && prayerProgress === null
     && eyes.blinkStarted === null && eyes.expressionStarted === null && dragonMotion.pokeStarted === null;
 }
 
@@ -740,6 +814,20 @@ function onIdleBlink() {
 
 // 短表情可互相接替；读祷文时保留合掌，后台任务不能打断。
 async function showExpression(message, fromIdleCycle = false) {
+  if (message === 'stopped') {
+    if (!statusCycle || !layout.appearance?.settings?.statusStopped || !canPreviewDragonFace()
+      || preparingFace || assetLoading || prayerProgress !== null || eyes.expressionStarted !== null) return;
+    const request = ++expressionRequest;
+    if (!portraitArtwork?.whiteBlinkClean && !dragonFaces.atlas) await dragonFaces.prepare('spiral-eyes');
+    if (request !== expressionRequest || !statusCycle || !canPreviewDragonFace()
+      || (!portraitArtwork?.whiteBlinkClean && !dragonFaces.atlas)) return;
+    stopStatus();
+    statusCycle.stoppedAt = Date.now();
+    syncStatus();
+    return;
+  }
+  stopStatus(fromIdleCycle);
+  if (statusCycle) statusTimer = setTimeout(syncStatus, 250);
   if (!fromIdleCycle) interruptIdleAction();
   const request = ++expressionRequest;
   if (layout.praying) return;
@@ -813,6 +901,8 @@ async function start() {
   bridge.onCursor(routeCursor);
   // 主进程确认是轻戳后才让耳尖和发梢回弹，拖拽不会误触。
   bridge.onPoke(() => {
+    stopStatus();
+    if (statusCycle) statusTimer = setTimeout(syncStatus, 250);
     interruptIdleAction();
     configureDragonMotion();
     dragonMotion.poke();
@@ -861,6 +951,7 @@ async function start() {
   // 窗口隐藏时同步结束翻转，重新显示不从一半继续播放。
   document.addEventListener('visibilitychange', () => applyLayout(layout));
   window.addEventListener('pagehide', () => {
+    stopStatus();
     interruptIdleAction();
     expressionRequest += 1;
     cancelMotionFrame(animation);

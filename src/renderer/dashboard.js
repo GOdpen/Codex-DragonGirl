@@ -1,3 +1,4 @@
+import { bindStatusSettings } from './dashboard/status-settings.js';
 import { DEFAULT_BUBBLE_TEMPLATE, SYSTEM_LOCALE, locale, t, useLanguage } from '../shared/i18n.js';
 import { translateDocument } from './i18n-dom.js';
 import { PluginsView } from './plugins.js';
@@ -641,6 +642,7 @@ function renderComposerStatus() {
 }
 
 // 表单草稿与已保存设置分离，试听不会提前保存。
+let syncStatusSettings;
 function fillSettings(settings) {
   draft = structuredClone(settings);
   fillTimeZones(draft.timezone);
@@ -659,6 +661,7 @@ function fillSettings(settings) {
   renderInstanceSettings();
   form.elements.selectedHome.value = draft.selectedHome;
   syncSnowControls(form);
+  syncStatusSettings();
   form.elements.scale.value = appearance?.scale || 1;
   // 以控件填入的值为草稿基线，保存别的设置时不会把旧的桌宠外观写回。
   form.elements.scale.defaultValue = form.elements.scale.value;
@@ -793,6 +796,7 @@ async function start() {
   applyDashboardTheme(state.settings.dashboardTheme, state.systemDarkMode);
   dashboardVisible ??= state.dashboardVisible;
   useLanguage(state.language);
+  syncStatusSettings = bindStatusSettings($('#settings-form'));
   // 跟随系统使用界面译文，其余选项保留各自的本地语言名。
   const systemOption = new Option('', SYSTEM_LOCALE);
   systemOption.dataset.i18n = 'language.system';

@@ -1,3 +1,4 @@
+import { STATUS_DEFAULTS } from '../shared/status-expressions.js';
 import { normalizeLocale } from './locales.js';
 import { normalizeTimeZone, resolveTimeZone, SYSTEM_TIMEZONE } from '../shared/time.js';
 import { DEFAULT_BUBBLE_TEMPLATE, SYSTEM_LOCALE } from '../shared/i18n.js';
@@ -69,6 +70,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   dragonFrameRate: 'auto',
   eyeTracking: true,
   blinkEnabled: true,
+  ...STATUS_DEFAULTS,
   expressionsEnabled: true,
   idleActionCycle: false,
   characterAsset: '',
@@ -122,6 +124,7 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
     'motion',
     'eyeTracking',
     'blinkEnabled',
+    ...Object.keys(STATUS_DEFAULTS),
     'expressionsEnabled',
     'idleActionCycle',
     'launchAtLogin',

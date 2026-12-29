@@ -65,6 +65,14 @@ test('所有桌面命令和独立 Electron 验收入口都先检查测试环境'
   const targets = new Set(['scripts/smoke/startup-service-smoke.mjs', 'scripts/smoke/native-harness.mjs',
     'scripts/tools/native-preview.mjs']);
   for (const [name, command] of Object.entries(scripts)) {
+    if (name === 'test:status:headless') {
+      assert.equal(command, 'node scripts/smoke/status-headless.mjs');
+      const source = await fs.readFile(new URL('../../scripts/smoke/status-headless.mjs', import.meta.url), 'utf8');
+      assert.match(source, /chromium\.launch\(\{ headless: true/);
+      assert.match(source, /if \(process\.env\.PWDEBUG\) throw/);
+      assert.doesNotMatch(source, /headless:\s*false|launchPersistentContext/);
+      continue;
+    }
     if (!/^(test|verify):/.test(name) ||
       ['test:quiet', 'test:isolated', 'test:upgrade', 'test:match3:headless', 'verify:package'].includes(name)) continue;
     const target = /node (scripts\/[^ ]+\.mjs)/.exec(command)?.[1];

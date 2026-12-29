@@ -158,6 +158,7 @@ async function releaseFiles(root, nativeExtension) {
   return [
     ...files.filter(file => !portraitOwner(file.split(path.sep).join('/'))),
     // 运行期离线读取 ZIP 需要解析库、其依赖和各自许可证，避免依赖源码目录。
+    ...['package.json', 'LICENSE', 'dist/acorn.mjs'].map(file => path.join('node_modules', 'acorn', file)),
     ...['yauzl','pend'].flatMap(pkg => ['package.json','index.js','LICENSE',
       ...(pkg === 'yauzl' ? ['crc32.js','fd-slicer.js'] : [])].map(file => path.join('node_modules',pkg,file))),
     ...audioFiles.map((name) => path.join('assets/audio', name)),

@@ -639,6 +639,17 @@
                   </div>
                   <div class="setting-row">
                     <div class="setting-copy">
+                      <button id="status-toggle" type="button" aria-controls="status-options" aria-expanded="false" data-i18n="status.title"></button>
+                      <p id="status-help" data-i18n="status.help"></p>
+                    </div>
+                    <div class="setting-control">
+                      <input name="statusExpressions" type="checkbox" class="switch" role="switch"
+                        aria-labelledby="status-toggle" aria-describedby="status-help" />
+                    </div>
+                  </div>
+                  <fieldset id="status-options" aria-labelledby="status-toggle" hidden></fieldset>
+                  <div class="setting-row">
+                    <div class="setting-copy">
                       <label for="idle-action-cycle" data-i18n="ui.idle-action-cycle"></label>
                       <p id="idle-action-cycle-help" data-i18n="ui.idle-action-cycle-help"></p>
                     </div>
