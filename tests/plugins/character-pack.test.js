@@ -6,11 +6,47 @@ import os from 'node:os';
 import { archiveFiles, parsePlugin, readPluginFolder } from '../../src/core/plugin-package.js';
 import { normalizeSettings } from '../../src/core/settings.js';
 import { packOutfit } from '../../src/shared/character-packs.js';
+import { CompanionConfigView } from '../../src/renderer/companion-config.js';
 import { PluginManager } from '../../src/main/plugins.js';
 import { pluginZip } from '../fixtures/plugin-zip.js';
 
 const sample = await readPluginFolder('examples/plugins/character');
 const idle = 'assets/idle.webp';
+
+// 用完整示例验证保存后的分类状态，真实按钮和预览由桌面验收覆盖。
+test('同一角色换装后保留展开的分类，手动收起或切换角色后不再恢复', async () => {
+  const { manifest } = await readPluginFolder('examples/plugins/character-full');
+  const role = { ...manifest.character, id: manifest.id, pack: true };
+  const view = Object.assign(Object.create(CompanionConfigView.prototype), {
+    characters: [role, { id: 'dragon' }],
+    characterButtons: new Map(),
+    renderCharacter(character) {
+      this.character = character;
+      this.showSlot(null);
+    },
+    showSlot(slot) { this.activeSlot = slot; },
+    updateGear() {},
+  });
+  const settings = { characterId: role.id, packGear: { [role.id]: {} } };
+  view.open(settings);
+  for (const [id, choice] of Object.entries({ preset: 'badge', style: 'lavender', hair: 'stars',
+    clothes: 'scarf', eyes: 'shine' })) {
+    view.showSlot(view.packSelection.slots.find(slot => slot.id === id));
+    settings.packGear[role.id][id] = choice;
+    view.update(settings);
+    assert.equal(view.activeSlot?.id, id);
+    assert.equal(view.activeSlot, view.packSelection.slots.find(slot => slot.id === id));
+    assert.equal(view.packSelection.selected[id], choice);
+  }
+  view.showSlot(null);
+  settings.packGear[role.id].style = 'default';
+  view.update(settings);
+  assert.equal(view.activeSlot, null);
+  assert.equal(view.packSelection.selected.hair, 'default');
+  view.showSlot(view.packSelection.slots[0]);
+  view.update({ characterId: 'dragon' });
+  assert.equal(view.activeSlot, null);
+});
 
 // 从真实示例生成独立副本，每次测试只修改正在验证的字段。
 function makeFiles(change) {

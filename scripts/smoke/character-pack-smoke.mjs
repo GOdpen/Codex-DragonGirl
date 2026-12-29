@@ -110,6 +110,12 @@ try {
     await second.page.locator('.dragon-slot[data-slot="' + slot + '"]').click();
     await second.page.locator('#dragon-gear-options button').filter({ hasText: '试穿' }).click();
     await waitForOutfit(second.pet, 'example.portrait', i + 1);
+    const category = second.page.locator('.dragon-slot[data-slot="' + slot + '"]');
+    await second.page.locator('#dragon-gear-options[aria-busy=true]').waitFor({ state: 'hidden' });
+    assert.equal(await category.getAttribute('aria-expanded'), 'true', slot + ' 试穿后应保持展开');
+    assert.equal(await second.page.locator('#dragon-gear-options [aria-pressed=true]').innerText(), '试穿');
+    await category.click();
+    assert.equal(await second.page.locator('.dragon-gear-picker').isVisible(), false, '手动收起后仍显示选项');
   }
   await application.close();
   application = undefined;
@@ -151,8 +157,13 @@ try {
     return { style: pet.appearance.settings.packGear?.['example.pixel-bot']?.style, wave: actions.includes('挥手') };
   });
   assert.deepEqual(changed, { style: 'lavender', wave: false });
+  assert.equal(await third.page.locator('.dragon-slot[data-slot="style"]').getAttribute('aria-expanded'), 'true');
+  assert.equal(await third.page.locator('#dragon-gear-options [aria-pressed=true]').innerText(), '丁香紫');
   await third.page.locator('.dragon-slot[data-slot="hair"]').click();
   await third.page.locator('#dragon-gear-options button').filter({ hasText: '星星' }).waitFor();
+  await third.page.locator('#companion-chooser button').first().click();
+  await third.page.locator('#companion-chooser button[aria-pressed=true]').first().waitFor();
+  assert.equal(await third.page.locator('.dragon-gear-picker').isVisible(), false, '切换角色应收起上一角色的选项');
   assert.deepEqual(errors, []);
   console.log('角色包单图导入、切换、更新、五组换装、重启恢复与停用通过');
 } finally {

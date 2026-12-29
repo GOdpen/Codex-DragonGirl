@@ -380,9 +380,15 @@ export class CompanionConfigView {
     const gear = settings.packGear?.[character.id];
     const key = character.pack ? JSON.stringify(gear ?? {}) : null;
     if (this.character !== character || this.packKey !== key) {
+      // 同一角色换装后按编号找回新分类，沿用重新筛选过的选项。
+      const activeId = this.character === character && character.pack ? this.activeSlot?.id : null;
       this.packKey = key;
       this.packSelection = character.pack ? packOutfit(character, gear) : null;
       this.renderCharacter(character);
+      if (activeId) {
+        const slot = this.packSelection.slots.find(item => item.id === activeId);
+        if (slot) this.showSlot(slot);
+      }
     }
     for (const [id, button] of this.characterButtons) {
       const pressed = String(id === character.id && !settings.characterAsset);
