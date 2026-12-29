@@ -204,6 +204,30 @@ try {
   await measured();
   assert.equal(await pane.evaluate(node => node.scrollTop), 0, '切换语录没有回到开头');
 
+  // 语录淡入期间收起并重开。暂扣绘制回执，核对窗口在新帧就绪前仍然隐藏。
+  await until(() => page.evaluate(() => document.body.dataset.kind === 'speech'), '未进入语录阶段');
+  const speech = await page.locator('#message').innerText();
+  assert.ok(speech);
+  await application.evaluate(() => {
+    const c = globalThis.__dragonGirlTest;
+    c.presented = [];
+    const present = c.presentBubble.bind(c);
+    c.presentBubble = revision => c.presented.push(revision);
+    c.resumePresentation = () => {
+      c.presentBubble = present;
+      for (const revision of c.presented) present(revision);
+    };
+    c.toggleBubble();
+    c.toggleBubble();
+  });
+  await until(() => application.evaluate(() => globalThis.__dragonGirlTest.presented.length > 0), '重开后未收到新帧');
+  assert.equal(await application.evaluate(() => globalThis.__dragonGirlTest.windows.get('bubble').isVisible()), false);
+  assert.equal(await page.evaluate(() => document.body.dataset.kind), 'usage');
+  assert.equal(await page.locator('#message').textContent(), await application.evaluate(() => globalThis.__dragonGirlTest.bubbleFixture));
+  assert.ok(!(await pane.innerText()).includes(speech));
+  await application.evaluate(() => globalThis.__dragonGirlTest.resumePresentation());
+  await until(() => application.evaluate(() => globalThis.__dragonGirlTest.windows.get('bubble').isVisible()), '新帧未显示');
+
   // 等待测量期间关闭，迟到的回执不能重新弹出；反复重开都应只有一次新淡入。
   for (let index = 0; index < 10; index += 1) {
     await application.evaluate(() => {

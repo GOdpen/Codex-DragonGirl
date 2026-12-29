@@ -41,7 +41,8 @@ export class CompanionWindows {
         webSecurity: true,
         // 跟随宿主切换时，透明角色小窗可能仍可见却暂时收不到绘制帧。
         // 真正隐藏时仍由 visible 布局显式暂停动画。
-        backgroundThrottling: !(process.platform === 'win32' && view === 'character'),
+        // 系统气泡在隐藏期间也要先绘制新内容，再通知主进程显示。
+        backgroundThrottling: view !== 'bubble' && !(process.platform === 'win32' && view === 'character'),
       },
     });
     // Windows 的角色窗口会丢弃部分后台按下。显示前接管原生鼠标激活，角色仍不抢焦点。
@@ -219,6 +220,7 @@ export class CompanionWindows {
       locate(event, 'bubble')?.resizeBubble(measurement);
       locate(event, 'plugin-bubble')?.resizePluginBubble(measurement);
     });
+    ipcMain.on('dg:bubble-painted', (event, revision) => locate(event, 'bubble')?.presentBubble(revision));
     ipcMain.on('dg:asset-error', (event) => locate(event, 'character')?.hide());
   }
 
