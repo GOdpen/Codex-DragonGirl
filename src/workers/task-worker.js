@@ -1,3 +1,4 @@
+import { StatusActivity } from '../core/status-activity.js';
 import { createReadStream, watch } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -19,6 +20,28 @@ const sources = new Map();
 // 多实例共用桌面通知日志，测试工作线程只能查看传入的隔离目录。
 const desktopWaits = new DesktopWaitReader(workerData.startedAt, workerData.waitRoots);
 let interval, timer, scanning = false;
+let activity, trackTools = false, enabledTools, ToolActivity;
+
+// 只在用户启用后检查工具调用，不解析工具返回值和普通对话。
+function activityEvent(line, state, event, home) {
+  if (!state.thread || state.source !== '主任务' || !state.turn || state.turnFinished) return;
+  if (!event) {
+    if (!trackTools || !ToolActivity || !line || line.length > 1024 * 1024 ||
+        !['"custom_tool_call"', '"function_call"', '"item_completed"'].some(mark => line.includes(mark))) return;
+    try { event = JSON.parse(line.toString('utf8')); } catch { return; }
+  }
+  const time = Date.parse(event.timestamp), p = event.payload;
+  if (!p || !(time > workerData.startedAt) || isInheritedEvent(event, state, time)
+    || (p.thread_id && p.thread_id !== state.thread) || (p.turn_id && p.turn_id !== state.turn)) return;
+  const record = { home, thread: state.thread, turn: state.turn, time, activity: true };
+  if (event.type === 'token_usage_record' || p.type === 'token_count') {
+    const usage = completedTurnUsage(state);
+    if (usage) return { ...record, usage };
+  } else if (trackTools && ToolActivity && (event.type === 'response_item' || p.type === 'item_completed')) {
+    const actions = (state.statusTools ??= new ToolActivity()).read(event, time, enabledTools);
+    if (actions.length) return { ...record, actions };
+  }
+}
 
 // 与账本一样用文件编号和创建时间识别更换，支持 Windows 和 macOS。
 function identity(stat) {
@@ -75,6 +98,8 @@ function beginTurnUsage(state, previousTurn, atStart) {
   state.turnBaseline = atStart ? state.total ?? (firstTurn ? EMPTY_USAGE : null) : null;
   state.collectTurnRequests = atStart || state.fromBeginning;
   state.turnFinished = false;
+  // 会话辅助函数可以复用，上一轮 exec 的补播标记不能带入新轮次。
+  if (state.statusTools) state.statusTools.calls.length = 0;
   state.nativeTurnUsage = null;
   state.turnRequests = null;
 }
@@ -141,10 +166,14 @@ function applyTaskEvent(event, state, home) {
   if (task?.turn && !state.turn) state.turn = task.turn;
   if (task?.turn && task.turn === state.turn) {
     if (task.status === 'complete' && task.source === '主任务') task.turnUsage = completedTurnUsage(state);
-    if (task.status === 'complete' || task.status === 'cancelled') state.turnFinished = true;
+    // 明确失败后迟到的计数或工具结果不能让任务重新进入运行态。
+    if (event.payload.type !== 'error') state.turnFinished = true;
   }
   // 通用错误仍可提醒，可能随后重试，不能当成明确的轮次结束边界。
   if (task && event.payload.type !== 'error') task.terminal = true;
+  // 仅采用带结束边界的真实中断，过滤会话分支复制的父轮次标记。
+  if (task?.status === 'cancelled' && event.payload.reason === 'interrupted'
+    && Number.isFinite(event.payload.completed_at)) task.interrupted = true;
   return task;
 }
 
@@ -211,13 +240,19 @@ async function checkFile(source, file, changedByWatch) {
             tasks.push({ home: source.id, thread: state.thread, request: answer.request, time: answer.time, event: answer.event, resolved: true });
         }
       }
-      const task = applyTaskEvent(taskEvent(entry.line), state, source.id);
+      const event = taskEvent(entry.line);
+      const task = applyTaskEvent(event, state, source.id);
+      if (activity && !task) {
+        const signal = activityEvent(entry.line, state, event, source.id);
+        if (signal) tasks.push(signal);
+      }
       if (!task) continue;
       if (!(task.time > workerData.startedAt)) continue;
       // 同一日志的边界和用量一起发送，实时提醒和计费观测均独立于账本。
       tasks.push({ home: source.id, thread: task.thread || path.basename(file, '.jsonl'),
         turn: task.turn, time: task.time, status: task.status, source: task.source, turnUsage: task.turnUsage,
-        ...(task.start ? { start: true } : {}), ...(task.terminal ? { terminal: true } : {}) });
+        ...(task.start ? { start: true } : {}), ...(task.terminal ? { terminal: true } : {}),
+        ...(task.interrupted ? { interrupted: true } : {}) });
     }
   }
   source.files.set(file, { key, size: stat.size, mtime: stat.mtimeMs, offset, state });
@@ -346,13 +381,22 @@ async function scan() {
   timer = null;
   scanning = true;
   try {
+    // 用户开启工具表情后才加载语法分析器。安装文件损坏也不能中断原有任务及审批提醒。
+    if (trackTools && ToolActivity === undefined) {
+      try { ({ ToolActivity } = await import('../core/status-tools.js')); }
+      catch { ToolActivity = null; }
+    }
     // 先读通知，再查同一批会话的答复和结束边界，已经处理的卡片无需进入展示队列。
     const waits = await desktopWaits.scan(sources).catch(() => []);
     trackApprovals(waits);
     const batches = await Promise.allSettled([...sources.values()].map(checkSource));
     const events = batches.flatMap((batch) => batch.status === 'fulfilled' ? batch.value : []);
     const starts = events.filter((task) => task.start);
-    const tasks = events.filter((task) => !task.start && !task.resolved);
+    const tasks = events.filter((task) => !task.start && !task.resolved && !task.activity);
+    if (activity) {
+      const snapshot = activity.update([...events, ...waits], new Set(sources.keys()));
+      if (snapshot) parentPort.postMessage({ type: 'status-activity', snapshot });
+    }
     waits.push(...events.filter(task => task.resolved));
     if (tasks.length || waits.length)
       parentPort.postMessage({ type: 'tasks', tasks, ...(starts.length ? { starts } : {}), ...(waits.length ? { waits } : {}) });
@@ -377,12 +421,32 @@ function reconcileSources() {
 }
 
 // 重配时只增删变化的实例，间隔调整不会重置已有会话的读取位置。
-function configure({ instances, interval: nextInterval }) {
+function configure({ instances, interval: nextInterval, status = false, tools = null }) {
+  if (status && !activity) activity = new StatusActivity();
+  const tracking = status === 'tools' || status === true;
+  if (trackTools && !tracking) {
+    for (const source of sources.values())
+      for (const file of source.files.values()) if (file.state) delete file.state.statusTools;
+    for (const row of activity.threads.values()) delete row.tool;
+  }
+  trackTools = tracking;
+  enabledTools = tools && new Set(tools);
+  if (!status && activity) {
+    activity = null;
+    parentPort.postMessage({ type: 'status-activity', snapshot: null });
+  }
   const ids = new Set(instances.map(({ id }) => id));
+  let removed = false;
   for (const [id, source] of sources) {
     if (ids.has(id)) continue;
+    removed = true;
     source.watcher?.close();
     sources.delete(id);
+  }
+  // 最后一个实例移除后不会再定时扫描，主动清除已移除实例的动作和用量。
+  if (activity && removed) {
+    const snapshot = activity.update([], ids);
+    if (snapshot) parentPort.postMessage({ type: 'status-activity', snapshot });
   }
   let added = false;
   for (const { id, home } of instances) {

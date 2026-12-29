@@ -1,3 +1,4 @@
+import { basicExpressionEnabled } from '../../shared/status-expressions.js';
 import { screen } from 'electron';
 import { characterSize, clamp, constrainCharacter, snapCharacter, capturePlacement, resizeCharacter, containsPoint } from '../../shared/geometry.js';
 import { eyeTrackingEnabled } from '../../shared/gaze.js';
@@ -49,7 +50,7 @@ export function withInteraction(Base) {
         if (characterByAsset(this.appearance.asset)?.id === 'dragon')
           this.windows.get('character').webContents.send('dg:poke');
         // 插件给日常语录指定的表情不能被默认点击反馈覆盖。
-        if (!this.pluginBubbleVisible) this.showExpression('happy');
+        if (!this.pluginBubbleVisible && basicExpressionEnabled(this.appearance.settings, 'tap')) this.showExpression('happy');
       }
       this.windows.get('character').webContents.send('dg:dragging', false);
       this.pollCursor(true);

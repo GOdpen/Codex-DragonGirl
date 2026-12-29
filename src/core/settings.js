@@ -1,3 +1,4 @@
+import { BASIC_DEFAULTS, STATUS_DEFAULTS, IDLE_FREQUENCIES, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 import { normalizeLocale } from './locales.js';
 import { normalizeTimeZone, resolveTimeZone, SYSTEM_TIMEZONE } from '../shared/time.js';
 import { DEFAULT_BUBBLE_TEMPLATE, SYSTEM_LOCALE } from '../shared/i18n.js';
@@ -69,8 +70,12 @@ export const DEFAULT_SETTINGS = Object.freeze({
   dragonFrameRate: 'auto',
   eyeTracking: true,
   blinkEnabled: true,
+  ...BASIC_DEFAULTS,
+  ...STATUS_DEFAULTS,
   expressionsEnabled: true,
   idleActionCycle: false,
+  idleActionBlinks: DEFAULT_IDLE_BLINKS,
+  idleOverridesStatus: false,
   characterAsset: '',
   characterId: 'dragon',
   kannaOutfitId: kannaOutfit().id,
@@ -122,12 +127,18 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
     'motion',
     'eyeTracking',
     'blinkEnabled',
+    ...Object.keys(BASIC_DEFAULTS),
+    ...Object.keys(STATUS_DEFAULTS),
     'expressionsEnabled',
     'idleActionCycle',
+    'idleOverridesStatus',
     'launchAtLogin',
   ])
     if (typeof v[key] === 'boolean') d[key] = v[key];
   d.locale = normalizeLocale(v.locale);
+  // 兼容下拉框的字符串值。无效值和已取消的频率沿用原版三次眨眼。
+  if (IDLE_FREQUENCIES.some(n => v.idleActionBlinks === n || v.idleActionBlinks === String(n)))
+    d.idleActionBlinks = Number(v.idleActionBlinks);
   d.dashboardTheme = normalizeDashboardTheme(v.dashboardTheme);
   // 旧版登录自启只迁移到原来的行为，不替用户开启新的 Codex 联动。
   d.startupMode = ['manual', 'login', 'codex'].includes(v.startupMode)

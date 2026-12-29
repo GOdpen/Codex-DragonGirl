@@ -1,3 +1,4 @@
+import { activityMode, basicExpressionEnabled, enabledToolActions, statusEnabled } from '../shared/status-expressions.js';
 import { defaultText, t } from '../shared/i18n.js';
 import { EventEmitter } from 'node:events';
 import { Worker } from 'node:worker_threads';
@@ -339,7 +340,8 @@ export class Monitor extends EventEmitter {
     this.taskWorker = worker;
     worker.on('message', (message) => {
       if (this.taskWorker !== worker) return;
-      if (message.type === 'tasks') this.receiveTaskEvents(message.tasks, message.starts, message.waits);
+      if (message.type === 'status-activity') this.emit('status-activity', message.snapshot);
+      else if (message.type === 'tasks') this.receiveTaskEvents(message.tasks, message.starts, message.waits);
       else if (message.type === 'task-starts') this.receiveTaskEvents([], message.starts);
     });
     // 错误随后会触发退出，由退出处理统一恢复，避免重复启动。
@@ -347,6 +349,7 @@ export class Monitor extends EventEmitter {
     worker.on('exit', () => {
       if (this.taskWorker !== worker || this.stopped) return;
       this.taskWorker = null;
+      this.emit('status-activity', null);
       this.retryTaskWorker();
     });
     this.configureTaskWorker();
@@ -358,9 +361,10 @@ export class Monitor extends EventEmitter {
       this.startTaskWorker();
     }, 5000);
   }
-  // 提醒只接收目录标识和间隔，切换子代理开关在派送端生效。
+  // 只把目录、间隔和所需的采集范围交给任务线程，子代理提醒仍在派送端过滤。
   configureTaskWorker() {
-    this.taskWorker?.postMessage({ type: 'configure', interval: this.settings.taskCheckSeconds * 1000,
+    this.taskWorker?.postMessage({ type: 'configure', status: activityMode(this.settings),
+      tools: enabledToolActions(this.settings), interval: this.settings.taskCheckSeconds * 1000,
       instances: this.instances.map(({ id, home }) => ({ id, home })) });
     this.syncWaitApprovals();
   }
@@ -424,6 +428,11 @@ export class Monitor extends EventEmitter {
       const consume = async () => {
         while (cursor < targets.length && !this.stopped) {
           const instance = targets[cursor++];
+          // 排队期间可能已隐藏该目录，不能重新打开刚刚释放的会话。
+          if (!this.instances.some(item => item.id === instance.id)) {
+            result.skipped++;
+            continue;
+          }
           const success = await this.refreshOne(instance, details);
           results.set(instance.id, success);
           result[success ? 'success' : 'failed']++;
@@ -850,7 +859,9 @@ export class Monitor extends EventEmitter {
       this.notify(instance, main ? {
         dialogueKind: task.status === 'complete' ? 'complete' : task.status === 'cancelled' ? 'cancelled' : 'error',
         event: task.status === 'error' ? 'error' : 'complete',
-        expression: task.status === 'complete' ? 'happy' : task.status === 'error' ? 'sad' : null,
+        expression: task.status === 'complete' ? (basicExpressionEnabled(this.settings, 'success') ? 'happy' : null)
+          : task.status === 'error' ? (basicExpressionEnabled(this.settings, 'failure') ? 'sad' : null)
+          : task.interrupted && statusEnabled(this.settings) && this.settings.statusStopped ? 'stopped' : null,
         turnUsage: task.status === 'complete' ? task.turnUsage : null,
         ...(task.status === 'complete' && task.relay ? { relay: task.relay } : {}),
       } : { event: 'complete', text: t('monitor.subagent-completed') });
@@ -959,7 +970,8 @@ export class Monitor extends EventEmitter {
     this.apiUsage?.setTimezone(this.timezone);
     // 语言保存后立即通知界面，避免原生菜单等待限频的采集快照。
     if (saved.locale !== previous.locale) this.emit('locale', saved.locale);
-    if (saved.taskCheckSeconds !== previous.taskCheckSeconds) this.configureTaskWorker();
+    if (saved.taskCheckSeconds !== previous.taskCheckSeconds || activityMode(saved) !== activityMode(previous)
+      || !isDeepStrictEqual(enabledToolActions(saved), enabledToolActions(previous))) this.configureTaskWorker();
     if (!saved.subagentNotifications) this.subagentTaskNotices.length = 0;
     // 只有扫描周期变动时才重置计时器，换装和调整显示偏好都不打断扫描。
     if (refreshUsage && saved.scanSeconds !== previous.scanSeconds) {

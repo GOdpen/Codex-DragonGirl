@@ -126,7 +126,7 @@ export function* dragonStyleLayers() {
 }
 
 // 构建和验收共用收录规则。独立桌面版不打包其他系统的原生组件。
-async function releaseFiles(root, nativeExtension) {
+export async function releaseFiles(root, nativeExtension) {
   // 汇总六个安装包时无需加载 ZIP 依赖。
   const { portraitOwner } = await import('../../src/core/official-channel.js');
   // 源码目录仍核对全部角色，正式分发在完成校验后移除可选素材。
@@ -157,7 +157,8 @@ async function releaseFiles(root, nativeExtension) {
   if (missing.length) throw new Error('发布包缺少角色素材：' + missing.join(', '));
   return [
     ...files.filter(file => !portraitOwner(file.split(path.sep).join('/'))),
-    // 运行期离线读取 ZIP 需要解析库、其依赖和各自许可证，避免依赖源码目录。
+    // 工具分类仅需 Acorn 的 ESM 入口。离线读 ZIP 另需 yauzl、pend 和各自许可证。
+    ...['package.json', 'LICENSE', 'dist/acorn.mjs'].map(file => path.join('node_modules', 'acorn', file)),
     ...['yauzl','pend'].flatMap(pkg => ['package.json','index.js','LICENSE',
       ...(pkg === 'yauzl' ? ['crc32.js','fd-slicer.js'] : [])].map(file => path.join('node_modules',pkg,file))),
     ...audioFiles.map((name) => path.join('assets/audio', name)),

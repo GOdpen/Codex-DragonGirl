@@ -624,12 +624,14 @@
                   </div>
                   <div class="setting-row">
                     <div class="setting-copy">
-                      <label for="dynamic-expressions" data-i18n="ui.animated-expressions"></label>
-                      <p data-i18n="ui.show-a-happy-expression-on-click-or"></p>
+                      <button id="status-toggle" type="button" aria-controls="status-options" aria-expanded="false" data-i18n="ui.animated-expressions"></button>
+                      <p id="status-help" data-i18n="status.help"></p>
                     </div>
                     <div class="setting-control">
                       <input
                         id="dynamic-expressions"
+                        aria-labelledby="status-toggle"
+                        aria-describedby="status-help"
                         name="expressionsEnabled"
                         type="checkbox"
                         class="switch"
@@ -637,20 +639,48 @@
                       />
                     </div>
                   </div>
-                  <div class="setting-row">
+                  <fieldset id="status-options" aria-labelledby="status-toggle" hidden>
+                    <div id="status-basic"></div>
+                    <div id="idle-settings">
+                      <div class="status-option">
+                        <div class="setting-copy">
+                          <label for="idle-action-cycle" data-i18n="ui.idle-action-cycle"></label>
+                          <p id="idle-action-cycle-help" data-i18n="ui.idle-action-cycle-help"></p>
+                        </div>
+                        <input id="idle-action-cycle" name="idleActionCycle" type="checkbox"
+                          class="switch" role="switch" aria-describedby="idle-action-cycle-help" />
+                      </div>
+                      <div id="idle-options" hidden>
+                        <div class="status-option">
+                          <label class="setting-copy setting-label" for="idle-frequency" data-i18n="status.frequency"></label>
+                          <div class="setting-control">
+                            <select id="idle-frequency" name="idleActionBlinks">
+                              <option value="3" selected data-i18n="status.blinks3"></option>
+                              <option value="4" data-i18n="status.blinks4"></option>
+                              <option value="5" data-i18n="status.blinks5"></option>
+                              <option value="6" data-i18n="status.blinks6"></option>
+                            </select>
+                          </div>
+                        </div>
+                        <div class="status-option">
+                          <div class="setting-copy">
+                            <label for="idle-overrides-status" data-i18n="status.override"></label>
+                            <p id="idle-override-help" data-i18n="status.override-help"></p>
+                          </div>
+                          <input id="idle-overrides-status" name="idleOverridesStatus" type="checkbox"
+                            class="switch" role="switch" aria-describedby="idle-override-help" />
+                        </div>
+                      </div>
+                    </div>
+                  </fieldset>
+                  <div class="setting-row" id="quota-circles-row">
                     <div class="setting-copy">
-                      <label for="idle-action-cycle" data-i18n="ui.idle-action-cycle"></label>
-                      <p id="idle-action-cycle-help" data-i18n="ui.idle-action-cycle-help"></p>
+                      <label for="statusCircles" data-i18n="status.circles"></label>
+                      <p id="quota-circles-help" data-i18n="status.circles-help"></p>
                     </div>
                     <div class="setting-control">
-                      <input
-                        id="idle-action-cycle"
-                        name="idleActionCycle"
-                        type="checkbox"
-                        class="switch"
-                        role="switch"
-                        aria-describedby="idle-action-cycle-help"
-                      />
+                      <input id="statusCircles" name="statusCircles" type="checkbox" class="switch"
+                        role="switch" aria-describedby="quota-circles-help" />
                     </div>
                   </div>
                   <div class="setting-row" id="startup-setting">

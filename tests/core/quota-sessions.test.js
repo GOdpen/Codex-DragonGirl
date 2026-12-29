@@ -139,3 +139,23 @@ test('空闲或超出保留数量的进程及时回收', async t => {
   assert.ok(sessions.entries.has(home));
   assert.equal((await history(home)).filter(row => row.args).length, 2);
 });
+
+// 两个消费者先取前两个目录，第三个若已被隐藏，不得在空出名额时重新启动查询。
+test('隐藏排队中的目录后保持关闭，已启动的其他目录继续刷新', async t => {
+  const { home, monitor } = await fixture(t);
+  const requests = [];
+  const gate = Promise.withResolvers();
+  monitor.instances = ['one', 'two', 'hidden'].map(id => ({ id, home: path.join(home, id), processes: [] }));
+  // 纯内存应答只模拟排队顺序。
+  monitor.accountReader = async directory => {
+    requests.push(path.basename(directory));
+    await gate.promise;
+    return { account: { type: 'apiKey' }, quotaUnavailable: true, errors: { quota: null } };
+  };
+  const reading = monitor.refresh();
+  assert.deepEqual(requests, ['one', 'two']);
+  monitor.instances = monitor.instances.slice(0, 2);
+  gate.resolve();
+  assert.deepEqual(await reading, { total: 3, success: 2, failed: 0, skipped: 1 });
+  assert.deepEqual(requests, ['one', 'two']);
+});

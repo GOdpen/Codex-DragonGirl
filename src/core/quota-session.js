@@ -95,6 +95,7 @@ export class AccountSessions {
     clearTimeout(entry.timer);
     const active = signal ? AbortSignal.any([signal, entry.lifetime.signal]) : entry.lifetime.signal;
     const result = Promise.withResolvers();
+    // 等待中的调用立即收到取消结果，轮到它时再由队列跳过。
     const cancel = () => result.reject(new Error('查询已取消'));
     active.addEventListener('abort', cancel, { once: true });
     // 轮到此项才定位 CLI、检查登录和配置文件的元数据，避免沿用排队前的旧环境。
@@ -107,6 +108,7 @@ export class AccountSessions {
         entry.connection = new QuotaConnection(launch);
       }
       const connection = entry.connection;
+      // 已发送查询被取消时，后续任务改用新的会话。
       const abort = () => connection.close();
       const timer = setTimeout(() => connection.close(new Error('Codex query timeout')), timeout);
       active.addEventListener('abort', abort, { once: true });

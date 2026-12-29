@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeSettings } from '../../src/core/settings.js';
-import { IdleActionCycle } from '../../src/renderer/idle-action-cycle.js';
+import { IdleActionCycle, statusFade } from '../../src/renderer/idle-action-cycle.js';
 
 // 模拟三次完整眨眼，检查前两次不会提前播放。
 function nextAction(cycle) {
@@ -26,6 +26,44 @@ test('每三次完整自然眨眼播放一个动作，六个动作按顺序重�
   const cycle = new IdleActionCycle();
   const order = ['sad', 'prayer', 'heart', 'white-eyes', 'spiral-eyes', 'omurice'];
   for (const expected of [...order, ...order]) assert.equal(nextAction(cycle), expected);
+});
+
+// 验证新旧独立开关的默认值。
+test('待机优先默认关闭，旧的工作时播放设置不自动授予打断权限', () => {
+  const previous = normalizeSettings({idleActionCycle:true,idleActionBlinks:24,idleDuringTasks:true});
+  assert.equal(previous.idleOverridesStatus,false);
+  assert.equal(previous.idleActionBlinks,3);
+  assert.equal(normalizeSettings({idleOverridesStatus:true}).idleOverridesStatus,true);
+});
+
+// 调整频率只重置次数，保留动作先后顺序。
+test('循环可选三到六次，切换频率或跳过冲突轮次不会改变下一项', () => {
+  const cycle = new IdleActionCycle();
+  for (const [index,interval] of [3,4,5,6].entries()) {
+    assert.equal(normalizeSettings({idleActionBlinks:String(interval)}).idleActionBlinks,interval);
+    assert.equal(normalizeSettings({idleActionBlinks:interval}).idleActionBlinks,interval);
+    cycle.afterBlink();
+    cycle.setFrequency(interval);
+    for (let n=0;n<interval;n++) assert.equal(cycle.afterBlink(true),null);
+    for (let n=1;n<interval;n++) assert.equal(cycle.afterBlink(),null);
+    assert.equal(cycle.dueOnNextBlink,true);
+    assert.equal(cycle.afterBlink(),['sad','prayer','heart','white-eyes'][index]);
+  }
+  for (const invalid of [0,2,7,12,24,4.5,'5x',true]) assert.equal(normalizeSettings({idleActionBlinks:invalid}).idleActionBlinks,3);
+});
+
+// 状态冲突不能把等待中的下一项也跳过去。
+test('第三次眨眼遇到冲突，跳过整轮且不跳过下一个动作', () => {
+  const cycle = new IdleActionCycle();
+  assert.equal(nextAction(cycle),'sad');
+  for (let i=0; i<3; i++) assert.equal(cycle.afterBlink(true),null);
+  assert.equal(nextAction(cycle),'prayer');
+});
+
+// 检查整个过渡区间的连续性和单调性。
+test('切换到待机时最后 360 毫秒平滑淡出', () => {
+  assert.deepEqual([900,360,180,0,-10].map(statusFade),[1,1,.5,0,0]);
+  for (let i=360; i>0; i--) assert.ok(statusFade(i)>statusFade(i-1));
 });
 
 test('交互打断清空眨眼计数，关闭再开启则从哭泣重新开始', () => {
