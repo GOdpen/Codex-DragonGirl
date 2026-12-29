@@ -6,6 +6,8 @@ import os from 'node:os';
 import { archiveFiles, parsePlugin, readPluginFolder } from '../../src/core/plugin-package.js';
 import { normalizeSettings } from '../../src/core/settings.js';
 import { packOutfit } from '../../src/shared/character-packs.js';
+import { CHARACTERS } from '../../src/shared/characters.js';
+import { useLanguage } from '../../src/shared/i18n.js';
 import { CompanionConfigView } from '../../src/renderer/companion-config.js';
 import { PluginManager } from '../../src/main/plugins.js';
 import { pluginZip } from '../fixtures/plugin-zip.js';
@@ -13,39 +15,114 @@ import { pluginZip } from '../fixtures/plugin-zip.js';
 const sample = await readPluginFolder('examples/plugins/character');
 const idle = 'assets/idle.webp';
 
-// 用完整示例验证保存后的分类状态，真实按钮和预览由桌面验收覆盖。
-test('同一角色换装后保留展开的分类，手动收起或切换角色后不再恢复', async () => {
-  const { manifest } = await readPluginFolder('examples/plugins/character-full');
-  const role = { ...manifest.character, id: manifest.id, pack: true };
-  const view = Object.assign(Object.create(CompanionConfigView.prototype), {
-    characters: [role, { id: 'dragon' }],
-    characterButtons: new Map(),
-    renderCharacter(character) {
-      this.character = character;
-      this.showSlot(null);
+// 保留真实的角色选择、部件筛选和展开逻辑，只替换需要浏览器的绘制步骤。
+function configView(characters) {
+  return Object.assign(Object.create(CompanionConfigView.prototype), {
+    characters, slots: new Map(),
+    characterButtons: new Map(characters.map(({ id }) => [id, { querySelector: () => ({}), getAttribute() {}, setAttribute() {} }])),
+    root: { dataset: {}, ownerDocument: {} },
+    portrait: { parentElement: { style: {} }, dataset: {}, setAttribute() {} },
+    options: { contains: () => false },
+    renderSlots(gear) {
+      this.slots = new Map(gear.map(slot => [slot.id, { slot, name: {}, tile: { setAttribute() {} } }]));
     },
-    showSlot(slot) { this.activeSlot = slot; },
+    renderOptions(slot) { this.rendered = slot; },
+    translateOptions(slot) { this.translatedLabel = slot.label; },
     updateGear() {},
   });
-  const settings = { characterId: role.id, packGear: { [role.id]: {} } };
+}
+
+test('完整示例换装时复用可见选项，保持展开并读取最新部件', async () => {
+  const { manifest, size } = await readPluginFolder('examples/plugins/character-full');
+  const role = { ...manifest.character, ...size, id: manifest.id, pack: true };
+  const view = configView([role]);
+  const gear = {};
+  const settings = { characterId: role.id, packGear: { [role.id]: gear } };
   view.open(settings);
   for (const [id, choice] of Object.entries({ preset: 'badge', style: 'lavender', hair: 'stars',
     clothes: 'scarf', eyes: 'shine' })) {
-    view.showSlot(view.packSelection.slots.find(slot => slot.id === id));
-    settings.packGear[role.id][id] = choice;
+    view.showSlot(id);
+    const card = view.slots.get(id);
+    const rendered = view.rendered;
+    gear[id] = choice;
     view.update(settings);
-    assert.equal(view.activeSlot?.id, id);
+    assert.equal(view.slots.get(id), card);
+    assert.equal(view.rendered, rendered);
     assert.equal(view.activeSlot, view.packSelection.slots.find(slot => slot.id === id));
     assert.equal(view.packSelection.selected[id], choice);
   }
+
+  view.showSlot('hair');
+  gear.style = 'default';
+  view.update(settings);
+  assert.equal(view.rendered, view.activeSlot);
+  assert.equal(view.packSelection.selected.hair, 'default');
+  assert.ok(!view.activeSlot.choices.some(choice => choice.id === 'stars'));
   view.showSlot(null);
+  view.update(settings);
+  assert.equal(view.activeSlot, undefined);
+});
+
+test('刷新同一角色时只保留仍可用的分类，切换或重开时收起', async () => {
+  const { manifest, size } = await readPluginFolder('examples/plugins/character-full');
+  const role = { ...manifest.character, ...size, id: manifest.id, pack: true };
+  const view = configView([role]);
+  const settings = { characterId: role.id };
+  view.open(settings);
+  view.showSlot('style');
+  const updated = structuredClone(role);
+  updated.slots.style.choices[0].icon = updated.portrait.happy;
+  for (const choice of updated.slots.eyes.choices) choice.when = { style: 'lavender' };
+  view.characters = [updated];
+  view.update(settings);
+  assert.equal(view.activeSlot.id, 'style');
+  assert.equal(view.rendered, view.activeSlot);
+  assert.equal(view.activeSlot.choices[0].icon, updated.portrait.happy);
+  assert.ok(!view.slots.has('eyes'));
+  settings.packGear = { [role.id]: { style: 'lavender' } };
+  view.update(settings);
+  assert.equal(view.activeSlot.id, 'style');
+  view.showSlot('eyes');
   settings.packGear[role.id].style = 'default';
   view.update(settings);
-  assert.equal(view.activeSlot, null);
-  assert.equal(view.packSelection.selected.hair, 'default');
-  view.showSlot(view.packSelection.slots[0]);
-  view.update({ characterId: 'dragon' });
-  assert.equal(view.activeSlot, null);
+  assert.equal(view.activeSlot, undefined);
+  view.showSlot('style');
+  view.open(settings);
+  assert.equal(view.activeSlot, undefined);
+  view.showSlot('style');
+  view.characters = [{ ...role, id: 'example.other' }];
+  view.update(settings);
+  assert.equal(view.activeSlot, undefined);
+});
+
+test('四个原版角色换画风和切换语言时保留选项，龙娘瞳色预览仅在收起时清空', () => {
+  const view = configView(CHARACTERS);
+  const catalog = { messages: { 'white-art.label': 'Art style' } };
+  try {
+    for (const character of CHARACTERS) {
+      const settings = { characterId: character.id };
+      view.update(settings);
+      view.showSlot('white-art');
+      const card = view.slots.get('white-art');
+      const rendered = view.rendered;
+      view.update({ ...settings, [view.activeSlot.setting]: 'pencil' });
+      useLanguage({ locale: 'en-US', catalog });
+      view.translate();
+      assert.equal(view.slots.get('white-art'), card);
+      assert.equal(view.rendered, rendered);
+      assert.equal(view.translatedLabel, 'Art style');
+      useLanguage();
+    }
+    view.update({ characterId: 'dragon' });
+    view.showSlot('eyes');
+    view.draftColor = '#009999';
+    view.translate();
+    assert.equal(view.draftColor, '#009999');
+    view.showSlot(null);
+    assert.equal(view.draftColor, null);
+  } finally {
+    useLanguage();
+  }
 });
 
 // 从真实示例生成独立副本，每次测试只修改正在验证的字段。

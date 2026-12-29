@@ -107,13 +107,18 @@ try {
   await second.page.locator('.dragon-slot[data-slot="clothes"]').waitFor();
   assert.equal(await second.page.locator('.dragon-slot').count(), 5);
   for (const [i, slot] of slots.entries()) {
-    await second.page.locator('.dragon-slot[data-slot="' + slot + '"]').click();
-    await second.page.locator('#dragon-gear-options button').filter({ hasText: '试穿' }).click();
-    await waitForOutfit(second.pet, 'example.portrait', i + 1);
     const category = second.page.locator('.dragon-slot[data-slot="' + slot + '"]');
+    await category.click();
+    const choice = second.page.locator('#dragon-gear-options button').filter({ hasText: '试穿' });
+    const button = await choice.elementHandle();
+    await choice.focus();
+    await second.page.keyboard.press('Enter');
+    await waitForOutfit(second.pet, 'example.portrait', i + 1);
     await second.page.locator('#dragon-gear-options[aria-busy=true]').waitFor({ state: 'hidden' });
     assert.equal(await category.getAttribute('aria-expanded'), 'true', slot + ' 试穿后应保持展开');
     assert.equal(await second.page.locator('#dragon-gear-options [aria-pressed=true]').innerText(), '试穿');
+    assert.ok(await button.evaluate(tile => tile.isConnected && tile === document.activeElement),
+      slot + ' 试穿后应保留原按钮和键盘焦点');
     await category.click();
     assert.equal(await second.page.locator('.dragon-gear-picker').isVisible(), false, '手动收起后仍显示选项');
   }
@@ -161,6 +166,14 @@ try {
   assert.equal(await third.page.locator('#dragon-gear-options [aria-pressed=true]').innerText(), '丁香紫');
   await third.page.locator('.dragon-slot[data-slot="hair"]').click();
   await third.page.locator('#dragon-gear-options button').filter({ hasText: '星星' }).waitFor();
+  await third.page.locator('#dragon-gear-options button').filter({ hasText: '星星' }).click();
+  await waitForOutfit(third.pet, 'example.pixel-bot', 1, 'lavender');
+  await third.page.locator('#dragon-gear-options[aria-busy=true]').waitFor({ state: 'hidden' });
+  assert.equal(await third.page.locator('.dragon-slot[data-slot="hair"]').getAttribute('aria-expanded'), 'true');
+  await third.page.locator('[data-tab=plugins]').click();
+  await third.page.locator('[data-tab=dragon-config]').click();
+  assert.equal(await third.page.locator('.dragon-gear-picker').isVisible(), false, '重开配置页应收起分类');
+  await third.page.locator('.dragon-slot[data-slot="hair"]').click();
   await third.page.locator('#companion-chooser button').first().click();
   await third.page.locator('#companion-chooser button[aria-pressed=true]').first().waitFor();
   assert.equal(await third.page.locator('.dragon-gear-picker').isVisible(), false, '切换角色应收起上一角色的选项');
