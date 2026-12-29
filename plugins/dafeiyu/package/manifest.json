@@ -1,0 +1,462 @@
+{
+  "schemaVersion": 3,
+  "id": "official.dafeiyu",
+  "version": "1.0.1",
+  "name": {
+    "zh-CN": "大肥鱼",
+    "zh-TW": "大肥魚",
+    "zh-HK": "大肥魚",
+    "en-US": "Dafeiyu",
+    "ja-JP": "大肥魚",
+    "ko-KR": "다페이위"
+  },
+  "author": "Codex DragonGirl · MeteorNOX",
+  "description": {
+    "zh-CN": "蓝发鲸娘大肥鱼陪你写代码。可切换六种画风，会眨眼、看向鼠标，任务完成时亮起星星眼，失败时眼眶含泪。",
+    "zh-TW": "藍髮鯨娘大肥魚陪你寫程式。可切換六種畫風，會眨眼、看向滑鼠，工作完成時亮起星星眼，失敗時眼眶含淚。",
+    "zh-HK": "藍髮鯨娘大肥魚陪你寫程式。可切換六種畫風，會眨眼、看向滑鼠，工作完成時亮起星星眼，失敗時眼眶含淚。",
+    "en-US": "Dafeiyu, a blue-haired whale girl, blinks and follows your cursor in six art styles. Her eyes sparkle on success and fill with tears on failure.",
+    "ja-JP": "青い髪のクジラ娘、大肥魚。6つの画風でまばたきをしたり、カーソルを目で追ったりします。タスクが完了すると瞳に星が浮かび、失敗すると涙ぐみます。",
+    "ko-KR": "파란 머리의 고래 소녀 다페이위예요. 여섯 가지 그림체에서 눈을 깜박이고 커서를 따라봐요. 작업이 끝나면 눈에 별이 뜨고 실패하면 눈물이 고여요."
+  },
+  "icon": "assets/avatar.webp",
+  "character": {
+    "portrait": {
+      "idle": "assets/original-preview.webp"
+    },
+    "slots": {
+      "style": {
+        "label": {
+          "zh-CN": "画风",
+          "zh-TW": "畫風",
+          "zh-HK": "畫風",
+          "en-US": "Art style",
+          "ja-JP": "画風",
+          "ko-KR": "그림체"
+        },
+        "choices": [
+          {
+            "id": "original",
+            "name": {
+              "zh-CN": "原版",
+              "zh-TW": "原版",
+              "zh-HK": "原版",
+              "en-US": "Original",
+              "ja-JP": "オリジナル",
+              "ko-KR": "원본"
+            },
+            "icon": "assets/original-icon.webp",
+            "portrait": {
+              "idle": "assets/original-idle.webp",
+              "happy": "assets/original-happy.webp",
+              "sad": "assets/original-sad.webp",
+              "blink": "assets/original-blink.webp",
+              "gaze": {
+                "pupils": "assets/original-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          },
+          {
+            "id": "pencil",
+            "name": {
+              "zh-CN": "粗彩铅",
+              "zh-TW": "粗彩鉛",
+              "zh-HK": "粗彩鉛",
+              "en-US": "Colored pencil",
+              "ja-JP": "太い色鉛筆",
+              "ko-KR": "굵은 색연필"
+            },
+            "icon": "assets/pencil-icon.webp",
+            "portrait": {
+              "idle": "assets/pencil-idle.webp",
+              "happy": "assets/pencil-happy.webp",
+              "sad": "assets/pencil-sad.webp",
+              "blink": "assets/pencil-blink.webp",
+              "gaze": {
+                "pupils": "assets/pencil-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          },
+          {
+            "id": "papercut",
+            "name": {
+              "zh-CN": "硬卡纸",
+              "zh-TW": "硬卡紙",
+              "zh-HK": "硬卡紙",
+              "en-US": "Layered cardstock",
+              "ja-JP": "厚紙の切り絵",
+              "ko-KR": "두꺼운 종이 공예"
+            },
+            "icon": "assets/papercut-icon.webp",
+            "portrait": {
+              "idle": "assets/papercut-idle.webp",
+              "happy": "assets/papercut-happy.webp",
+              "sad": "assets/papercut-sad.webp",
+              "blink": "assets/papercut-blink.webp",
+              "gaze": {
+                "pupils": "assets/papercut-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          },
+          {
+            "id": "wool",
+            "name": {
+              "zh-CN": "蓬松羊毛毡",
+              "zh-TW": "蓬鬆羊毛氈",
+              "zh-HK": "蓬鬆羊毛氈",
+              "en-US": "Fluffy wool felt",
+              "ja-JP": "ふわふわの羊毛フェルト",
+              "ko-KR": "보송한 양모 펠트"
+            },
+            "icon": "assets/wool-icon.webp",
+            "portrait": {
+              "idle": "assets/wool-idle.webp",
+              "happy": "assets/wool-happy.webp",
+              "sad": "assets/wool-sad.webp",
+              "blink": "assets/wool-blink.webp",
+              "gaze": {
+                "pupils": "assets/wool-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          },
+          {
+            "id": "knit",
+            "name": {
+              "zh-CN": "细针织布贴",
+              "zh-TW": "細針織布貼",
+              "zh-HK": "細針織布貼",
+              "en-US": "Fine-knit appliqué",
+              "ja-JP": "細編みニットアップリケ",
+              "ko-KR": "촘촘한 니트 아플리케"
+            },
+            "icon": "assets/knit-icon.webp",
+            "portrait": {
+              "idle": "assets/knit-idle.webp",
+              "happy": "assets/knit-happy.webp",
+              "sad": "assets/knit-sad.webp",
+              "blink": "assets/knit-blink.webp",
+              "gaze": {
+                "pupils": "assets/knit-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          },
+          {
+            "id": "enamel",
+            "name": {
+              "zh-CN": "掐丝珐琅",
+              "zh-TW": "掐絲琺瑯",
+              "zh-HK": "掐絲琺瑯",
+              "en-US": "Cloisonné enamel",
+              "ja-JP": "有線七宝",
+              "ko-KR": "유선 칠보"
+            },
+            "icon": "assets/enamel-icon.webp",
+            "portrait": {
+              "idle": "assets/enamel-idle.webp",
+              "happy": "assets/enamel-happy.webp",
+              "sad": "assets/enamel-sad.webp",
+              "blink": "assets/enamel-blink.webp",
+              "gaze": {
+                "pupils": "assets/enamel-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          }
+        ]
+      }
+    },
+    "dialogue": {
+      "chat": [
+        {
+          "zh-CN": "咕噜，浮上来陪你一会儿。",
+          "zh-TW": "咕嚕，浮上來陪你一會兒。",
+          "zh-HK": "咕嚕，浮上來陪你一會兒。",
+          "en-US": "Blub! I surfaced to keep you company.",
+          "ja-JP": "ぷくっ。ちょっと顔を出しに来たよ。",
+          "ko-KR": "뽀글! 잠깐 같이 있으려고 올라왔어."
+        },
+        {
+          "zh-CN": "这块小角落归我停靠啦。",
+          "zh-TW": "這塊小角落歸我停靠啦。",
+          "zh-HK": "這塊小角落歸我停靠啦。",
+          "en-US": "This little corner is my harbor now.",
+          "ja-JP": "この隅っこ、私の港にしちゃおう。",
+          "ko-KR": "이 구석은 이제 내 항구야."
+        },
+        {
+          "zh-CN": "我的呆毛是用来测风向的。",
+          "zh-TW": "我的呆毛是用來測風向的。",
+          "zh-HK": "我的呆毛是用來測風向的。",
+          "en-US": "That curl on my head tells me which way the wind blows.",
+          "ja-JP": "このアホ毛、風向きがわかるんだよ。",
+          "ko-KR": "내 삐죽한 머리카락은 바람개비야."
+        },
+        {
+          "zh-CN": "我数到第三个泡泡就忘了第一个。",
+          "zh-TW": "我數到第三個泡泡就忘了第一個。",
+          "zh-HK": "我數到第三個泡泡就忘了第一個。",
+          "en-US": "By bubble three, I’d forgotten bubble one.",
+          "ja-JP": "泡を三つ数えたら、一つ目を忘れちゃった。",
+          "ko-KR": "거품을 셋까지 세니 첫 번째를 잊어버렸어."
+        },
+        {
+          "zh-CN": "喝口水吧，我也要补充海水。",
+          "zh-TW": "喝口水吧，我也要補充海水。",
+          "zh-HK": "喝口水吧，我也要補充海水。",
+          "en-US": "Time for a sip. I’ll top up my ocean.",
+          "ja-JP": "ひと口飲もう。私は海の水を足すね。",
+          "ko-KR": "물 한 모금 마셔. 나도 바닷물을 채워야지."
+        },
+        {
+          "zh-CN": "嘘，刚刚有一小群鱼游过去。",
+          "zh-TW": "噓，剛剛有一小群魚游過去。",
+          "zh-HK": "噓，剛剛有一小群魚游過去。",
+          "en-US": "Shh. A little school of fish just swam by.",
+          "ja-JP": "しーっ。今、小魚の群れが通ったよ。",
+          "ko-KR": "쉿. 방금 물고기 떼가 지나갔어."
+        },
+        {
+          "zh-CN": "你一打字，水面就起波纹。",
+          "zh-TW": "你一打字，水面就起波紋。",
+          "zh-HK": "你一打字，水面就起波紋。",
+          "en-US": "Every keystroke makes a little ripple.",
+          "ja-JP": "キーを打つたびに水面に波紋が広がるよ。",
+          "ko-KR": "네가 글자를 칠 때마다 물결이 일어."
+        },
+        {
+          "zh-CN": "听，键盘声好像下雨。",
+          "zh-TW": "聽，鍵盤聲好像下雨。",
+          "zh-HK": "聽，鍵盤聲好像下雨。",
+          "en-US": "Listen. Your keyboard sounds like rain.",
+          "ja-JP": "ねえ、キーボードの音、雨みたい。",
+          "ko-KR": "들어 봐. 키보드 소리가 빗소리 같아."
+        },
+        {
+          "zh-CN": "今天想潜到多深？",
+          "zh-TW": "今天想潛到多深？",
+          "zh-HK": "今天想潛到多深？",
+          "en-US": "How deep shall we dive today?",
+          "ja-JP": "今日はどこまで潜ってみる？",
+          "ko-KR": "오늘은 얼마나 깊이 들어가 볼까?"
+        },
+        {
+          "zh-CN": "别戳啦，蝴蝶结要歪了。",
+          "zh-TW": "別戳啦，蝴蝶結要歪了。",
+          "zh-HK": "別戳啦，蝴蝶結要歪了。",
+          "en-US": "Easy there. You’ll tilt my bow!",
+          "ja-JP": "つつくとリボンが曲がっちゃうよ。",
+          "ko-KR": "살살 눌러 줘. 리본이 삐뚤어지겠어!"
+        },
+        {
+          "zh-CN": "你忙你的，我慢慢游。",
+          "zh-TW": "你忙你的，我慢慢游。",
+          "zh-HK": "你忙你的，我慢慢游。",
+          "en-US": "You do your thing. I’ll swim a little.",
+          "ja-JP": "作業を続けてね。私はのんびり泳いでる。",
+          "ko-KR": "하던 일 해. 난 천천히 헤엄칠게."
+        },
+        {
+          "zh-CN": "蓝色宝石里藏着一片海。",
+          "zh-TW": "藍色寶石裡藏著一片海。",
+          "zh-HK": "藍色寶石裡藏著一片海。",
+          "en-US": "There’s a whole sea in this little blue gem.",
+          "ja-JP": "この青い宝石に海が隠れてるの。",
+          "ko-KR": "이 파란 보석 속엔 바다가 숨어 있어."
+        },
+        {
+          "zh-CN": "浮出水面，伸个懒腰。",
+          "zh-TW": "浮出水面，伸個懶腰。",
+          "zh-HK": "浮出水面，伸個懶腰。",
+          "en-US": "Up for air and a nice long stretch.",
+          "ja-JP": "水面に出て、ぐーっと伸びよう。",
+          "ko-KR": "물 위로 올라와서 기지개 쭉!"
+        },
+        {
+          "zh-CN": "我会吹一个方形的泡泡。大概。",
+          "zh-TW": "我會吹一個方形的泡泡。大概。",
+          "zh-HK": "我會吹一個方形的泡泡。大概。",
+          "en-US": "I can blow a square bubble. Probably.",
+          "ja-JP": "四角い泡も吹けるよ。たぶん。",
+          "ko-KR": "네모난 거품도 만들 수 있어. 아마도."
+        },
+        {
+          "zh-CN": "换个方向游，风景也会变。",
+          "zh-TW": "換個方向游，風景也會變。",
+          "zh-HK": "換個方向游，風景也會變。",
+          "en-US": "Swim the other way and the view changes.",
+          "ja-JP": "泳ぐ向きを変えると景色も変わるよ。",
+          "ko-KR": "반대로 헤엄치면 풍경도 달라져."
+        },
+        {
+          "zh-CN": "海底没有时钟，只有潮汐。",
+          "zh-TW": "海底沒有時鐘，只有潮汐。",
+          "zh-HK": "海底沒有時鐘，只有潮汐。",
+          "en-US": "No clocks on the seabed. Just tides.",
+          "ja-JP": "海の底には時計がないの。潮の満ち引きだけ。",
+          "ko-KR": "바닷속엔 시계 대신 밀물과 썰물이 있어."
+        },
+        {
+          "zh-CN": "刚才那条小鱼长得好像逗号。",
+          "zh-TW": "剛才那條小魚長得好像逗號。",
+          "zh-HK": "剛才那條小魚長得好像逗號。",
+          "en-US": "That fish looked just like a comma.",
+          "ja-JP": "さっきのお魚、コンマにそっくり。",
+          "ko-KR": "방금 그 물고기, 쉼표처럼 생겼어."
+        },
+        {
+          "zh-CN": "借我一点空白，我想打个滚。",
+          "zh-TW": "借我一點空白，我想打個滾。",
+          "zh-HK": "借我一點空白，我想打個滾。",
+          "en-US": "A little more space and I could do a flip.",
+          "ja-JP": "ちょっと場所を貸して。くるっと回りたいの。",
+          "ko-KR": "자리 좀 빌려 줘. 한 바퀴 구르고 싶어."
+        },
+        {
+          "zh-CN": "我在等下一朵浪花。",
+          "zh-TW": "我在等下一朵浪花。",
+          "zh-HK": "我在等下一朵浪花。",
+          "en-US": "I’m waiting for the next splash.",
+          "ja-JP": "次の波しぶきを待ってるよ。",
+          "ko-KR": "다음 물보라를 기다리는 중이야."
+        },
+        {
+          "zh-CN": "小声说，我刚才打了个盹。",
+          "zh-TW": "小聲說，我剛才打了個盹。",
+          "zh-HK": "小聲說，我剛才打了個盹。",
+          "en-US": "Between us, I just took a tiny nap.",
+          "ja-JP": "ここだけの話、さっきちょっと寝てた。",
+          "ko-KR": "비밀인데, 방금 살짝 졸았어."
+        },
+        {
+          "zh-CN": "慢一点也能游到岸边。",
+          "zh-TW": "慢一點也能游到岸邊。",
+          "zh-HK": "慢一點也能游到岸邊。",
+          "en-US": "A slow swim still gets us to shore.",
+          "ja-JP": "ゆっくりでも岸に着けるよ。",
+          "ko-KR": "천천히 헤엄쳐도 물가에 닿을 수 있어."
+        },
+        {
+          "zh-CN": "咕噜咕噜，这是鲸鱼的掌声。",
+          "zh-TW": "咕嚕咕嚕，這是鯨魚的掌聲。",
+          "zh-HK": "咕嚕咕嚕，這是鯨魚的掌聲。",
+          "en-US": "Blub blub! That’s whale applause.",
+          "ja-JP": "ぷくぷく。クジラの拍手だよ。",
+          "ko-KR": "뽀글뽀글! 고래식 박수야."
+        },
+        {
+          "zh-CN": "海风把我的头发吹乱了。",
+          "zh-TW": "海風吹亂了我的頭髮。",
+          "zh-HK": "海風吹亂了我的頭髮。",
+          "en-US": "The sea breeze got into my hair.",
+          "ja-JP": "潮風で髪がくしゃくしゃ。",
+          "ko-KR": "바닷바람에 머리가 헝클어졌어."
+        },
+        {
+          "zh-CN": "靠岸之前，再陪你游一段。",
+          "zh-TW": "靠岸之前，再陪你游一段。",
+          "zh-HK": "靠岸之前，再陪你游一段。",
+          "en-US": "I’ll swim with you a little farther.",
+          "ja-JP": "岸に着くまで、もう少し一緒に泳ごう。",
+          "ko-KR": "물가에 닿을 때까지 조금 더 같이 헤엄치자."
+        }
+      ],
+      "complete": [
+        {
+          "zh-CN": "这趟顺利靠岸啦！",
+          "zh-TW": "這趟順利靠岸啦！",
+          "zh-HK": "這趟順利靠岸啦！",
+          "en-US": "Safely back in port!",
+          "ja-JP": "無事に港に着いたよ！",
+          "ko-KR": "무사히 항구에 도착했어!"
+        },
+        {
+          "zh-CN": "完成啦，给你一朵小浪花。",
+          "zh-TW": "完成啦，給你一朵小浪花。",
+          "zh-HK": "完成啦，給你一朵小浪花。",
+          "en-US": "Done! A little splash for you.",
+          "ja-JP": "完了！ごほうびの波しぶきだよ。",
+          "ko-KR": "다 됐어! 물보라를 선물할게."
+        },
+        {
+          "zh-CN": "捞到结果啦，快来看看。",
+          "zh-TW": "撈到結果啦，快來看看。",
+          "zh-HK": "撈到結果啦，快來看看。",
+          "en-US": "I fished out the result. Come see!",
+          "ja-JP": "結果を引き上げたよ。見てみて！",
+          "ko-KR": "결과를 건졌어. 어서 봐!"
+        },
+        {
+          "zh-CN": "这一轮游完了，冒个泡庆祝。",
+          "zh-TW": "這一輪游完了，冒個泡慶祝。",
+          "zh-HK": "這一輪游完了，冒個泡慶祝。",
+          "en-US": "Lap complete. Time for a victory bubble!",
+          "ja-JP": "一周できたよ。お祝いに泡をひとつ。",
+          "ko-KR": "한 바퀴 끝! 축하 거품 하나!"
+        }
+      ],
+      "cancelled": [
+        {
+          "zh-CN": "这趟先停在浅水区。",
+          "zh-TW": "這趟先停在淺水區。",
+          "zh-HK": "這趟先停在淺水區。",
+          "en-US": "We’ll stop in the shallows for now.",
+          "ja-JP": "今回は浅瀬でひと休み。",
+          "ko-KR": "일단 얕은 물에서 쉬자."
+        },
+        {
+          "zh-CN": "收到，收起小鱼鳍。",
+          "zh-TW": "收到，收起小魚鰭。",
+          "zh-HK": "收到，收起小魚鰭。",
+          "en-US": "Got it. Fins tucked in.",
+          "ja-JP": "了解。ヒレをたたむね。",
+          "ko-KR": "알았어. 지느러미를 접을게."
+        },
+        {
+          "zh-CN": "停下来了，等你再出发。",
+          "zh-TW": "停下來了，等你再出發。",
+          "zh-HK": "停下來了，等你再出發。",
+          "en-US": "Stopped. I’ll wait for you.",
+          "ja-JP": "止まったよ。また出発するときに呼んでね。",
+          "ko-KR": "멈췄어. 다시 출발할 때 불러 줘."
+        }
+      ],
+      "error": [
+        {
+          "zh-CN": "遇到暗礁了，看看出错的地方吧。",
+          "zh-TW": "遇到暗礁了，看看出錯的地方吧。",
+          "zh-HK": "遇到暗礁了，看看出錯的地方吧。",
+          "en-US": "Hit a reef. Let’s check the error.",
+          "ja-JP": "暗礁にぶつかったよ。エラーを見てみよう。",
+          "ko-KR": "암초를 만났어. 오류를 확인해 보자."
+        },
+        {
+          "zh-CN": "这次没游过去，我陪你再试。",
+          "zh-TW": "這次沒游過去，我陪你再試。",
+          "zh-HK": "這次沒游過去，我陪你再試。",
+          "en-US": "We didn’t make it across. I’m here for another try.",
+          "ja-JP": "今回は渡れなかったね。次も一緒だよ。",
+          "ko-KR": "이번엔 못 건넜어. 다시 해 볼 때도 함께할게."
+        },
+        {
+          "zh-CN": "咕噜，任务出错了。",
+          "zh-TW": "咕嚕，工作出錯了。",
+          "zh-HK": "咕嚕，工作出錯了。",
+          "en-US": "Blub. The task ran into an error.",
+          "ja-JP": "ぷくっ。タスクでエラーが出たよ。",
+          "ko-KR": "뽀글. 작업 중 오류가 났어."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,462 @@
+{
+  "schemaVersion": 3,
+  "id": "official.jiqimao",
+  "version": "1.0.1",
+  "name": {
+    "zh-CN": "极其猫",
+    "zh-TW": "極其貓",
+    "zh-HK": "極其貓",
+    "en-US": "Jiqimao",
+    "ja-JP": "極其猫",
+    "ko-KR": "지치마오"
+  },
+  "author": "Codex DragonGirl · yunjuanyunshu114-byte",
+  "description": {
+    "zh-CN": "极其猫带着粉金异瞳和星星发饰来陪你。六种画风都支持眨眼和视线跟随，任务完成时星光闪烁，失败时挂上泪珠。",
+    "zh-TW": "極其貓帶著粉金異瞳和星星髮飾來陪你。六種畫風都支援眨眼和視線跟隨，工作完成時星光閃爍，失敗時掛上淚珠。",
+    "zh-HK": "極其貓帶著粉金異瞳和星星髮飾來陪你。六種畫風都支援眨眼和視線跟隨，工作完成時星光閃爍，失敗時掛上淚珠。",
+    "en-US": "Jiqimao has pink and gold eyes and a star hairpin. In all six art styles she blinks, follows your cursor, sparkles on success and tears up on failure.",
+    "ja-JP": "ピンクと金の瞳に星の髪飾りが目印の極其猫。どの画風でもまばたきをしてカーソルを目で追います。タスクが完了すると瞳が輝き、失敗すると涙がこぼれます。",
+    "ko-KR": "분홍빛과 금빛 눈에 별 머리핀을 꽂은 지치마오예요. 여섯 가지 그림체 모두 눈을 깜박이고 커서를 따라봐요. 작업을 마치면 눈이 반짝이고 실패하면 눈물을 흘려요."
+  },
+  "icon": "assets/avatar.webp",
+  "character": {
+    "portrait": {
+      "idle": "assets/original-preview.webp"
+    },
+    "slots": {
+      "style": {
+        "label": {
+          "zh-CN": "画风",
+          "zh-TW": "畫風",
+          "zh-HK": "畫風",
+          "en-US": "Art style",
+          "ja-JP": "画風",
+          "ko-KR": "그림체"
+        },
+        "choices": [
+          {
+            "id": "original",
+            "name": {
+              "zh-CN": "原版",
+              "zh-TW": "原版",
+              "zh-HK": "原版",
+              "en-US": "Original",
+              "ja-JP": "オリジナル",
+              "ko-KR": "원본"
+            },
+            "icon": "assets/original-icon.webp",
+            "portrait": {
+              "idle": "assets/original-idle.webp",
+              "happy": "assets/original-happy.webp",
+              "sad": "assets/original-sad.webp",
+              "blink": "assets/original-blink.webp",
+              "gaze": {
+                "pupils": "assets/original-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          },
+          {
+            "id": "pencil",
+            "name": {
+              "zh-CN": "粗彩铅",
+              "zh-TW": "粗彩鉛",
+              "zh-HK": "粗彩鉛",
+              "en-US": "Colored pencil",
+              "ja-JP": "太い色鉛筆",
+              "ko-KR": "굵은 색연필"
+            },
+            "icon": "assets/pencil-icon.webp",
+            "portrait": {
+              "idle": "assets/pencil-idle.webp",
+              "happy": "assets/pencil-happy.webp",
+              "sad": "assets/pencil-sad.webp",
+              "blink": "assets/pencil-blink.webp",
+              "gaze": {
+                "pupils": "assets/pencil-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          },
+          {
+            "id": "papercut",
+            "name": {
+              "zh-CN": "硬卡纸",
+              "zh-TW": "硬卡紙",
+              "zh-HK": "硬卡紙",
+              "en-US": "Layered cardstock",
+              "ja-JP": "厚紙の切り絵",
+              "ko-KR": "두꺼운 종이 공예"
+            },
+            "icon": "assets/papercut-icon.webp",
+            "portrait": {
+              "idle": "assets/papercut-idle.webp",
+              "happy": "assets/papercut-happy.webp",
+              "sad": "assets/papercut-sad.webp",
+              "blink": "assets/papercut-blink.webp",
+              "gaze": {
+                "pupils": "assets/papercut-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          },
+          {
+            "id": "wool",
+            "name": {
+              "zh-CN": "蓬松羊毛毡",
+              "zh-TW": "蓬鬆羊毛氈",
+              "zh-HK": "蓬鬆羊毛氈",
+              "en-US": "Fluffy wool felt",
+              "ja-JP": "ふわふわの羊毛フェルト",
+              "ko-KR": "보송한 양모 펠트"
+            },
+            "icon": "assets/wool-icon.webp",
+            "portrait": {
+              "idle": "assets/wool-idle.webp",
+              "happy": "assets/wool-happy.webp",
+              "sad": "assets/wool-sad.webp",
+              "blink": "assets/wool-blink.webp",
+              "gaze": {
+                "pupils": "assets/wool-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          },
+          {
+            "id": "knit",
+            "name": {
+              "zh-CN": "细针织布贴",
+              "zh-TW": "細針織布貼",
+              "zh-HK": "細針織布貼",
+              "en-US": "Fine-knit appliqué",
+              "ja-JP": "細編みニットアップリケ",
+              "ko-KR": "촘촘한 니트 아플리케"
+            },
+            "icon": "assets/knit-icon.webp",
+            "portrait": {
+              "idle": "assets/knit-idle.webp",
+              "happy": "assets/knit-happy.webp",
+              "sad": "assets/knit-sad.webp",
+              "blink": "assets/knit-blink.webp",
+              "gaze": {
+                "pupils": "assets/knit-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          },
+          {
+            "id": "enamel",
+            "name": {
+              "zh-CN": "掐丝珐琅",
+              "zh-TW": "掐絲琺瑯",
+              "zh-HK": "掐絲琺瑯",
+              "en-US": "Cloisonné enamel",
+              "ja-JP": "有線七宝",
+              "ko-KR": "유선 칠보"
+            },
+            "icon": "assets/enamel-icon.webp",
+            "portrait": {
+              "idle": "assets/enamel-idle.webp",
+              "happy": "assets/enamel-happy.webp",
+              "sad": "assets/enamel-sad.webp",
+              "blink": "assets/enamel-blink.webp",
+              "gaze": {
+                "pupils": "assets/enamel-pupils.webp",
+                "x": 7,
+                "y": 3
+              }
+            }
+          }
+        ]
+      }
+    },
+    "dialogue": {
+      "chat": [
+        {
+          "zh-CN": "我叫极其猫，今天也极其认真。",
+          "zh-TW": "我叫極其貓，今天也極其認真。",
+          "zh-HK": "我叫極其貓，今天也極其認真。",
+          "en-US": "I’m Jiqimao. I take my naps very seriously.",
+          "ja-JP": "極其猫だよ。今日もとっても真剣なの。",
+          "ko-KR": "난 지치마오야. 오늘도 아주 진지해."
+        },
+        {
+          "zh-CN": "一只眼睛看星星，一只看你。",
+          "zh-TW": "一隻眼睛看星星，一隻看你。",
+          "zh-HK": "一隻眼睛看星星，一隻看你。",
+          "en-US": "One eye on the stars, one on you.",
+          "ja-JP": "片目で星を、もう片方で君を見てるよ。",
+          "ko-KR": "한쪽 눈으론 별을, 다른 쪽으론 널 보고 있어."
+        },
+        {
+          "zh-CN": "鼠标又跑啦，我盯着呢。",
+          "zh-TW": "滑鼠又跑啦，我盯著呢。",
+          "zh-HK": "滑鼠又跑啦，我盯著呢。",
+          "en-US": "The cursor’s on the move. I’ve got my eye on it.",
+          "ja-JP": "カーソルが動いた。じーっ。",
+          "ko-KR": "커서가 또 움직여. 지켜보고 있어."
+        },
+        {
+          "zh-CN": "星星发夹歪了吗？",
+          "zh-TW": "星星髮夾歪了嗎？",
+          "zh-HK": "星星髮夾歪了嗎？",
+          "en-US": "Is my star hairpin crooked?",
+          "ja-JP": "星のピン、曲がってない？",
+          "ko-KR": "내 별 머리핀 삐뚤어졌어?"
+        },
+        {
+          "zh-CN": "我给键盘留了位置，夸我。",
+          "zh-TW": "我給鍵盤留了位置，誇我。",
+          "zh-HK": "我給鍵盤留了位置，誇我。",
+          "en-US": "I left room for the keyboard. Praise, please.",
+          "ja-JP": "キーボードの場所、空けておいたよ。ほめて。",
+          "ko-KR": "키보드 자리를 비워 뒀어. 칭찬해 줘."
+        },
+        {
+          "zh-CN": "我听见你在想事情。",
+          "zh-TW": "我聽見你在想事情。",
+          "zh-HK": "我聽見你在想事情。",
+          "en-US": "I can hear you thinking.",
+          "ja-JP": "考えごとをしてる音がするね。",
+          "ko-KR": "네가 생각하는 소리가 들려."
+        },
+        {
+          "zh-CN": "刚才只是闭眼思考，喵。",
+          "zh-TW": "剛才只是閉眼思考，喵。",
+          "zh-HK": "剛才只是閉眼思考，喵。",
+          "en-US": "I was thinking with my eyes closed. Meow.",
+          "ja-JP": "目を閉じて考えてただけだにゃ。",
+          "ko-KR": "눈을 감고 생각한 것뿐이라옹."
+        },
+        {
+          "zh-CN": "屏幕角落的阳光刚刚好。",
+          "zh-TW": "螢幕角落的陽光剛剛好。",
+          "zh-HK": "螢幕角落的陽光剛剛好。",
+          "en-US": "This corner gets just enough sun.",
+          "ja-JP": "画面の隅、ちょうどいい日当たり。",
+          "ko-KR": "화면 구석은 햇살이 딱 좋아."
+        },
+        {
+          "zh-CN": "今天的幸运色是粉色和金色。",
+          "zh-TW": "今天的幸運色是粉色和金色。",
+          "zh-HK": "今天的幸運色是粉色和金色。",
+          "en-US": "Today’s lucky colors are pink and gold.",
+          "ja-JP": "今日のラッキーカラーはピンクと金色。",
+          "ko-KR": "오늘의 행운색은 분홍색과 금색이야."
+        },
+        {
+          "zh-CN": "空格键这么长，够我躺下吗？",
+          "zh-TW": "空白鍵這麼長，夠我躺下嗎？",
+          "zh-HK": "空白鍵這麼長，夠我躺下嗎？",
+          "en-US": "Do you think I’d fit on the space bar?",
+          "ja-JP": "スペースキーに寝転べるかな？",
+          "ko-KR": "스페이스 바 위에 누울 수 있을까?"
+        },
+        {
+          "zh-CN": "让我猜猜，你在找哪一行。",
+          "zh-TW": "讓我猜猜，你在找哪一行。",
+          "zh-HK": "讓我猜猜，你在找哪一行。",
+          "en-US": "Let me guess which line you’re looking for.",
+          "ja-JP": "探してる行、当ててみようか。",
+          "ko-KR": "어느 줄을 찾는지 맞혀 볼게."
+        },
+        {
+          "zh-CN": "我把呼噜声调小一点。",
+          "zh-TW": "我把呼嚕聲調小一點。",
+          "zh-HK": "我把呼嚕聲調小一點。",
+          "en-US": "I’ll turn my purr down a little.",
+          "ja-JP": "ゴロゴロの音、少し小さくするね。",
+          "ko-KR": "골골송 소리를 조금 줄일게."
+        },
+        {
+          "zh-CN": "你伸懒腰，我也伸。",
+          "zh-TW": "你伸懶腰，我也伸。",
+          "zh-HK": "你伸懶腰，我也伸。",
+          "en-US": "You stretch, I stretch.",
+          "ja-JP": "君が伸びをしたら、私もするよ。",
+          "ko-KR": "네가 기지개를 켜면 나도 쭉."
+        },
+        {
+          "zh-CN": "猫耳雷达，正在听风。",
+          "zh-TW": "貓耳雷達，正在聽風。",
+          "zh-HK": "貓耳雷達，正在聽風。",
+          "en-US": "My ears are picking up a breeze.",
+          "ja-JP": "猫耳レーダー、風の音を受信中。",
+          "ko-KR": "고양이 귀 레이더로 바람 소리를 듣는 중이야."
+        },
+        {
+          "zh-CN": "那颗星星？是我自己挑的。",
+          "zh-TW": "那顆星星？是我自己挑的。",
+          "zh-HK": "那顆星星？是我自己挑的。",
+          "en-US": "This star? I picked it out myself.",
+          "ja-JP": "この星？自分で選んだんだ。",
+          "ko-KR": "이 별? 내가 직접 골랐어."
+        },
+        {
+          "zh-CN": "想摸耳朵的话，要轻一点。",
+          "zh-TW": "想摸耳朵的話，要輕一點。",
+          "zh-HK": "想摸耳朵的話，要輕一點。",
+          "en-US": "Gentle with the ears, please.",
+          "ja-JP": "耳をなでるなら、そっとね。",
+          "ko-KR": "귀는 살살 쓰다듬어 줘."
+        },
+        {
+          "zh-CN": "我在这里等你的下一句。",
+          "zh-TW": "我在這裡等你的下一句。",
+          "zh-HK": "我在這裡等你的下一句。",
+          "en-US": "I’ll wait here for your next line.",
+          "ja-JP": "次のひと言、ここで待ってるね。",
+          "ko-KR": "여기서 네 다음 말을 기다릴게."
+        },
+        {
+          "zh-CN": "光标一闪一闪，像只萤火虫。",
+          "zh-TW": "游標一閃一閃，像隻螢火蟲。",
+          "zh-HK": "游標一閃一閃，像隻螢火蟲。",
+          "en-US": "That blinking caret looks like a firefly.",
+          "ja-JP": "カーソルがホタルみたいに光ってる。",
+          "ko-KR": "깜박이는 커서가 반딧불이 같아."
+        },
+        {
+          "zh-CN": "用爪子打字容易按到三颗键。",
+          "zh-TW": "用爪子打字容易按到三顆鍵。",
+          "zh-HK": "用爪子打字容易按到三顆鍵。",
+          "en-US": "One paw, three keys. Tricky.",
+          "ja-JP": "肉球だとキーを三つ押しちゃう。",
+          "ko-KR": "발바닥으로 치면 키가 세 개씩 눌려."
+        },
+        {
+          "zh-CN": "我数星星，你数括号。",
+          "zh-TW": "我數星星，你數括號。",
+          "zh-HK": "我數星星，你數括號。",
+          "en-US": "I’ll count stars. You count brackets.",
+          "ja-JP": "星は私が数えるね。かっこはお願い。",
+          "ko-KR": "난 별을 셀게. 괄호는 네가 세어 줘."
+        },
+        {
+          "zh-CN": "偷偷眨一下眼，算打招呼。",
+          "zh-TW": "偷偷眨一下眼，算打招呼。",
+          "zh-HK": "偷偷眨一下眼，算打招呼。",
+          "en-US": "A little blink means hello.",
+          "ja-JP": "こっそりまばたき。ごあいさつだよ。",
+          "ko-KR": "살짝 눈을 깜박이는 게 내 인사야."
+        },
+        {
+          "zh-CN": "这个角落适合藏小鱼干。",
+          "zh-TW": "這個角落適合藏小魚乾。",
+          "zh-HK": "這個角落適合藏小魚乾。",
+          "en-US": "Perfect spot to stash a fish snack.",
+          "ja-JP": "ここ、煮干しを隠すのにぴったり。",
+          "ko-KR": "여기 생선 간식 숨기기 딱 좋다."
+        },
+        {
+          "zh-CN": "要不要一起看一眼窗外？",
+          "zh-TW": "要不要一起看一眼窗外？",
+          "zh-HK": "要不要一起看一眼窗外？",
+          "en-US": "Want to look out the window with me?",
+          "ja-JP": "一緒に窓の外を見てみる？",
+          "ko-KR": "같이 창밖을 한번 볼까?"
+        },
+        {
+          "zh-CN": "挪个窝也好，我跟着你。",
+          "zh-TW": "挪個窩也好，我跟著你。",
+          "zh-HK": "挪個窩也好，我跟著你。",
+          "en-US": "A change of spot? I’ll come along.",
+          "ja-JP": "お引っ越し？私もついていくよ。",
+          "ko-KR": "자리를 옮길까? 나도 따라갈게."
+        }
+      ],
+      "complete": [
+        {
+          "zh-CN": "做完啦，眼睛都亮了！",
+          "zh-TW": "做好啦，眼睛都亮了！",
+          "zh-HK": "做好啦，眼睛都亮了！",
+          "en-US": "Done! My eyes are sparkling!",
+          "ja-JP": "できた！目がキラキラしちゃう。",
+          "ko-KR": "완료! 눈이 반짝반짝해!"
+        },
+        {
+          "zh-CN": "结果来了，快看喵。",
+          "zh-TW": "結果來了，快看喵。",
+          "zh-HK": "結果來了，快看喵。",
+          "en-US": "The result’s in. Come see!",
+          "ja-JP": "結果が出たよ。見てにゃ。",
+          "ko-KR": "결과가 나왔어. 봐 달라옹."
+        },
+        {
+          "zh-CN": "这颗小星星送给你。",
+          "zh-TW": "這顆小星星送給你。",
+          "zh-HK": "這顆小星星送給你。",
+          "en-US": "A little gold star for you.",
+          "ja-JP": "この小さな星、君にあげる。",
+          "ko-KR": "이 작은 별은 네 거야."
+        },
+        {
+          "zh-CN": "收工，击个爪！",
+          "zh-TW": "收工，擊個爪！",
+          "zh-HK": "收工，擊個爪！",
+          "en-US": "All done. High paw!",
+          "ja-JP": "おしまい。肉球タッチ！",
+          "ko-KR": "끝났어. 냥발 하이파이브!"
+        }
+      ],
+      "cancelled": [
+        {
+          "zh-CN": "收到，先把爪子收回来。",
+          "zh-TW": "收到，先把爪子收回來。",
+          "zh-HK": "收到，先把爪子收回來。",
+          "en-US": "Got it. Paws off for now.",
+          "ja-JP": "了解。いったん手を引っ込めるね。",
+          "ko-KR": "알았어. 일단 앞발을 거둘게."
+        },
+        {
+          "zh-CN": "停在这里，等你想好再说。",
+          "zh-TW": "停在這裡，等你想好再說。",
+          "zh-HK": "停在這裡，等你想好再說。",
+          "en-US": "Paused here. Take your time.",
+          "ja-JP": "ここで止めるね。ゆっくり考えて。",
+          "ko-KR": "여기서 멈출게. 천천히 생각해."
+        },
+        {
+          "zh-CN": "这轮取消啦，我还在。",
+          "zh-TW": "這輪取消啦，我還在。",
+          "zh-HK": "這輪取消啦，我還在。",
+          "en-US": "Canceled. I’m still here.",
+          "ja-JP": "今回はキャンセル。ここにいるよ。",
+          "ko-KR": "이번 건 취소했어. 난 여기 있어."
+        }
+      ],
+      "error": [
+        {
+          "zh-CN": "喵，这次没成功。一起看看报错吧。",
+          "zh-TW": "喵，這次沒成功。一起看看錯誤訊息吧。",
+          "zh-HK": "喵，這次沒成功。一起看看錯誤訊息吧。",
+          "en-US": "Meow, that didn’t work. Let’s check the error.",
+          "ja-JP": "にゃ、うまくいかなかった。エラーを見てみよう。",
+          "ko-KR": "이번엔 안 됐다옹. 오류를 같이 보자."
+        },
+        {
+          "zh-CN": "耳朵耷拉了一下，还能再试。",
+          "zh-TW": "耳朵耷拉了一下，還能再試。",
+          "zh-HK": "耳朵耷拉了一下，還能再試。",
+          "en-US": "My ears drooped a little. We can try again.",
+          "ja-JP": "耳がしょんぼり。でも、もう一度試せるよ。",
+          "ko-KR": "귀가 살짝 처졌어. 그래도 다시 해 보자."
+        },
+        {
+          "zh-CN": "任务出错了，我陪你找原因。",
+          "zh-TW": "工作出錯了，我陪你找原因。",
+          "zh-HK": "工作出錯了，我陪你找原因。",
+          "en-US": "The task failed. I’ll help you look for the cause.",
+          "ja-JP": "エラーが出たね。一緒に原因を探そう。",
+          "ko-KR": "작업이 실패했어. 같이 원인을 찾아보자."
+        }
+      ]
+    }
+  }
+}
