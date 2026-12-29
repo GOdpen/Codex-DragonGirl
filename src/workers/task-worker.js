@@ -21,13 +21,13 @@ const sources = new Map();
 // 多实例共用桌面通知日志，测试工作线程只能查看传入的隔离目录。
 const desktopWaits = new DesktopWaitReader(workerData.startedAt, workerData.waitRoots);
 let interval, timer, scanning = false;
-let activity;
+let activity, trackTools = false;
 
 // 只在用户启用后检查工具调用，不解析工具返回值和普通对话。
 function activityEvent(line, state, event, home) {
   if (!state.thread || state.source !== '主任务' || !state.turn || state.turnFinished) return;
   if (!event) {
-    if (!line || line.length > 1024 * 1024 ||
+    if (!trackTools || !line || line.length > 1024 * 1024 ||
         !['"custom_tool_call"', '"function_call"', '"item_completed"'].some(mark => line.includes(mark))) return;
     try { event = JSON.parse(line.toString('utf8')); } catch { return; }
   }
@@ -38,7 +38,7 @@ function activityEvent(line, state, event, home) {
   if (event.type === 'token_usage_record' || p.type === 'token_count') {
     const usage = completedTurnUsage(state);
     if (usage) return { ...record, usage };
-  } else if (event.type === 'response_item' || p.type === 'item_completed') {
+  } else if (trackTools && (event.type === 'response_item' || p.type === 'item_completed')) {
     const actions = (state.statusTools ??= new ToolActivity()).read(event, time);
     if (actions.length) return { ...record, actions };
   }
@@ -165,7 +165,8 @@ function applyTaskEvent(event, state, home) {
   if (task?.turn && !state.turn) state.turn = task.turn;
   if (task?.turn && task.turn === state.turn) {
     if (task.status === 'complete' && task.source === '主任务') task.turnUsage = completedTurnUsage(state);
-    if (task.status === 'complete' || task.status === 'cancelled') state.turnFinished = true;
+    // 明确失败后迟到的计数或工具结果不能让任务重新进入运行态。
+    if (event.payload.type !== 'error') state.turnFinished = true;
   }
   // 通用错误仍可提醒，可能随后重试，不能当成明确的轮次结束边界。
   if (task && event.payload.type !== 'error') task.terminal = true;
@@ -416,10 +417,15 @@ function reconcileSources() {
 // 重配时只增删变化的实例，间隔调整不会重置已有会话的读取位置。
 function configure({ instances, interval: nextInterval, status = false }) {
   if (status && !activity) activity = new StatusActivity();
-  if (!status && activity) {
-    activity = null;
+  const tools = status === 'tools' || status === true;
+  if (trackTools && !tools) {
     for (const source of sources.values())
       for (const file of source.files.values()) if (file.state) delete file.state.statusTools;
+    for (const row of activity.threads.values()) delete row.tool;
+  }
+  trackTools = tools;
+  if (!status && activity) {
+    activity = null;
     parentPort.postMessage({ type: 'status-activity', snapshot: null });
   }
   const ids = new Set(instances.map(({ id }) => id));

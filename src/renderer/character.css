@@ -87,7 +87,10 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
   100% { transform: scale(1); opacity: .95; }
 }
 
-#status-art { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+#status-art, #quota-shade, #code-rain { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 2; }
+#code-rain { z-index: -1; }
+#quota-shade { z-index: 3; opacity: 0; transition: opacity 400ms ease; }
+#quota-shade[data-masked] { opacity: 0 !important; transition: none; }
 .eye-layer { position: absolute; pointer-events: none; }
 .eye-layer[hidden] { display: none; }
 .maro-eye-layer { position: absolute; pointer-events: none; }

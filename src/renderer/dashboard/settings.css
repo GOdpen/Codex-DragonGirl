@@ -9,17 +9,27 @@
 #status-toggle::after { content: '›'; margin-left: 10px; display: inline-block; color: var(--accent); }
 #status-toggle[aria-expanded=true]::after { transform: rotate(90deg); }
 #status-options { border: 0; border-bottom: 1px solid var(--border-subtle); padding: 0 0 14px 18px; margin: 0; min-width: 0; }
-.status-heading, .status-option { display: flex; align-items: center; gap: 16px; padding: 10px 0; }
-.status-heading { color: var(--accent); margin-top: 8px; font-size: 12px; justify-content: space-between; }
+.status-option { display: flex; align-items: center; gap: 16px; padding: 10px 0; }
+.status-heading { color: var(--accent); margin-top: 8px; padding: 10px 0; font-size: 12px; }
 .status-option .setting-copy { flex: 1; }
 .status-option .switch { margin-inline-end: max(0px, calc(var(--control-width) - 40px)); }
 #status-options button { min-height: 28px; padding: 4px 12px; font-size: 12px; }
+#status-dragon { min-width: 0; border: 0; margin: 0; padding: 0; }
+#quota-circles-row[hidden] { display: none; }
+#preview-circles { margin-left: 16px; min-height: 28px; padding: 4px 12px; font-size: 12px; }
+#status-toggle:disabled::after { display: none; }
+#idle-options { margin-left: 5px; padding-left: 16px; border-left: 2px solid var(--border); }
+#idle-options .setting-control { flex: 0 0 var(--control-width); }
+#idle-options .status-option { padding: 7px 0; }
+#status-options:disabled { opacity: .6; }
 .status-preview {
   margin: auto; padding: 24px; border-radius: 18px; background: var(--surface); color: var(--text);
   border: 1px solid var(--border); text-align: center;
 }
 .status-preview::backdrop { background: #15132375; }
-.status-preview canvas { display: block; width: min(300px, 65vw, 49vh); margin: 18px auto; }
+.status-stage { position: relative; width: min(300px, 65vw, 49vh); margin: 18px auto; }
+.status-stage > canvas:first-child { display: block; width: 100%; }
+.status-stage .eye-layer { position: absolute; pointer-events: none; }
 .status-preview button { margin: 0 6px; }
 .settings-nav {
   display: flex;

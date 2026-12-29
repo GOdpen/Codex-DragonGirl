@@ -37,47 +37,222 @@ try {
     const { bindStatusSettings } = await import('./dashboard/status-settings.js');
     document.documentElement.dataset.dashboardTheme = 'dark';
     const form = document.querySelector('#settings-form');
-    const master = form.elements.statusExpressions;
+    const master = form.elements.expressionsEnabled;
     const panel = master.closest('article');
     document.body.replaceChildren(panel);
     const fresh = document.createElement('form');
     fresh.append(panel);
     document.body.append(fresh);
     for (const child of [...panel.children]) {
-      if (!child.querySelector('#dynamic-expressions, #status-toggle') && child.id !== 'status-options') child.remove();
+      if (!child.querySelector('#dynamic-expressions, #status-toggle, #statusCircles') && child.id !== 'status-options') child.remove();
     }
     document.body.style.cssText = 'display:block;padding:24px;overflow:auto';
     panel.style.cssText = 'width:840px;--control-width:160px';
-    const sync = bindStatusSettings(fresh);
+    const selection = { characterId:'dragon',characterAsset:'' };
+    const sync = bindStatusSettings(fresh, () => selection);
+    window.selectRole = (id,custom = '') => {
+      selection.characterId = id;
+      selection.characterAsset = custom;
+      sync();
+    };
+    const { BASIC_DEFAULTS } = await import('../shared/status-expressions.js');
+    for (const key of Object.keys(BASIC_DEFAULTS)) fresh.elements[key].checked = BASIC_DEFAULTS[key];
     fresh.elements.expressionsEnabled.checked = true;
     sync();
     (await import('./i18n-dom.js')).translateDocument();
   });
-  await page.locator('[name=statusExpressions]').check();
-  const switches = page.locator('#status-options [role=switch]');
+  const circles = page.locator('#statusCircles');
+  assert.equal(await page.locator('article [role=switch]:visible').count(),2);
+  await circles.check();
+  if (target) await page.locator('article').screenshot({path:path.join(target,'collapsed.png')});
+  await page.locator('#status-toggle').click();
+  const basic = page.locator('#status-basic [role=switch]');
+  const switches = page.locator('#status-dragon > .status-option [role=switch]');
+  assert.equal(await basic.count(),3);
+  assert.equal(await page.locator('#status-basic :checked').count(),3);
   assert.equal(await switches.count(),9);
-  for (let i=0; i<9; i++) await switches.nth(i).check();
+  assert.equal(await page.locator('.status-heading button').count(),0);
+  assert.equal(await page.locator('#idle-options').isHidden(),true);
+  await page.locator('#idle-action-cycle').check();
+  assert.equal(await page.locator('#idle-frequency').inputValue(),'3');
+  assert.deepEqual(await page.locator('#idle-frequency option').evaluateAll(rows=>rows.map(r=>r.value)),['3','4','5','6']);
+  assert.equal(await page.locator('#idle-overrides-status').isChecked(),false);
+  // 主开关与独立额度开关使用同一控制列。
+  const columns = await page.locator('article .setting-control').evaluateAll(nodes =>
+    nodes.map(node => node.getBoundingClientRect().x));
+  assert.ok(columns.length >= 3 && columns.every(x => Math.abs(x - columns[0]) < 1));
+  await page.locator('#idle-overrides-status').check();
+  await basic.first().uncheck();
+  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),0);
+  for (const input of await switches.all()) await input.check();
+  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),9);
+  assert.equal(await basic.first().isChecked(),false);
+  for (const id of ['maro','kokkoro','kanna']) {
+    await page.evaluate(id=>window.selectRole(id),id);
+    assert.equal(await page.locator('#status-dragon').isHidden(),true);
+    assert.equal(await circles.isHidden(),true);
+    assert.equal(await circles.isDisabled(),true);
+    assert.equal(await switches.first().isDisabled(),true);
+    assert.equal(await page.locator('#idle-action-cycle').isDisabled(),true);
+    assert.equal(await page.locator('#status-basic button:visible').count(),0);
+    assert.equal(await basic.first().isEnabled(),true);
+  }
+  if (target) await page.locator('article').screenshot({path:path.join(target,'other-role.png')});
+  await page.evaluate(()=>window.selectRole('dragon','custom.png'));
+  assert.equal(await page.locator('#status-toggle').isDisabled(),true);
+  await page.evaluate(()=>window.selectRole('dragon'));
+  await page.locator('#status-toggle').click();
+  assert.equal(await page.locator('#idle-action-cycle').isChecked(),true);
+  assert.equal(await page.locator('#idle-overrides-status').isChecked(),true);
+  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),9);
+  assert.equal(await circles.isChecked(),true);
+  assert.equal(await page.locator('#status-basic :checked').count(),2);
+  await basic.first().check();
+  assert.equal(await page.locator('#dynamic-expressions').isChecked(),true);
+  await switches.last().uncheck();
+  await page.locator('#status-toggle').click();
+  await page.locator('#status-toggle').click();
+  assert.equal(await switches.last().isChecked(),false);
+  await switches.last().check();
   if (target) await page.locator('article').screenshot({path:path.join(target,'settings.png')});
   await page.locator('#dynamic-expressions').uncheck();
+  assert.equal(await circles.isEnabled(),true);
+  assert.equal(await circles.isChecked(),true);
+  await circles.uncheck();
   assert.equal(await switches.first().isDisabled(),true);
+  assert.equal(await basic.first().isDisabled(),true);
   await page.locator('#dynamic-expressions').check();
+  assert.equal(await circles.isChecked(),false);
   assert.equal(await switches.first().isChecked(),true);
-  await page.locator('.status-option button').first().click();
+  // 模拟一次素材解码失败，确认可重试，关闭后立即打开其他动作也不会被旧回调打断。
+  await page.evaluate(() => {
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = function () {
+      if (!this.src.endsWith('codex-dragon-girl-prayer-hands.png')) return decode.call(this);
+      HTMLImageElement.prototype.decode = decode;
+      return Promise.reject(new Error('测试首次解码失败'));
+    };
+  });
+  await page.locator('#status-dragon > .status-option button').first().click();
+  await page.locator('.status-preview[open] .status-stage[hidden]').waitFor({state:'attached'});
+  await page.locator('.status-preview button').first().click();
+  await page.locator('.status-preview[open] .status-stage').waitFor({state:'visible'});
+  await page.locator('.status-preview button').last().click();
+  for (let i=0; i<3; i++) {
+    await page.locator('#status-basic button').nth(i).click();
+    await page.locator('.status-stage[data-expression=' + (i === 2 ? 'sad' : 'happy') + ']').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.status-preview[open]').waitFor({state:'hidden'});
+  }
+  await page.locator('#status-dragon > .status-option button').first().click();
   await page.locator('.status-preview[open]').waitFor();
   await page.keyboard.press('Escape');
+
+  // 完整矩阵逐一解码真实服饰，不允许缺图后静默回退到原版。
+  if (process.argv.includes('--styles')) {
+    const coverage = await page.evaluate(async () => {
+      const { DRAGON_HAIRSTYLES, DRAGON_OUTFITS } = await import('../shared/dragon-gear.js');
+      const { ART_STYLES } = await import('../shared/art-styles.js');
+      const { previewArt, previewFrame } = await import('./dashboard/status-settings.js');
+      const { paintStatus } = await import('./status-art.js');
+      const small = document.createElement('canvas');
+      small.width=240; small.height=213;
+      const ctx=small.getContext('2d',{willReadFrequently:true});
+      const sample = document.createElement('canvas');
+      sample.id='styles';
+      sample.width=6*212; sample.height=6*206;
+      const grid=sample.getContext('2d');
+      grid.fillStyle='#242230';
+      grid.fillRect(0,0,sample.width,sample.height);
+      grid.fillStyle='#ede6ff';
+      grid.font='14px sans-serif';
+      grid.textAlign='center';
+      document.body.replaceChildren(sample);
+      let count=0, frames=0;
+      const examples=['sleep','command','wink','fire','computer','search'];
+      const { DURATIONS } = await import('../shared/status-cycle.js');
+      const moments={sleep:2000,think:6300,idea:DURATIONS.think+800,command:1450,stopped:700,fire:750,sweat:2250,
+        circles:2500,computer:1550,search:1500,wink:650};
+      for (const [row,style] of ART_STYLES.entries()) {
+        for (const [col,hair] of DRAGON_HAIRSTYLES.entries()) {
+          for (const outfit of DRAGON_OUTFITS) {
+            const art=await previewArt({whiteArtStyle:style,dragonHairstyleId:hair.id,dragonOutfitId:outfit.id});
+            const id=[style,hair.id,outfit.id].join('/');
+            if ((art.portrait.dataset.artStyle || 'original') !== style || !art.hands || !art.closed) throw Error(id);
+            if ((style!=='original'||outfit.id==='white') && (!art.clean || art.eyeShapes?.length!==2)) throw Error(id);
+            count++;
+            for (const [name,time] of Object.entries(moments)) {
+              const frame=previewFrame(name==='idea'?'think':name,time);
+              paintStatus(small,frame,time,art);
+              if (!ctx.getImageData(0,0,240,213).data.some((x,i)=>i%4===3 && x>20)) throw Error(id+'/'+name);
+              frames++;
+              if (outfit.id==='white' && name===examples[col]) {
+                const x=col*212+9,y=row*206+5;
+                paintStatus(small,{...frame,darkness:.9},time,art);
+                grid.drawImage(art.portrait,x,y,194,172);
+                grid.drawImage(small,x,y,194,172);
+                grid.fillText(style+' · '+hair.id,x+97,y+190);
+              }
+            }
+          }
+        }
+      }
+      return {count,frames};
+    });
+    assert.equal(coverage.count,360);
+    console.log('画风、发型及服装覆盖',coverage);
+    if (target) await page.locator('#styles').screenshot({path:path.join(target,'styles.png')});
+  }
 
   // 用同一套画布绘制函数生成可供审阅的示例，对每一种动作检查非透明像素。
   await page.evaluate(async () => {
     const { previewArt, previewFrame } = await import('./dashboard/status-settings.js');
-    const { paintStatus } = await import('./status-art.js');
+    const { paintStatus, paintCodeRain } = await import('./status-art.js');
     const { t } = await import('../shared/i18n.js');
     const art = await previewArt();
+    // 在首段结束前续时，核对原结束点两侧仍有道具，动作保持连续，续时届满后清空。
+    const { StatusCycle, DURATIONS } = await import('../shared/status-cycle.js');
+    const overlay = document.createElement('canvas');
+    overlay.width=400; overlay.height=355;
+    const ctx=overlay.getContext('2d',{willReadFrequently:true});
+    for (const name of ['computer','command','search']) {
+      const duration = DURATIONS[name];
+      const cycle=new StatusCycle(0);
+      const task={level:0,turns:[{id:1,since:0}]};
+      function render(time,id) {
+        const tool=id ? {id,time,actions:[name]} : null;
+        const frame=cycle.tick(time,{...task,tool},{statusThink:false});
+        paintStatus(overlay,frame,time,art);
+        return ctx.getImageData(0,0,overlay.width,overlay.height).data;
+      }
+      render(0,1);
+      const before=render(duration-1000);
+      const after=render(duration-1000,2);
+      if (before.some((v,i)=>v!==after[i])) throw Error(name+' 续时跳帧');
+      const middle=render(duration);
+      const later=render(duration+300);
+      if (!middle.some(v=>v) || !later.some(v=>v) || !middle.some((v,i)=>v!==later[i]))
+        throw Error(name+' 续时后消失或停住');
+      if (render(2*duration-1000).some(v=>v)) throw Error(name+' 到期后残留');
+    }
+    // 单眼动作不能遮住另一只眼。独立背景只在命令期间滚动，关闭动画时取固定帧。
+    paintStatus(overlay,previewFrame('wink',600),600,art);
+    if (ctx.getImageData(201,0,199,355).data.some(v=>v)) throw Error('眨眼遮住另一只眼');
+    function rain(time,still=false,name='command') {
+      paintCodeRain(overlay,previewFrame(name,time).pose,time,{still});
+      return ctx.getImageData(0,0,400,355).data;
+    }
+    const head=rain(900), tail=rain(1300), paused=rain(900,true), fixed=rain(1300,true);
+    if (!head.some(v=>v) || !head.some((v,i)=>v!==tail[i])) throw Error('代码雨没有滚动');
+    if (!paused.some(v=>v) || paused.some((v,i)=>v!==fixed[i])) throw Error('关闭动画后背景未静止');
+    if (rain(900,false,'search').some(v=>v)) throw Error('切换后残留代码雨');
     const sheet = document.createElement('section');
     sheet.style.cssText = 'display:grid;grid-template-columns:repeat(3,300px);gap:12px;background:#16151e;padding:18px;width:960px';
     document.body.style.padding = '0';
     document.body.replaceChildren(sheet);
-    for (const [name,time] of Object.entries({sleep:2000,think:1600,idea:3600,sweat:1300,fire:760,circles:2500,search:1300,command:1250,computer:1950,stopped:750,combo:1420})) {
+    for (const [name,time] of Object.entries({sleep:2000,think:6600,idea:DURATIONS.think+600,sweat:2200,fire:760,circles:2500,search:1300,command:1250,computer:1950,stopped:750,wink:650})) {
       const frame = previewFrame(name === 'idea' ? 'think' : name,time);
+      if (name==='idea' && frame.pose?.name!=='idea') throw Error('思考预览未切换到灯泡');
       const box=document.createElement('div');
       box.style.cssText='background:#262331;border-radius:16px;text-align:center;padding:16px;color:#eeeaf8;font-size:17px';
       const canvas=document.createElement('canvas'), layer=document.createElement('canvas');
@@ -87,9 +262,9 @@ try {
       paintStatus(layer,frame,time,art);
       if(!layer.getContext('2d').getImageData(0,0,532,473).data.some(x=>x))throw Error(name);
       const c=canvas.getContext('2d');
+      if (name==='command') paintCodeRain(canvas,frame.pose,time,art);
       c.drawImage(art.portrait,0,0,532,473);
       c.drawImage(layer,0,0);
-      if (name==='combo') box.style.gridColumn='span 2';
       box.append(canvas,document.createTextNode(name==='idea'?'灵光一闪':t('status.'+name)));
       sheet.append(box);
     }
@@ -113,23 +288,188 @@ try {
       bootstrap:async()=>window.model, onLayout:cb=>window.layout=cb, onExpression:cb=>window.expression=cb,
       ready:()=>window.ready=true, assetError:()=>console.error('asset-error'),
     },{get:(obj,name)=>obj[name]??(()=>{})});
-  },{...STATUS_DEFAULTS, characterId:'dragon', statusExpressions:true, motion:true});
+  },{...Object.fromEntries(Object.keys(STATUS_DEFAULTS).map(key=>[key,true])), characterId:'dragon', motion:true});
   await page.goto(origin+'/src/renderer/character.html');
   await page.waitForFunction(()=>window.ready);
   await page.waitForFunction(()=>!document.querySelector('#status-art').hidden);
+  const shade = page.locator('#quota-shade');
+  await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('#quota-shade')).opacity)>.89);
+  // 主任务开始时只闭一只眼，黑眼圈也只抬起一侧，之后切入同批命令的背景。
+  await page.evaluate(()=>{
+    const now=Date.now();
+    window.model.statusActivity={level:0,turns:[{id:2,since:now,started:true,output:0}],
+      tool:{id:3,time:now,actions:['command'],turn:2},quota:{remaining:5}};
+    window.layout(window.model);
+  });
+  await page.waitForFunction(()=>{
+    const c=document.querySelector('#quota-shade').getContext('2d');
+    return c.getImageData(491,780,1,1).data[3]>0 && !c.getImageData(833,810,1,1).data[3];
+  },null,{timeout:2300});
+  if (target) await page.locator('#character').screenshot({path:path.join(target,'wink.png')});
+  await page.locator('#code-rain').waitFor({state:'visible'});
+  await page.waitForTimeout(550);
+  if (target) await page.locator('#character').screenshot({path:path.join(target,'command.png')});
   await page.evaluate(async()=>{
-    window.model.statusActivity={turns:[],level:0};
+    window.model.statusActivity={turns:[],level:0,quota:{remaining:0}};
     window.layout(window.model);
     await window.expression('stopped');
+    if (getComputedStyle(document.querySelector('#quota-shade')).opacity !== '0') throw Error('中止首帧残留黑眼圈');
   });
   await page.waitForTimeout(400);
+  assert.equal(await page.locator('#code-rain').isHidden(),true);
+  assert.equal(await shade.evaluate(el=>getComputedStyle(el).opacity),'0');
   assert.equal(await page.locator('#status-art').isVisible(),true);
   if (target) await page.locator('#character').screenshot({path:path.join(target,'stopped-live.png')});
+  await page.waitForFunction(()=>document.querySelector('#status-art').hidden);
+  await page.waitForFunction(()=>Number(getComputedStyle(document.querySelector('#quota-shade')).opacity)>.89);
+  await page.evaluate(()=>window.expression('stopped'));
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#quota-shade')).opacity==='0');
   await page.evaluate(()=>window.expression('prayer'));
   assert.equal(await page.locator('#status-art').isHidden(),true);
   await page.waitForFunction(()=>!document.querySelector('#prayer-hands').hidden);
+  // 检查原表情抢占时的遮罩以及每次结束后恢复的真实透明度。
+  const expectShade = value => page.waitForFunction(expected =>
+    Number(getComputedStyle(document.querySelector('#quota-shade')).opacity) === expected, value);
+  await expectShade(1);
+  const shadeEdge = () => shade.evaluate(canvas => [491,833].map(x => {
+    const pixels = canvas.getContext('2d').getImageData(x,660,1,250).data;
+    return Math.floor(pixels.findIndex((v,i)=>i%4===3 && v>40)/4)+660;
+  }));
+  let openEdges;
+  for (const name of ['happy', 'sad', 'heart', 'white-eyes', 'spiral-eyes', 'omurice', 'prayer']) {
+    await page.evaluate(name=>window.expression({name,source:'preview'}),name);
+    await page.waitForFunction(name=>document.querySelector('#character').dataset.expression===name,name);
+    await page.waitForTimeout(name==='sad' ? 2200 : name==='omurice' ? 1750 : 480);
+    await expectShade(['happy','sad','heart','prayer'].includes(name) ? 1 : 0);
+    assert.equal(await page.locator('#character').getAttribute('data-expression'),name);
+    if (name === 'happy') openEdges = await shadeEdge();
+    if (name === 'sad') {
+      const sadEdges = await shadeEdge();
+      console.log('含泪时左右眼阴影上缘',openEdges,sadEdges);
+      assert.ok(sadEdges.every((y,i)=>openEdges[i]-y>=10));
+    }
+    if (target) await page.locator('#character').screenshot({path:path.join(target,'shade-'+name+'.png')});
+  }
+  await page.waitForFunction(()=>document.querySelector('#prayer-hands').hidden);
+  await expectShade(1);
+
+  // 取真实自然眨眼期间两眼中央的阴影上缘。要求同时随闭眼上移，恢复原位且没有透明度闪烁。
+  const blink = await page.evaluate(async () => {
+    const shade = document.querySelector('#quota-shade');
+    const c = shade.getContext('2d');
+    function edge(x) {
+      const column = c.getImageData(x,660,1,250).data;
+      for(let y=0;y<250;y++) if(column[4*y+3]>40) return y+660;
+      throw new Error('黑眼圈图层意外清空');
+    }
+    function copyFrame() {
+      const frame = document.createElement('canvas');
+      frame.width=266;
+      frame.height=236;
+      const f=frame.getContext('2d');
+      const portrait=document.querySelector('#portrait');
+      f.drawImage(portrait,0,0,266,236);
+      for(const layer of document.querySelectorAll('.eye-layer:not([hidden])')) {
+        const r=layer.style;
+        f.drawImage(layer,parseFloat(r.left)*2.66,parseFloat(r.top)*2.36,
+          parseFloat(r.width)*2.66,parseFloat(r.height)*2.36);
+      }
+      f.globalAlpha=1;
+      f.drawImage(shade,0,0,266,236);
+      return frame;
+    }
+    const open=[edge(491),edge(833)], start=performance.now();
+    const frames=[{edges:open,frame:copyFrame()}];
+    while(performance.now()-start<11000) {
+      await new Promise(requestAnimationFrame);
+      if (getComputedStyle(shade).opacity!=='1') throw Error('自然眨眼时阴影闪烁');
+      const edges=[edge(491),edge(833)];
+      if (edges[0]===open[0] && frames.length===1) continue;
+      frames.push({edges,frame:copyFrame()});
+      if(edges[0]===open[0] && edges[1]===open[1]) break;
+    }
+    const closed = frames.reduce((a,b)=>a.edges[0]<b.edges[0]?a:b);
+    const mid = (open[0]+closed.edges[0])/2;
+    const half = frames.reduce((a,b)=>Math.abs(a.edges[0]-mid)<Math.abs(b.edges[0]-mid)?a:b);
+    const strip=document.createElement('canvas');
+    strip.width=1064;strip.height=236;
+    const s=strip.getContext('2d');
+    s.fillStyle='#242230';
+    s.fillRect(0,0,strip.width,strip.height);
+    [frames[0],half,closed,frames.at(-1)].forEach((item,i)=>s.drawImage(item.frame,i*266,0));
+    return { open, closed:closed.edges, end:frames.at(-1).edges, count:frames.length,
+      image:strip.toDataURL().split(',')[1] };
+  });
+  assert.deepEqual(blink.end,blink.open);
+  assert.ok(blink.open.every((v,i)=>v-blink.closed[i]>20));
+  console.log('眨眼上下缘复核',blink.open,blink.closed,blink.end,blink.count);
+  if (target) await fs.writeFile(path.join(target,'blink.png'), Buffer.from(blink.image,'base64'));
+  await page.evaluate(()=>window.layout({...window.model,statusActivity:{turns:[],level:0,quota:{remaining:80}}}));
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector('#quota-shade')).opacity==='0');
+  await page.evaluate(()=>{
+    window.model.appearance.settings.expressionsEnabled=false;
+    window.layout({...window.model,statusActivity:{turns:[],level:0,quota:{remaining:10}}});
+  });
+  await expectShade(.8);
+  await page.evaluate(()=>{
+    window.model.appearance.settings.statusCircles=false;
+    window.layout(window.model);
+  });
+  await expectShade(0);
   await page.evaluate(()=>window.layout({...window.model,visible:false}));
   assert.equal(await page.locator('#status-art').isHidden(),true);
+
+  // 用虚拟时钟驱动真实眨眼。固定每次间隔为 3.2 秒，让命令行跨过第三次睁眼。
+  const clockStart = new Date('2026-01-01T00:00:00Z');
+  await page.clock.install({time:clockStart});
+  await page.clock.pauseAt(new Date(+clockStart+1000));
+  const expression = () => page.locator('#character').getAttribute('data-expression');
+  for (const override of [false,true]) {
+    await page.goto(origin+'/src/renderer/character.html');
+    await page.waitForFunction(()=>window.ready,null,{polling:50});
+    await page.evaluate(({override,defaults})=>{
+      Math.random=()=>0;
+      const model=window.model;
+      model.appearance.settings={ ...defaults, characterId:'dragon', dragonOutfitId:'white', blinkEnabled:false,
+        motion:true, expressionsEnabled:true, idleActionCycle:true, idleOverridesStatus:override, statusCommand:true };
+      model.statusActivity={level:0,turns:[{id:1,since:Date.now(),output:0}]};
+      window.layout(model);
+      model.appearance.settings.blinkEnabled=true;
+      window.layout(model);
+    },{override,defaults:STATUS_DEFAULTS});
+    await page.clock.runFor(8300);
+    assert.equal(await expression(),null);
+    await page.evaluate(()=>{
+      window.model.statusActivity.tool={id:2,turn:1,time:Date.now(),actions:['command']};
+      window.layout(window.model);
+    });
+    await page.clock.runFor(2500);
+    const opacity = () => page.locator('#code-rain').evaluate(el=>{
+      if(el.hidden) return 0;
+      const pixels=el.getContext('2d').getImageData(0,0,el.width,el.height).data;
+      let alpha=0;
+      for(let i=3;i<pixels.length;i+=4) alpha=Math.max(alpha,pixels[i]);
+      return alpha;
+    });
+    assert.ok(await opacity()>200);
+    await page.clock.runFor(340);
+    const mid = await opacity();
+    await page.clock.runFor(500);
+    if (override) {
+      assert.ok(mid>5 && mid<245,'状态表情应在待机接管前逐渐淡出');
+      assert.equal(await opacity(),0);
+    } else {
+      assert.ok(mid>200);
+      assert.equal(await expression(),null);
+      assert.ok(await opacity()>200);
+      await page.clock.runFor(8500);
+      assert.equal(await expression(),null,'跳过后必须重新数满三次，不能在道具消失后补播');
+      await page.clock.runFor(2000);
+    }
+    // 原版哭泣有 450 毫秒的起势，眼睑真正下垂后才会标记 data-expression。
+    await page.clock.runFor(650);
+    assert.equal(await expression(),'sad','播放顺序应从哭泣开始');
+  }
   assert.deepEqual(errors,[]);
   console.log('状态表情无头验收通过');
 } finally {

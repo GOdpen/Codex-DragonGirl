@@ -49,7 +49,7 @@ export function withInteraction(Base) {
         if (characterByAsset(this.appearance.asset)?.id === 'dragon')
           this.windows.get('character').webContents.send('dg:poke');
         // 插件给日常语录指定的表情不能被默认点击反馈覆盖。
-        if (!this.pluginBubbleVisible) this.showExpression('happy');
+        if (!this.pluginBubbleVisible && this.appearance.settings?.statusTap !== false) this.showExpression('happy');
       }
       this.windows.get('character').webContents.send('dg:dragging', false);
       this.pollCursor(true);

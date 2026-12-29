@@ -157,7 +157,7 @@ async function releaseFiles(root, nativeExtension) {
   if (missing.length) throw new Error('发布包缺少角色素材：' + missing.join(', '));
   return [
     ...files.filter(file => !portraitOwner(file.split(path.sep).join('/'))),
-    // 运行期离线读取 ZIP 需要解析库、其依赖和各自许可证，避免依赖源码目录。
+    // 工具分类仅需 Acorn 的 ESM 入口。离线读 ZIP 另需 yauzl、pend 和各自许可证。
     ...['package.json', 'LICENSE', 'dist/acorn.mjs'].map(file => path.join('node_modules', 'acorn', file)),
     ...['yauzl','pend'].flatMap(pkg => ['package.json','index.js','LICENSE',
       ...(pkg === 'yauzl' ? ['crc32.js','fd-slicer.js'] : [])].map(file => path.join('node_modules',pkg,file))),

@@ -1,4 +1,4 @@
-import { statusEnabled } from '../shared/status-expressions.js';
+import { activityMode, statusEnabled } from '../shared/status-expressions.js';
 import { defaultText, t } from '../shared/i18n.js';
 import { EventEmitter } from 'node:events';
 import { Worker } from 'node:worker_threads';
@@ -354,9 +354,9 @@ export class Monitor extends EventEmitter {
       this.startTaskWorker();
     }, 5000);
   }
-  // 提醒只接收目录标识和间隔，切换子代理开关在派送端生效。
+  // 只把目录、间隔和所需的采集范围交给任务线程，子代理提醒仍在派送端过滤。
   configureTaskWorker() {
-    this.taskWorker?.postMessage({ type: 'configure', status: statusEnabled(this.settings), interval: this.settings.taskCheckSeconds * 1000,
+    this.taskWorker?.postMessage({ type: 'configure', status: activityMode(this.settings), interval: this.settings.taskCheckSeconds * 1000,
       instances: this.instances.map(({ id, home }) => ({ id, home })) });
     this.syncWaitApprovals();
   }
@@ -844,7 +844,8 @@ export class Monitor extends EventEmitter {
       this.notify(instance, main ? {
         dialogueKind: task.status === 'complete' ? 'complete' : task.status === 'cancelled' ? 'cancelled' : 'error',
         event: task.status === 'error' ? 'error' : 'complete',
-        expression: task.status === 'complete' ? 'happy' : task.status === 'error' ? 'sad'
+        expression: task.status === 'complete' ? (this.settings.statusSuccess === false ? null : 'happy')
+          : task.status === 'error' ? (this.settings.statusFailure === false ? null : 'sad')
           : task.interrupted && statusEnabled(this.settings) && this.settings.statusStopped ? 'stopped' : null,
         turnUsage: task.status === 'complete' ? task.turnUsage : null,
         ...(task.status === 'complete' && task.relay ? { relay: task.relay } : {}),
@@ -954,7 +955,7 @@ export class Monitor extends EventEmitter {
     this.apiUsage?.setTimezone(this.timezone);
     // 语言保存后立即通知界面，避免原生菜单等待限频的采集快照。
     if (saved.locale !== previous.locale) this.emit('locale', saved.locale);
-    if (saved.taskCheckSeconds !== previous.taskCheckSeconds || statusEnabled(saved) !== statusEnabled(previous)) this.configureTaskWorker();
+    if (saved.taskCheckSeconds !== previous.taskCheckSeconds || activityMode(saved) !== activityMode(previous)) this.configureTaskWorker();
     if (!saved.subagentNotifications) this.subagentTaskNotices.length = 0;
     // 只有扫描周期变动时才重置计时器，换装和调整显示偏好都不打断扫描。
     if (refreshUsage && saved.scanSeconds !== previous.scanSeconds) {

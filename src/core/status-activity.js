@@ -20,12 +20,13 @@ export class StatusActivity {
       if (e.start || (!row && e.activity && e.turn)) {
         if (row?.turn !== e.turn || !row) {
           row = { id: ++this.sequence, home: e.home, turn: e.turn, since: e.time, last: e.time,
-            usage: e.start ? { input: 0, cached: 0, output: 0 } : null };
+            started: !!e.start, usage: e.start ? { input: 0, cached: 0, output: 0 } : null };
           this.threads.set(key, row);
         }
       }
       if (!row || (e.turn && row.turn !== e.turn)) continue;
       if (e.event === 'question' || e.event === 'approval') {
+        row.started = false;
         row.wait = !e.resolved;
         if (e.resolved) row.last = e.time;
       }
@@ -52,6 +53,8 @@ export class StatusActivity {
     this.samples = this.samples.filter(s => homes.has(s.home) && now - s.time < 60000);
     const rows = [...this.threads.values()].filter(r => !r.wait).map(r => ({
       home: r.home, id: r.id, since: r.since, output: r.usage?.output ?? null,
+      // 只标记实际读到的主任务开始。中途接入和等待后恢复都不算新任务。
+      started: r.started && now - r.since < 5000,
       tool: r.tool && now - r.tool.time < 5000 ? r.tool : null,
     }));
     const snapshot = { rows, samples: this.samples };
@@ -68,7 +71,7 @@ export function petStatus(snapshot, instance, separate, now = Date.now()) {
   const rows = snapshot?.rows.filter(accepts) ?? [];
   const samples = snapshot?.samples.filter(accepts) ?? [];
   return {
-    turns: rows.map(({ id, since, output }) => ({ id, since, output })),
+    turns: rows.map(({ id, since, output, started }) => ({ id, since, output, started })),
     level: loadLevel(rows.length, samples),
     tool: rows.map(r => r.tool).filter(Boolean).sort((a, b) => b.time - a.time)[0] ?? null,
     quota: statusQuota(instance, now),

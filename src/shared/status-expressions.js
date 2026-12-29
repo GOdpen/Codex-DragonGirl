@@ -1,36 +1,58 @@
-import { quotaAvailableWindows } from './presentation.js';
-
-// 保留原有动态表情开关，状态表情需用户主动开启。
+// 共用「动态表情」总开关。升级时仅开启原有反馈，新增动作按需勾选。
+export const BASIC_EXPRESSIONS = ['tap', 'success', 'failure'];
+export const IDLE_FREQUENCIES = [3, 4, 5, 6];
+export const DEFAULT_IDLE_BLINKS = 3;
+export const statusKey = name => 'status' + name[0].toUpperCase() + name.slice(1);
+export const BASIC_DEFAULTS = Object.freeze(Object.fromEntries(BASIC_EXPRESSIONS.map(name => [statusKey(name), true])));
 export const STATUS_GROUPS = [
-  ['rhythm', 'sleep', 'think', 'stopped'],
-  ['load', 'sweat', 'fire', 'circles'],
+  ['idle', 'sleep'],
+  ['rhythm', 'wink', 'think', 'stopped'],
+  ['load', 'sweat', 'fire'],
   ['tools', 'search', 'command', 'computer'],
 ];
-export const statusKey = name => 'status' + name[0].toUpperCase() + name.slice(1);
 export const STATUS_DEFAULTS = Object.freeze({
-  statusExpressions: false,
-  ...Object.fromEntries(STATUS_GROUPS.flatMap(([, ...names]) => names.map(name => [statusKey(name), true]))),
+  statusCircles: false,
+  ...Object.fromEntries(STATUS_GROUPS.flatMap(([, ...names]) => names.map(name => [statusKey(name), false]))),
 });
 
+// 额度只使用已有的账户快照，不依赖动画、眨眼和任务日志开关。
+export function shadeEnabled(settings) {
+  return settings?.statusCircles === true && settings.characterId === 'dragon' && !settings.characterAsset;
+}
+const actionKeys = Object.keys(STATUS_DEFAULTS).filter(key => key !== 'statusCircles');
 export function statusEnabled(settings) {
-  return settings?.statusExpressions === true && settings.expressionsEnabled !== false
-    && settings.characterId === 'dragon' && !settings.characterAsset;
+  return settings?.expressionsEnabled !== false && settings?.characterId === 'dragon'
+    && !settings.characterAsset && actionKeys.some(key => settings[key] === true);
 }
 
-// 只接受当前实例的真实计量窗口，Pro 的展示用五小时行不参与计算。
+// 黑眼圈是独立的常驻图层，不进入动作时间轴。50% 以下线性加深。
+export function quotaDarkness(quota, now) {
+  if (!Number.isFinite(quota?.remaining) || quota.expires != null && now >= quota.expires) return 0;
+  return Math.min(1, Math.max(0, 1 - quota.remaining / 50));
+}
+
+// 符号眼没有自然的下眼线。祈祷、瞌睡等正常闭眼改用闭合轮廓，额度仍照常刷新。
+const MASK_SHADE = new Set(['stopped', 'white-eyes', 'spiral-eyes', 'omurice']);
+export function masksQuotaShade(name) {
+  return MASK_SHADE.has(name);
+}
+
+// 仅启用待机循环时只数本地眨眼，不需要采集任务状态。
+export function activityMode(settings) {
+  if (settings?.expressionsEnabled === false || settings?.characterId !== 'dragon' || settings.characterAsset) return false;
+  if (settings.statusSearch || settings.statusComputer || settings.statusCommand) return 'tools';
+  return statusEnabled(settings) ? 'tasks' : false;
+}
+
+// 各套餐统一读取当前实例的周额度。缺少周窗口时隐藏，不用短期额度代替。
 export function statusQuota(instance, now = Date.now()) {
   if (!instance || instance.stale || instance.quotaUnavailable || instance.account?.type === 'apiKey') return null;
   const buckets = instance.quota?.buckets ?? [];
   const bucket = buckets.find(b => b.id === 'codex') ?? (buckets.length === 1 ? buckets[0] : null);
-  if (!bucket) return null;
-  const plan = (instance.account?.planType || bucket.plan || '').toLowerCase();
-  const minutes = plan === 'plus' ? 300 : ['pro', 'prolite', 'promax'].includes(plan) ? 10080 : null;
-  if (!minutes) return null;
-  const win = quotaAvailableWindows(bucket.windows).find(w => w.minutes === minutes);
+  const win = bucket?.windows?.find(w => w.minutes === 10080);
   if (!Number.isFinite(win?.remaining) || win.resetsAt && win.resetsAt <= now) return null;
-  const week = win.isBlockedByWeeklyLimit && bucket.windows.find(w => w.minutes === 10080);
   const freshUntil = instance.quota.capturedAt ? instance.quota.capturedAt + 120000 : Infinity;
-  const expires = Math.min(win.resetsAt || Infinity, week?.resetsAt || Infinity, freshUntil);
+  const expires = Math.min(win.resetsAt || Infinity, freshUntil);
   return expires <= now ? null : { remaining: win.remaining, expires: Number.isFinite(expires) ? expires : null };
 }
 

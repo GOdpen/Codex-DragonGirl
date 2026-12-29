@@ -411,6 +411,7 @@ function syncCharacterDraft(previous, current) {
   if (field.value !== previous.characterId || draft.characterAsset !== previous.characterAsset) return;
   draft.characterId = field.value = current.characterId;
   draft.characterAsset = current.characterAsset;
+  syncStatusSettings();
   syncSelects(field.parentElement);
 }
 
@@ -739,6 +740,7 @@ function renderCharacterOptions() {
   const items = availableCharacters(state.characters);
   field.replaceChildren(...items.map(({ id, name }) => new Option(name, id)));
   field.value = items.some(item => item.id === selection) ? selection : 'dragon';
+  syncStatusSettings?.();
 }
 
 // 静态文字与自定义下拉框在同一轮切换，其他设置保持现有草稿。
@@ -796,7 +798,10 @@ async function start() {
   applyDashboardTheme(state.settings.dashboardTheme, state.systemDarkMode);
   dashboardVisible ??= state.dashboardVisible;
   useLanguage(state.language);
-  syncStatusSettings = bindStatusSettings($('#settings-form'));
+  syncStatusSettings = bindStatusSettings($('#settings-form'), () => ({
+    ...(replaceSettings && draft ? draft : state.settings),
+    characterAsset: draft?.characterAsset ?? state.settings.characterAsset,
+  }));
   // 跟随系统使用界面译文，其余选项保留各自的本地语言名。
   const systemOption = new Option('', SYSTEM_LOCALE);
   systemOption.dataset.i18n = 'language.system';
@@ -1042,18 +1047,21 @@ async function start() {
     const name = await call('import-character');
     if (name) {
       draft.characterAsset = name;
+      syncStatusSettings();
       markDirty();
       toast(t('dashboard.companion-image-imported-save-to-apply'));
     }
   });
   action('#reset-character', () => {
     draft.characterAsset = '';
+    syncStatusSettings();
     markDirty();
     toast(t('dashboard.save-to-use-the-selected-built-in'));
   });
   // 选择内置角色时取消自定义图片覆盖，仍由统一保存按钮提交外观设置。
   $('#character-id').addEventListener('change', () => {
     draft.characterAsset = '';
+    syncStatusSettings();
     markDirty();
   });
   action('#save-price', () => {

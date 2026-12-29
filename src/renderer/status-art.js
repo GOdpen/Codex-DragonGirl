@@ -1,9 +1,23 @@
 import { DURATIONS } from '../shared/status-cycle.js';
 import { EYE_ARTWORK } from '../shared/gaze.js';
+import { masksQuotaShade } from '../shared/status-expressions.js';
+import { fatigue } from './quota-shade.js';
+import { createPrayerBlink } from './white-blink.js';
 
 const ink = '#453957', cream = '#fff8f2';
 const clamp = n => Math.max(0, Math.min(1, n));
-const envelope = t => clamp(Math.min(t, 1 - t) * 9);
+
+// 将运动速度与停留时长分开。气泡、转圈和敲键等沿用原节奏，汗珠按整段时间分批滑落。
+const MOTION_MS = { sleep:8000, wink:DURATIONS.wink, think:3000, idea:2000, stopped:2300, fire:1500,
+  search:3000, command:3000, computer:4000, sweat:DURATIONS.sweat };
+
+// 道具续时只推迟淡出，运动相位仍从最初的起点连续计算。静态预览保留完整姿势。
+function opacity(name, start, now, pose, still) {
+  if (still) return 1;
+  const elapsed = now - (pose?.fadeStart ?? start);
+  const remaining = (pose?.end ?? start + DURATIONS[name]) - now;
+  return clamp(Math.min(elapsed, remaining) * 9 / MOTION_MS[name]);
+}
 
 // 所有道具均以原立绘的 1330 × 1182 坐标绘制。轮廓跟随镜像，字符保持正读。
 function shape(c, d, fill, stroke = ink, width = 9) {
@@ -29,18 +43,41 @@ function star(c, x, y, size, color) {
   c.restore();
 }
 
-// 阴影紧贴眼下，渐变末端透明，避免盖住腮红和头发。
-function fatigue(c, amount) {
-  for (const [x,y,a] of [[491,788,-.04],[833,818,.19]]) {
-    c.save();
-    c.translate(x,y);
-    c.rotate(a);
-    c.globalAlpha *= amount;
-    shape(c,'M-92 -25 Q0 53 92 -23 C66 80 -71 83 -92 -25Z',
-      gradient(c,-10,62,'#271740bd','#60436f9c','#88608700'),null);
-    shape(c,'M-78 -5 Q-11 52 65 8',null,'#5f466881',6);
-    c.restore();
-  }
+// 闭眼动作的阴影与画面淡入淡出共用进度。
+export function statusClosure(pose, now, still = false) {
+  if (!pose || !(pose.closed || pose.name === 'command' || pose.name === 'sleep')) return 0;
+  return opacity(pose.name,pose.start,now,pose,still);
+}
+
+// 单眼眨眼仅闭合原画左侧的眼睛。睁眼、闭眼分别用平滑曲线过渡。
+export function winkClosure(pose, now, still = false) {
+  if (pose?.name !== 'wink') return 0;
+  const t = still ? .45 : (now-pose.start)/DURATIONS.wink;
+  const value = clamp(Math.min(t/.19,(.87-t)/.24));
+  return value*value*(3-2*value);
+}
+
+// 小星光沿眼角向外弹出。眼睑本身由原画闭眼图层绘制。
+function wink(c,t) {
+  const shine = Math.sin(Math.PI * clamp(t));
+  const x = 328-78*t, y = 685-100*t;
+  star(c,x,y,76*shine,'#9c5db7');
+  star(c,x,y,54*shine,'#ffe786');
+  star(c,x-59,y+62,34*shine,'#ab76e6');
+  star(c,x-59,y+62,22*shine,'#fffaff');
+}
+
+// 半闭时使用与祈祷相同的眼睑变形，避免两张眼睛交叉淡化。闭合后直接复用静态贴图。
+const eyeTransitions = new WeakMap();
+function drawClosure(c,art,fraction) {
+  if (art.portrait?.whiteBlinkShape && fraction < 1) {
+    if (!eyeTransitions.has(art.portrait))
+      eyeTransitions.set(art.portrait,createPrayerBlink(art.portrait,EYE_ARTWORK.eyes,.66));
+    c.globalAlpha = 1;
+    eyeTransitions.get(art.portrait)(c,fraction);
+    c.globalAlpha = fraction;
+  } else if (art.atlas) c.drawImage(art.closed,0,273*(art.eyeRow || 0),718,273,319,602,718,273);
+  else c.drawImage(art.closed,0,0,1330,1182);
 }
 
 function flame(c, t) {
@@ -148,6 +185,44 @@ function lens(c,t) {
   oval(c,-179,240,46,40,cream,ink,8);
 }
 
+// 代码雨只使用固定字符。各列以不同速度下落，亮色头部后方留下逐渐变淡的紫色尾迹。
+const codeGlyphs = '01{}10[]01<>10$#01+=01/;01_';
+export function paintCodeRain(canvas,pose,now,art = {}) {
+  const c = canvas.getContext('2d');
+  c.save();
+  c.setTransform(canvas.width/1330,0,0,canvas.height/1182,0,0);
+  c.clearRect(0,0,1330,1182);
+  if (pose?.name === 'command') {
+    const time = art.still ? 1.5 : (now-pose.start)/1000;
+    const alpha = opacity(pose.name,pose.start,now,pose,art.still)*(art.strength ?? 1);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    c.strokeStyle = '#59308c';
+    c.lineWidth = 8;
+    // 每列独立循环。首尾渐隐，不在窗口边缘截断字符。
+    for (let col=0; col<14; col++) {
+      const x = 54 + col*94;
+      const size = [78,62,72,56][col%4];
+      const step = size*1.08;
+      const head = time*(3.6+(col*7%9)*.44)+col*4.87+4;
+      c.font = 'bold '+size+'px Consolas, monospace';
+      for (let i=0; i<12; i++) {
+        const y = ((head-i+24)%12)*step;
+        const edge = clamp(Math.min((y-23)/65,(810-y)/152));
+        if (!edge) continue;
+        const glyph = codeGlyphs[(col*17+i*5+Math.floor(head))%codeGlyphs.length];
+        c.globalAlpha = alpha*edge*(1-i/12)**.85*(col%3===1 ? .8 : 1);
+        c.fillStyle = i===0 ? '#fffaff' : i<3 ? '#e2c8ff' : '#ab78ff';
+        if (i<4) c.strokeText(glyph,x,y);
+        c.fillText(glyph,x,y);
+      }
+    }
+  }
+  c.restore();
+}
+
+// 手中的命令独立于背景绘制，角色镜像时文字仍可正读。
 function command(c,t,flipped) {
   c.translate(655,1001);
   if (flipped) c.scale(-1,1);
@@ -218,7 +293,7 @@ function stopped(c,t) {
   }
 }
 
-const draw = { stopped, sleep:bubble, think:dots, idea:bulb, command, computer:laptop, search:lens, fire:flame, sweat };
+const draw = { wink, stopped, sleep:bubble, think:dots, idea:bulb, command, computer:laptop, search:lens, fire:flame, sweat };
 
 // 动作与原有祈祷共用眼睑和双手，但不会触发祷文、声音或窗口波纹。
 export function paintStatus(canvas, frame, now, art = {}) {
@@ -227,14 +302,27 @@ export function paintStatus(canvas, frame, now, art = {}) {
   c.clearRect(0,0,1330,1182);
   c.lineCap = c.lineJoin = 'round';
   const { pose, darkness } = frame;
-  function layer(name,start) {
+  function layer(name,start,action) {
     if (start == null) return;
-    const t = art.still ? .45 : clamp((now-start)/DURATIONS[name]);
+    const t = art.still ? .45 : (now-start)/MOTION_MS[name];
+    const alpha = opacity(name,start,now,action,art.still)*(art.strength ?? 1);
+    if (!alpha) return;
     c.save();
-    c.globalAlpha = envelope(t);
+    c.globalAlpha = alpha;
+    if (name === 'wink' && art.closed) {
+      const fraction = winkClosure(action, now, art.still)*(art.strength ?? 1);
+      if (fraction > 0) {
+        c.save();
+        c.beginPath();
+        c.rect(0,0,665,1182);
+        c.clip();
+        c.globalAlpha = fraction;
+        drawClosure(c,art,fraction);
+        c.restore();
+      }
+    }
     if (art.closed && name === pose?.name && (pose.closed || name === 'sleep' || name === 'command')) {
-      if (art.atlas) c.drawImage(art.closed,0,0,718,273,319,602,718,273);
-      else c.drawImage(art.closed,0,0,1330,1182);
+      drawClosure(c,art,alpha);
     }
     if (name === 'stopped') {
       if (art.clean) c.drawImage(art.clean,0,0,1330,1182);
@@ -248,8 +336,9 @@ export function paintStatus(canvas, frame, now, art = {}) {
     draw[name](c,t,art.flipped);
     c.restore();
   }
-  if (pose) layer(pose.name,pose.start);
-  if (darkness > 0) fatigue(c,darkness);
+  if (pose) layer(pose.name,pose.start,pose);
+  if (darkness > 0 && !masksQuotaShade(pose?.name))
+    fatigue(c,darkness,statusClosure(pose,now,art.still),art.eyeShapes,0,true,winkClosure(pose,now,art.still));
   layer('sweat',frame.sweat);
   layer('fire',frame.fire);
 }

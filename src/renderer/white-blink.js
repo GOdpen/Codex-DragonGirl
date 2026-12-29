@@ -31,6 +31,7 @@ function at(points, x) {
   const f = (x - points[a][0]) / (points[b][0] - points[a][0]);
   return points[a].map((v, i) => mix(v, points[b][i], f));
 }
+export { at as eyelidAt };
 // 按到轮廓最近边缘的距离羽化。
 function cover(x, y, x0, x1, top, bottom, feather) {
   return clamp(.5 + Math.min(x - x0, x1 - x, y - top, bottom - y) / feather, 0, 1);

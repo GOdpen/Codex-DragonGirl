@@ -9,35 +9,64 @@ import { normalizeSettings } from '../../src/core/settings.js';
 import { Monitor } from '../../src/main/monitor.js';
 import { StatusActivity, petStatus } from '../../src/core/status-activity.js';
 import { ToolActivity, predictActions, confirmedAction } from '../../src/core/status-tools.js';
-import { statusEnabled, statusQuota, loadLevel, STATUS_DEFAULTS } from '../../src/shared/status-expressions.js';
+import { activityMode, masksQuotaShade, quotaDarkness, shadeEnabled, statusEnabled, statusQuota, loadLevel, STATUS_DEFAULTS } from '../../src/shared/status-expressions.js';
 import { StatusCycle } from '../../src/shared/status-cycle.js';
+import { statusClosure } from '../../src/renderer/status-art.js';
 
-const settings = normalizeSettings({ statusExpressions: true });
+const settings = normalizeSettings(Object.fromEntries(Object.keys(STATUS_DEFAULTS).map(key=>[key,true])));
 const work = { level: 0, turns: [{ id:1, since:0, output:30 }] };
 const empty = { level: 0, turns: [] };
 const busy = { ...work, level:2, quota:{remaining:5} };
 
 test('升级后默认关闭，禁用原表情、换角色或自定义图片都不接管', () => {
   assert.equal(statusEnabled(normalizeSettings()),false);
+  for (const key of ['statusTap','statusSuccess','statusFailure']) {
+    assert.equal(normalizeSettings()[key],true);
+    assert.equal(normalizeSettings({[key]:false})[key],false);
+  }
+  assert.equal(Object.keys(STATUS_DEFAULTS).length,10);
+  assert.equal(normalizeSettings().statusWink,false);
+  assert.ok(statusEnabled(normalizeSettings({ statusSleep:true })));
+  assert.equal(statusEnabled(normalizeSettings({ statusSleep:true, expressionsEnabled:false })),false);
   assert.ok(statusEnabled(settings));
   for (const change of [{characterId:'kanna'},{characterAsset:'custom.png'},{expressionsEnabled:false}])
     assert.equal(statusEnabled({...settings,...change}),false);
   for (const key of Object.keys(STATUS_DEFAULTS)) assert.equal(normalizeSettings({ [key]: false })[key], false);
 });
 
-test('按真实计量桶选 Plus 五小时或 Pro 周额度，失效与缺项不当作耗尽', () => {
+test('关闭完成或失败表情不取消任务通知和原音效类型', t => {
+  t.mock.timers.enable({apis:['Date','setTimeout']});
+  const m = new Monitor(os.tmpdir(), {testMode:true});
+  m.instances = [{id:'test',name:'测试'}];
+  const records=[];
+  m.on('notice',n=>records.push([n.event,n.dialogueKind,n.expression]));
+  for(const disabled of [false,true]){
+    m.settings=normalizeSettings({statusSuccess:!disabled,statusFailure:!disabled});
+    for(const status of ['complete','error']){
+      m.receiveTaskEvents([{home:'test',thread:'t',turn:status+disabled,source:'主任务',status}]);
+      t.mock.timers.tick(2000);
+    }
+  }
+  assert.deepEqual(records,[['complete','complete','happy'],['error','error','sad'],
+    ['complete','complete',null],['error','error',null]]);
+});
+
+test('各套餐只读取 Codex 周额度，失效与缺项不当作耗尽', () => {
   const instance = { account:{planType:'plus'}, quota:{buckets:[
     {id:'extra',windows:[{minutes:300,remaining:4}]},
     {id:'codex',windows:[{minutes:300,remaining:43,resetsAt:9000},{minutes:10080,remaining:6,resetsAt:8000}]}
   ]} };
-  assert.deepEqual(statusQuota(instance,1000),{remaining:43,expires:9000});
-  for(const planType of ['pro','prolite','promax'])
-    assert.equal(statusQuota({...instance,account:{planType}},1000).remaining,6);
-  for(const v of [{stale:true},{quotaUnavailable:true},{account:{type:'apiKey'}},{account:{planType:'unknown'}}])
+  for(const planType of ['plus','pro','prolite','promax','free','team','unknown',undefined])
+    assert.deepEqual(statusQuota({...instance,account:{planType}},1000),{remaining:6,expires:8000});
+  for(const v of [{stale:true},{quotaUnavailable:true},{account:{type:'apiKey'}}])
     assert.equal(statusQuota({...instance,...v},1000),null);
+  instance.quota.buckets[1].windows[0].remaining=0;
+  assert.equal(statusQuota(instance,1000).remaining,6);
   instance.quota.buckets[1].windows[1].remaining=0;
   assert.deepEqual(statusQuota(instance,1000),{remaining:0,expires:8000});
   assert.equal(statusQuota(instance,8000),null);
+  instance.quota.buckets[1].windows.pop();
+  assert.equal(statusQuota(instance,1000),null);
 });
 
 test('四轮并行或多次增量可触发高强度，单次巨量上下文只能冒汗', () => {
@@ -71,7 +100,29 @@ test('中途接入用首份快照建基线，旧轮次结束不会打断新任�
   const e={home:'home',thread:'t',turn:'now',time:5,activity:true,usage:{input:50000,cached:0,output:20}};
   const s=a.update([e,{...e,turn:'old',terminal:true,time:6}],h,10);
   assert.equal(s.rows.length,1);
+  assert.equal(s.rows[0].started,false);
   assert.deepEqual(s.samples,[]);
+});
+
+test('主任务开始只眨一次单眼，同批工具在眨眼结束后接手，等待恢复不重播', () => {
+  const tracker = new StatusActivity(), homes = new Set(['a']);
+  const start = { home:'a', thread:'t', turn:'first', source:'主任务', time:100, start:true };
+  const tool = { ...start, start:false, activity:true, time:150, actions:['command'] };
+  const data = petStatus(tracker.update([start,start,tool],homes,200),{id:'a'},true,200);
+  const cycle = new StatusCycle(0);
+  assert.equal(cycle.tick(200,data,settings).pose.name,'wink');
+  assert.equal(cycle.tick(1799,data,settings).pose.start,200);
+  assert.equal(cycle.tick(1800,data,settings).pose.name,'command');
+  cycle.interrupt(1810,data.tool);
+  assert.equal(cycle.tick(1820,data,settings).pose,null);
+  const resume = tracker.update([{...start,start:false,time:1900,event:'approval',resolved:true}],homes,2000);
+  assert.equal(resume.rows[0].started,false);
+  const disabled = new StatusCycle(0);
+  const plain = {...data,tool:null};
+  assert.equal(disabled.tick(200,plain,{...settings,statusWink:false}).pose,null);
+  assert.equal(disabled.tick(250,plain,settings).pose,null);
+  const fresh = new StatusCycle(0);
+  assert.equal(fresh.tick(5200,plain,{...settings,statusThink:false}).pose,null);
 });
 
 test('静态识别并行、重复及同会话辅助函数，忽略注释、字符串和未知分支', () => {
@@ -91,6 +142,8 @@ test('静态识别并行、重复及同会话辅助函数，忽略注释、字�
 
 test('控制工具触发电脑，普通 MCP 与命令不触发电脑，已知检索使用放大镜', () => {
   assert.equal(confirmedAction({type:'CommandExecution',parsed_cmd:[{type:'search'}]}),'search');
+  assert.equal(confirmedAction({type:'CommandExecution',parsed_cmd:{some:true}}),'command');
+  assert.deepEqual(predictActions('await tools.mcp__cua_repl__js_reset()'),[]);
   assert.equal(confirmedAction({type:'McpToolCall',server:'git'}),'command');
   const tools=new ToolActivity();
   const js={type:'response_item',payload:{type:'function_call',namespace:'mcp__cua_repl',name:'js'}};
@@ -121,17 +174,24 @@ test('睡眠可被任务、信封、手动打断，开关关闭后不补播', ()
   assert.notEqual(s.tick(1200200,work,settings).pose?.name,'sleep');
   s.interrupt(1200300);
   assert.equal(s.tick(1800300,empty,{...settings,statusSleep:false}).pose,null);
+  const rest=new StatusCycle(0);
+  rest.tick(600000,empty,settings);
+  assert.equal(rest.tick(611999,empty,settings).pose.name,'sleep');
+  assert.equal(rest.tick(612000,empty,settings).pose,null);
 });
 
 test('灵感只取转圈结束后同一轮首次新增输出，不被别的会话、等待或输入触发', () => {
   const s=new StatusCycle(0,()=>.1);
   assert.equal(s.tick(3000,work,settings).pose.closed,true);
-  assert.equal(s.tick(6000,work,settings).pose,null);
-  assert.equal(s.tick(6100,{...work,turns:[...work.turns,{id:2,since:0,output:310}]},settings,true).pose,null);
+  // 任务开始三秒后转圈八秒，之后才观察同一轮的新输出。
+  assert.equal(s.tick(10999,work,settings).pose.name,'think');
+  assert.equal(s.tick(11000,work,settings).pose,null);
+  assert.equal(s.tick(11100,{...work,turns:[...work.turns,{id:2,since:0,output:310}]},settings,true).pose,null);
   const next={...work,turns:[{id:1,since:0,output:31}]};
-  assert.equal(s.tick(6500,next,settings).pose.name,'idea');
-  assert.equal(s.tick(8600,next,settings).pose,null);
-  assert.equal(s.tick(8800,{...work,turns:[{...next.turns[0],output:32}]},settings).pose,null);
+  assert.equal(s.tick(11500,next,settings).pose.name,'idea');
+  assert.equal(s.tick(15499,next,settings).pose.name,'idea');
+  assert.equal(s.tick(15500,next,settings).pose,null);
+  assert.equal(s.tick(15800,{...work,turns:[{...next.turns[0],output:32}]},settings).pose,null);
 });
 
 test('低额度可叠加汗珠与火眼，火眼受到十秒门槛和一分钟冷却限制', () => {
@@ -139,13 +199,36 @@ test('低额度可叠加汗珠与火眼，火眼受到十秒门槛和一分钟�
   s.tick(0,busy,flags);
   assert.equal(s.tick(4999,busy,flags).sweat,null);
   const f=s.tick(10000,busy,flags);
-  assert.equal(f.darkness,.9);
+  assert.equal(quotaDarkness(busy.quota,10000),.9);
   assert.equal(f.fire,10000);
   assert.equal(f.sweat,10000);
-  assert.equal(s.tick(11500,busy,flags).fire,null);
+  assert.equal(s.tick(12999,busy,flags).fire,10000);
+  assert.equal(s.tick(13000,busy,flags).fire,null);
+  assert.equal(s.tick(14999,busy,flags).sweat,10000);
+  assert.equal(s.tick(15000,busy,flags).sweat,null);
   assert.equal(s.tick(69999,busy,flags).fire,null);
   assert.equal(s.tick(70000,busy,flags).fire,70000);
   assert.equal(s.tick(70100,empty,flags).fire,null);
+});
+
+test('黑眼圈独立于临时表情，额度过期、恢复或无数据不显示', () => {
+  for (const name of ['stopped','white-eyes','spiral-eyes','omurice'])
+    assert.equal(masksQuotaShade(name),true);
+  for (const name of [null,'blink','happy','sad','heart','sweat','fire','search','computer','think','sleep','prayer','command'])
+    assert.equal(masksQuotaShade(name),false);
+  assert.deepEqual([100,50,30,15,5,0].map(remaining=>quotaDarkness({remaining},1)),[0,0,.4,.7,.9,1]);
+  assert.equal(quotaDarkness({remaining:5,expires:50},50),0);
+  assert.equal(quotaDarkness(null,50),0);
+  assert.equal(activityMode(normalizeSettings()),false);
+  for (const expressionsEnabled of [true,false]) {
+    const shadeOnly=normalizeSettings({expressionsEnabled,statusCircles:true});
+    assert.equal(shadeEnabled(shadeOnly),true);
+    assert.equal(statusEnabled(shadeOnly),false);
+    assert.equal(activityMode(shadeOnly),false);
+    assert.equal(shadeEnabled({...shadeOnly,characterId:'maro'}),false);
+  }
+  assert.equal(activityMode(normalizeSettings({idleActionCycle:true})),false);
+  assert.equal(activityMode(normalizeSettings({statusComputer:true})),'tools');
 });
 
 test('动作候选去重抽取，关闭的分项不参与，手动接管后不重放', () => {
@@ -156,6 +239,43 @@ test('动作候选去重抽取，关闭的分项不参与，手动接管后不�
   assert.equal(s.tick(300,task,settings).pose,null);
   const one=new StatusCycle(0,()=>.6);
   assert.equal(one.tick(100,task,{...settings,statusSearch:false}).pose.name,'command');
+});
+
+test('抱电脑十秒，命令行和搜索六秒。同类新调用续时，重复快照不续时', () => {
+  const flags = {...settings,statusThink:false};
+  for (const [name,duration] of Object.entries({computer:10000,command:6000,search:6000})) {
+    const cycle = new StatusCycle(0,()=>0);
+    const first = {...work,tool:{id:1,time:0,actions:[name]}};
+    assert.equal(cycle.tick(0,first,flags).pose.end,duration);
+    assert.equal(cycle.tick(2000,first,flags).pose.end,duration);
+    const time = duration-1000;
+    const next = {...work,tool:{id:2,time,actions:['search',name]}};
+    const renewed = cycle.tick(time,next,flags).pose;
+    assert.equal(renewed.name,name);
+    assert.equal(renewed.start,0);
+    assert.equal(renewed.end,time+duration);
+    assert.equal(cycle.tick(time+duration-1,work,flags).pose.name,name);
+    assert.equal(cycle.tick(time+duration,work,flags).pose,null);
+  }
+});
+
+test('命令行淡出时续时保持眼睑连续，过期事件不续时，任务结束与手动打断立即收起', () => {
+  const flags = {...settings,statusThink:false};
+  const first = {...work,tool:{id:1,time:0,actions:['command']}};
+  const next = {...work,tool:{id:2,time:5900,actions:['command']}};
+  const cycle = new StatusCycle(0);
+  const start = cycle.tick(0,first,flags).pose;
+  const renewed = cycle.tick(5900,next,flags).pose;
+  assert.equal(statusClosure(start,5900),.3);
+  assert.equal(statusClosure(renewed,5900),statusClosure(start,5900));
+  assert.equal(statusClosure(renewed,6200),1);
+  assert.equal(cycle.tick(6300,{...work,tool:{...first.tool,id:3}},flags).pose.end,11900);
+  assert.equal(cycle.tick(6400,empty,flags).pose,null);
+  const manual = new StatusCycle(0);
+  manual.tick(0,first,flags);
+  manual.tick(5900,next,flags);
+  manual.interrupt(6000,next.tool);
+  assert.equal(manual.tick(6100,next,flags).pose,null);
 });
 
 test('实际任务线程发出匿名状态快照，关闭时清空，任务结果照常派发', async t => {
@@ -194,6 +314,40 @@ test('实际任务线程发出匿名状态快照，关闭时清空，任务结�
   assert.equal(copied.interrupted,undefined);
 });
 
+test('任务失败后迟到的计数和工具调用不能重新激活表情，后续轮次仍正常', async t => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(),'dg-failed-'));
+  const dir = path.join(home,'sessions');
+  await fs.mkdir(dir);
+  const worker = new Worker(new URL('../../src/workers/task-worker.js',import.meta.url), {
+    workerData:{startedAt:Date.now()-1000,waitRoots:[]},
+  });
+  t.after(async () => { await worker.terminate(); await fs.rm(home,{recursive:true,force:true}); });
+  const line = (type,payload) => JSON.stringify({type,payload,timestamp:new Date().toISOString()});
+  const lines = [
+    line('session_meta',{id:'test-thread'}),
+    line('event_msg',{type:'task_started',turn_id:'one'}),
+    line('event_msg',{type:'task_failed',turn_id:'one'}),
+    line('token_usage_record',{turn_id:'one',turn_token_usage:{input_tokens:99,output_tokens:15}}),
+    line('response_item',{type:'custom_tool_call',name:'exec',input:'await tools.exec_command()'}),
+  ];
+  const file = path.join(dir,'test.jsonl');
+  await fs.writeFile(file, lines.join('\n')+'\n');
+  const messages = [];
+  worker.on('message', m => messages.push(m));
+  const until = async predicate => {
+    const signal = AbortSignal.timeout(6000);
+    while (!messages.some(predicate)) await once(worker,'message',{signal});
+  };
+  worker.postMessage({type:'configure',instances:[{id:'test',home}],interval:100,status:'tools'});
+  await until(m => m.type==='tasks');
+  assert.deepEqual(messages.find(m => m.type==='status-activity').snapshot.rows,[]);
+  assert.equal(messages.find(m => m.type==='tasks').tasks[0].status,'error');
+  await fs.appendFile(file,line('event_msg',{type:'task_started',turn_id:'two'})+'\n'+lines.at(-1)+'\n');
+  worker.postMessage({type:'reconcile'});
+  await until(m => m.snapshot?.rows[0]?.tool);
+  assert.deepEqual(messages.find(m => m.snapshot?.rows[0]?.tool).snapshot.rows[0].tool.actions,['command']);
+});
+
 test('主任务中止才显示叉眼，原失败表情与子代理过滤规则不变', t => {
   t.mock.timers.enable({apis:['Date','setTimeout']});
   const monitor = new Monitor(os.tmpdir(), {testMode:true});
@@ -214,8 +368,9 @@ test('中止表情可在任务清空后短播，手动操作立即中断', () =>
   const s = new StatusCycle(0);
   s.stoppedAt = 50;
   assert.equal(s.tick(100,empty,settings).pose.name,'stopped');
-  assert.equal(s.tick(2350,empty,settings).pose,null);
-  s.stoppedAt = 3000;
-  s.interrupt(3050);
-  assert.equal(s.tick(3100,empty,settings).pose,null);
+  assert.equal(s.tick(4049,empty,settings).pose.name,'stopped');
+  assert.equal(s.tick(4050,empty,settings).pose,null);
+  s.stoppedAt = 5000;
+  s.interrupt(5050);
+  assert.equal(s.tick(5100,empty,settings).pose,null);
 });

@@ -3,7 +3,7 @@ import { parse } from 'acorn';
 // 只保留动作类别。忽略工具参数、字符串中的示例以及未知条件分支。
 function toolAction(name) {
   if (name === 'web__run') return 'search';
-  if (name === 'mcp__cua_repl__js') return 'computer';
+  if (name?.startsWith('mcp__cua_repl__')) return name === 'mcp__cua_repl__js' ? 'computer' : null;
   if (name === 'exec_command' || name?.startsWith('mcp__')) return 'command';
 }
 
@@ -76,8 +76,11 @@ export function predictActions(source, helpers = new Map(), nested = false) {
 
 // 直接调用和完成事件只按结构化字段分类，网页工具与浏览器控制分开。
 export function confirmedAction(item) {
-  if (item?.type === 'CommandExecution')
-    return item.parsed_cmd?.some?.(cmd => cmd?.type === 'search') ? 'search' : 'command';
+  if (item?.type === 'CommandExecution') {
+    // 兼容旧日志和缺损记录，工具分类不能中断同一批次的任务通知。
+    const commands = item.parsed_cmd;
+    return Array.isArray(commands) && commands.some(cmd => cmd?.type === 'search') ? 'search' : 'command';
+  }
   if (item?.type === 'McpToolCall')
     return item.server === 'cua_repl' ? (item.tool === 'js' ? 'computer' : null) : 'command';
   if (item?.type === 'WebSearch' || (item?.type === 'Extension' && item.kind === 'web.search')) return 'search';
