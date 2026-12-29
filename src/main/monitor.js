@@ -12,6 +12,7 @@ import { discoverHomes, publicInstance } from '../core/instances.js';
 import { readRecentQuota } from '../core/log-snapshot.js';
 import { instanceLabel } from '../shared/presentation.js';
 import { CLI_UNAVAILABLE, CLI_UNAVAILABLE_MESSAGE, GENERIC_RPC_ERROR, readAccount, readAccountActivity, rpcError } from '../core/rpc.js';
+import { AccountSessions } from '../core/quota-session.js';
 import { normalizeDailyActivity } from '../core/account-activity.js';
 import { normalizeQuota, AlertTracker } from '../core/quota.js';
 import { dayKey, midnight, nextDay, resolveTimeZone, systemTimeZone } from '../shared/time.js';
@@ -62,6 +63,7 @@ export class Monitor extends EventEmitter {
     this.capabilities = desktopCapabilities();
     this.nativeDesktop = this.capabilities.nativeDesktop;
     this.accountReader = accountReader;
+    this.accountSessions = new AccountSessions();
     // 官方日用量按需读取，独立于后台额度轮询和落盘的账户快照。
     this.activityReader = activityReader;
     this.activityRequests = new Map();
@@ -303,6 +305,11 @@ export class Monitor extends EventEmitter {
     const previousZone = this.timezone;
     this.systemZone = systemTimeZone();
     this.apiUsage?.setTimezone(this.timezone);
+    // 隐藏或移除实例后立即停止对应的只读查询进程。
+    if (changed) {
+      const homes = new Set(next.map(item => item.home));
+      for (const { home } of this.instances) if (!homes.has(home)) this.accountSessions.remove(home);
+    }
     this.instances = next;
     if (changed || !this.configured) {
       // 被隐藏或移除的实例不再向其它桌宠展示旧对话名。
@@ -434,6 +441,13 @@ export class Monitor extends EventEmitter {
     }
     return result;
   }
+  // 允许跨过下一次正常刷新，保留一分钟调度余量，短周期至少保留两分钟。
+  accountOptions(runtime, signal) {
+    return {
+      appPath: runtime?.appPath, networkEnv: runtime?.networkEnv || {}, signal,
+      sessions: this.accountSessions, idleMs: Math.max(120000, ((this.settings?.refreshSeconds ?? 0) + 60) * 1000),
+    };
+  }
   // 同一官方账户只发起一轮按日查询；只允许使用已经发现的目录，结果不写入账户缓存。
   async readDailyActivity({ id, identity } = {}) {
     const instance = this.instances.find(item => item.id === id);
@@ -460,9 +474,7 @@ export class Monitor extends EventEmitter {
   async fetchDailyActivity(instance, identity, signal) {
     const runtime = this.processes.find(p => p.home === instance.home) || instance.processes[0];
     try {
-      const { accountId, buckets } = await this.activityReader(instance.home, {
-        appPath: runtime?.appPath, networkEnv: runtime?.networkEnv || {}, signal,
-      });
+      const { accountId, buckets } = await this.activityReader(instance.home, this.accountOptions(runtime, signal));
       const current = this.readings.get(instance.id);
       const actual = typeof accountId === 'string' && accountId ? digest(accountId) : null;
       if (this.stopped || !this.instances.some(item => item.id === instance.id) ||
@@ -544,10 +556,7 @@ export class Monitor extends EventEmitter {
     this.publish();
     try {
       const response = await this.accountReader(instance.home, {
-        appPath: runtime?.appPath,
-        networkEnv: runtime?.networkEnv || {},
-        signal: controller.signal,
-        details,
+        ...this.accountOptions(runtime, controller.signal), details,
       });
       if (!this.instances.some((i) => i.id === instance.id) || this.stopped) return;
       const quota = normalizeQuota(response.quota);
@@ -1020,6 +1029,7 @@ export class Monitor extends EventEmitter {
     ])
       clearTimeout(timer);
     for (const c of this.controllers) c.abort();
+    this.accountSessions.stop();
     const apiStop = this.apiUsage?.stop();
     this.native?.kill();
     const taskStop = this.taskWorker?.terminate().catch(() => {});
