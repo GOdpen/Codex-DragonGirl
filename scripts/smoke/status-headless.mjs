@@ -19,6 +19,8 @@ try {
   const page = await browser.newPage({ viewport: { width: 960, height: 960 } });
   page.setDefaultTimeout(8000);
   page.on('pageerror', error => errors.push(error.message));
+  // 每完成一套画风就报告进度，定位失败的组合。
+  page.on('console', message => { if (message.text().startsWith('画风完成 ')) console.log(message.text()); });
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
@@ -228,7 +230,13 @@ try {
       const { DRAGON_HAIRSTYLES, DRAGON_OUTFITS } = await import('../shared/dragon-gear.js');
       const { ART_STYLES } = await import('../shared/art-styles.js');
       const { previewArt, previewFrame } = await import('./dashboard/status-settings.js');
-      const { paintStatus } = await import('./status-art.js');
+      const { paintStatus, paintCodeRain } = await import('./status-art.js');
+      const { DragonFaces } = await import('./dragon-expressions.js');
+      const { EyeTracker } = await import('./eyes.js');
+      const { DRAGON_FACE_EXPRESSIONS, dragonFaceFrame } = await import('../shared/expression.js');
+      const { EYE_ARTWORK } = await import('../shared/gaze.js');
+      const { quotaDarkness } = await import('../shared/status-expressions.js');
+      const { createPrayerPortrait } = await import('./white-blink.js');
       const small = document.createElement('canvas');
       small.width=240; small.height=213;
       const ctx=small.getContext('2d',{willReadFrequently:true});
@@ -250,12 +258,31 @@ try {
       wardrobe.fillStyle = '#272435';
       wardrobe.fillRect(0, 0, outfits.width, outfits.height);
       document.body.replaceChildren(sample, outfits);
+      // 对照同一动作的两个时刻，避免只有底图、静止贴图或上一个动作残留也被算作通过。
+      const checked = {};
+      function checkPair(id, name, render, first, next) {
+        render(first);
+        const before = ctx.getImageData(0, 0, small.width, small.height).data;
+        render(next);
+        const after = ctx.getImageData(0, 0, small.width, small.height).data;
+        if (!before.some((v,i) => i % 4 === 3 && v > 20) || !after.some((v,i) => i % 4 === 3 && v > 20)
+          || !before.some((v,i) => Math.abs(v - after[i]) > 2)) throw Error(id + '/' + name + ' 缺图或帧未变化');
+        checked[name] = (checked[name] ?? 0) + 1;
+      }
+
+      // 原有七项菜单动作直接调用桌宠所用的眼部、合掌和表情合成器，六项待机动作也在其中。
+      const tracker = new EyeTracker(document.createElement('div'));
+      const rect = { x:0, y:0, width:small.width, height:small.height };
+      const posed = document.createElement('canvas');
+      const motion = { canvas: { hidden: true } };
+      const prayer = new OffscreenCanvas(small.width, small.height);
       let count=0, frames=0;
       const examples=['sleep','command','wink','fire','computer','search'];
       const { DURATIONS } = await import('../shared/status-cycle.js');
       const moments={sleep:2000,think:6300,idea:DURATIONS.think+800,command:1450,stopped:700,fire:750,sweat:2250,
         circles:2500,computer:1550,search:1500,wink:650};
       for (const [row,style] of ART_STYLES.entries()) {
+        let faces;
         for (const [col,hair] of DRAGON_HAIRSTYLES.entries()) {
           for (const [index, outfit] of DRAGON_OUTFITS.entries()) {
             const art=await previewArt({whiteArtStyle:style,dragonHairstyleId:hair.id,dragonOutfitId:outfit.id});
@@ -263,10 +290,57 @@ try {
             if ((art.portrait.dataset.artStyle || 'original') !== style || !art.hands || !art.closed) throw Error(id);
             if (!art.clean || art.eyeShapes?.length!==2) throw Error(id+' 缺少连续眼睑');
             count++;
+            if (!faces) {
+              faces = new DragonFaces(posed, art.portrait.actions);
+              if (!faces.canPlay('omurice')) await faces.prepare('omurice');
+              if (!faces.omurice.sprite || !faces.omurice.bottle) throw Error(id + ' 缺少蛋包饭道具');
+            }
+            tracker.configure(art.portrait, { rect, asset:art.asset, appearance:{settings:{blinkEnabled:false,eyeTracking:false}} },
+              {scaleX:1, scaleY:1, angle:0, translateX:0, translateY:0});
+            for (const name of ['happy','sad']) {
+              if (!tracker.showExpression(name, {source:'preview'})) throw Error(id + '/' + name);
+              checkPair(id, name, time => {
+                tracker.expressionTime = time;
+                tracker.expression = tracker.expressionFrame();
+                tracker.paint();
+                ctx.clearRect(0,0,small.width,small.height);
+                for (const {canvas,eye} of tracker.patches) {
+                  if (canvas.hidden) throw Error(id + '/' + name + ' 眼区未显示');
+                  ctx.drawImage(canvas, eye.x * rect.width / EYE_ARTWORK.width, eye.y * rect.height / EYE_ARTWORK.height,
+                    eye.width * rect.width / EYE_ARTWORK.width, eye.height * rect.height / EYE_ARTWORK.height);
+                }
+              }, name === 'happy' ? 90 : 680, name === 'happy' ? 800 : 2500);
+              tracker.cancelExpression();
+            }
+            tracker.reset();
+            const closeEyes = createPrayerPortrait(art.portrait, prayer, EYE_ARTWORK.eyes);
+            checkPair(id, 'prayer', progress => {
+              closeEyes(Math.min(1, progress / .42));
+              ctx.clearRect(0,0,small.width,small.height);
+              ctx.drawImage(prayer,0,0);
+              ctx.drawImage(art.hands,0,small.height * .19 * (1-progress) / .88,small.width,small.height);
+            }, .2, 1);
+            for (const [,name] of DRAGON_FACE_EXPRESSIONS) {
+              if (!faces.canPlay(name)) throw Error(id + '/' + name + ' 缺少动作图集');
+              checkPair(id, name, time => {
+                const {amount} = dragonFaceFrame(name, time, {amount:0});
+                faces.paint(art.portrait,motion,name,amount,time,rect);
+                ctx.clearRect(0,0,small.width,small.height);
+                ctx.drawImage(posed,0,0,small.width,small.height);
+              }, 70, name === 'omurice' ? 1750 : 700);
+              faces.reset();
+            }
+            // 思考可睁眼或闭眼，代码雨绘制在角色后面，必须分别检查。
+            checkPair(id, 'think-open', time => paintStatus(small,previewFrame('think',time,false),time,art), 600, 1900);
+            checkPair(id, 'code-rain', time => paintCodeRain(small,previewFrame('command',time).pose,time,art), 700, 1100);
             for (const [name,time] of Object.entries(moments)) {
               const frame=name==='circles'?{darkness:.9}:previewFrame(name==='idea'?'think':name,time);
-              paintStatus(small,frame,time,art);
-              if (!ctx.getImageData(0,0,240,213).data.some((x,i)=>i%4===3 && x>20)) throw Error(id+'/'+name);
+              checkPair(id, name, tick => {
+                // 阴影由额度驱动，两个采样点对应剩余 25% 与 5%，和动作时间无关。
+                const current = name === 'circles' ? { darkness: quotaDarkness({ remaining:tick === time ? 5 : 25 }, tick) }
+                  : previewFrame(name==='idea'?'think':name,tick);
+                paintStatus(small,current,tick,art);
+              }, name === 'idea' ? DURATIONS.think + 140 : name === 'sweat' ? 850 : 140, time);
               frames++;
               if (col === index % DRAGON_HAIRSTYLES.length && name === ['sleep','command','wink','fire','computer','search','idea','think','stopped','sweat'][index]) {
                 const x = index * 174 + 4, y = row * 166 + 4;
@@ -283,12 +357,16 @@ try {
             }
           }
         }
+        console.log('画风完成 ' + style + '，累计 ' + count + ' 组');
       }
-      return {count,frames};
+      return {count,frames,checked};
     });
     assert.equal(coverage.count,360);
     assert.equal(coverage.frames, 3960);
-    console.log('画风、发型及服装覆盖',coverage);
+    assert.equal(Object.keys(coverage.checked).length, 20);
+    for (const [name, n] of Object.entries(coverage.checked)) assert.equal(n, coverage.count, name);
+    console.log('画风、发型及服装覆盖', coverage);
+    console.log('双帧比对总数', Object.values(coverage.checked).reduce((sum, n) => sum + n, 0));
     if (target) {
       await page.locator('#styles').screenshot({path:path.join(target,'styles.png')});
       await page.locator('#outfits').screenshot({path:path.join(target,'outfits.png')});
@@ -442,7 +520,8 @@ try {
   });
   await page.waitForFunction(()=>{
     const c=document.querySelector('#quota-shade').getContext('2d');
-    return c.getImageData(491,780,1,1).data[3]>0 && !c.getImageData(833,810,1,1).data[3];
+    const { e, f } = c.getTransform();
+    return c.getImageData(491+e,780+f,1,1).data[3]>0 && !c.getImageData(833+e,810+f,1,1).data[3];
   },null,{timeout:2300});
   if (target) await page.locator('#character').screenshot({path:path.join(target,'wink.png')});
   await page.locator('#code-rain').waitFor({state:'visible'});
@@ -472,7 +551,8 @@ try {
   await expectShade(1);
   // 逐列查找达到显示阈值的第一个阴影像素。
   const shadeEdge = () => shade.evaluate(canvas => [491,833].map(x => {
-    const pixels = canvas.getContext('2d').getImageData(x,660,1,250).data;
+    const c = canvas.getContext('2d'), { e, f } = c.getTransform();
+    const pixels = c.getImageData(x+e,660+f,1,250).data;
     return Math.floor(pixels.findIndex((v,i)=>i%4===3 && v>40)/4)+660;
   }));
   let openEdges;
@@ -499,7 +579,8 @@ try {
     const c = shade.getContext('2d');
     // 在真实眨眼帧中测量阴影上缘。
     function edge(x) {
-      const column = c.getImageData(x,660,1,250).data;
+      const { e, f } = c.getTransform();
+      const column = c.getImageData(x+e,660+f,1,250).data;
       for(let y=0;y<250;y++) if(column[4*y+3]>40) return y+660;
       throw new Error('黑眼圈图层意外清空');
     }
@@ -517,7 +598,9 @@ try {
           parseFloat(r.width)*2.66,parseFloat(r.height)*2.36);
       }
       f.globalAlpha=1;
-      f.drawImage(shade,0,0,266,236);
+      const r=shade.style;
+      f.drawImage(shade,parseFloat(r.left)*2.66,parseFloat(r.top)*2.36,
+        parseFloat(r.width)*2.66,parseFloat(r.height)*2.36);
       return frame;
     }
     const open=[edge(491),edge(833)], start=performance.now();
@@ -676,6 +759,46 @@ try {
     await page.clock.runFor(650);
     assert.equal(await expression(),'sad','播放顺序应从哭泣开始');
   }
+  // 只改变本次无头页面的显示密度，核对双倍屏最大尺寸、静止保持及关闭后回收。
+  const metrics = await page.context().newCDPSession(page);
+  await metrics.send('Emulation.setDeviceMetricsOverride', { width: 960, height: 960, deviceScaleFactor: 2, mobile: false });
+  await page.goto(origin + '/src/renderer/character.html');
+  await page.waitForFunction(() => window.ready, null, { polling: 50 });
+  await page.evaluate(defaults => {
+    const m = window.model;
+    window.layout({ ...m, visible:false });
+    const now = Date.now();
+    m.rect = { x:20, y:20, width:390, height:347 };
+    m.appearance.settings = { ...defaults, characterId:'dragon', motion:false, blinkEnabled:false,
+      statusCommand:true, statusCircles:true };
+    m.statusActivity = { level:0, turns:[{id:7,since:now}], tool:{id:8,turn:7,time:now,actions:['command']},
+      quota:{remaining:15} };
+    // 静态动作只应首次绘制，重复布局和计时检查不应重绘。
+    window.paintCounts = {};
+    for (const id of ['status-art', 'code-rain', 'quota-shade']) {
+      const ctx = document.getElementById(id).getContext('2d');
+      const clear = ctx.clearRect.bind(ctx);
+      window.paintCounts[id] = 0;
+      ctx.clearRect = (...args) => { window.paintCounts[id]++; clear(...args); };
+    }
+    for (let i = 0; i < 10; i++) window.layout(m);
+  }, STATUS_DEFAULTS);
+  await page.clock.runFor(1500);
+  // 只检查实际分配的画布尺寸，不依赖平台回收缓存的时机。
+  const sizes = () => page.evaluate(() => ['status-art','code-rain','quota-shade'].map(id => {
+    const c = document.getElementById(id);
+    return [c.width,c.height,c.hidden];
+  }));
+  assert.deepEqual(await sizes(), [[780,694,false],[780,694,false],[740,360,false]]);
+  assert.deepEqual(await page.evaluate(() => window.paintCounts), { 'status-art':1, 'code-rain':1, 'quota-shade':1 });
+  await page.clock.runFor(4800);
+  assert.deepEqual(await sizes(), [[0,0,true],[0,0,true],[740,360,false]]);
+  await page.evaluate(() => {
+    window.model.appearance.settings.statusCircles = false;
+    window.layout(window.model);
+  });
+  assert.deepEqual(await sizes(), [[0,0,true],[0,0,true],[0,0,true]]);
+  await metrics.detach();
   assert.deepEqual(errors,[]);
   console.log('状态表情无头验收通过');
 } finally {

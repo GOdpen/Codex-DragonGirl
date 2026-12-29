@@ -101,9 +101,14 @@ export function fatigue(c, amount, closure = 0, shapes, sad = 0, slowClosure = f
   }
 }
 
-// 只重绘眼区。静态帧和仅额度改变时不再生成轮廓或读取像素。
+// 阴影只需要两眼附近的一小块区域，原画坐标包括完整睫毛、眼角、最大视线偏移和渐变尾部。
+export const SHADE_RECT = Object.freeze({ x: 300, y: 600, width: 740, height: 360 });
+
+// 画布只分配眼区，保留眼睑的原生像素和坐标系。
 export function paintQuotaShade(canvas, shapes, { closure, sad, dx, dy, slowClosure, wink }) {
   const c = canvas.getContext('2d');
-  c.clearRect(300,600,740,360);
+  const { x, y, width, height } = SHADE_RECT;
+  c.setTransform(1, 0, 0, 1, -x, -y);
+  c.clearRect(x, y, width, height);
   fatigue(c,1,closure,shapes,sad,slowClosure,wink,dx,dy);
 }

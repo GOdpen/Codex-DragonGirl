@@ -1,5 +1,5 @@
 import { paintStatus, paintCodeRain, statusClosure, winkClosure } from './status-art.js';
-import { paintQuotaShade } from './quota-shade.js';
+import { paintQuotaShade, SHADE_RECT } from './quota-shade.js';
 import { StatusCycle } from '../shared/status-cycle.js';
 import { statusEnabled, shadeEnabled, quotaDarkness, masksQuotaShade, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 import { requestMotionFrame, cancelMotionFrame } from './motion-frame.js';
@@ -172,15 +172,35 @@ statusCanvas.id = 'status-art';
 statusCanvas.hidden = true;
 statusCanvas.setAttribute('aria-hidden', 'true');
 character.append(statusCanvas);
-let statusCycle, statusTimer, statusBusy = false;
+let statusCycle, statusTimer, lastStaticFrame, statusBusy = false;
 
 // 黑眼圈独立于动作时间轴，深浅只跟额度变化。位置跟随眼睑开合，缩放翻转交给父节点。
 const shade = document.createElement('canvas');
 shade.id = 'quota-shade';
 shade.setAttribute('aria-hidden', 'true');
 shade.hidden = true;
+// 用立绘的相对坐标定位，缩放、转身与视线都不会改变裁剪框。
+shade.style.left = SHADE_RECT.x / EYE_ARTWORK.width * 100 + '%';
+shade.style.top = SHADE_RECT.y / EYE_ARTWORK.height * 100 + '%';
+shade.style.width = SHADE_RECT.width / EYE_ARTWORK.width * 100 + '%';
+shade.style.height = SHADE_RECT.height / EYE_ARTWORK.height * 100 + '%';
 character.append(shade);
-let shadeExpiry, lastShade;
+let shadeExpiry, shadeRelease, lastShade;
+
+// 结束或禁用后归还像素缓冲区，避免每个附属角色常驻上次播放的大画布。
+function releaseLayer(canvas) {
+  if (!canvas.hidden) canvas.hidden = true;
+  if (canvas.width || canvas.height) canvas.width = canvas.height = 0;
+}
+
+// 只保留可见的阴影轮廓，额度恢复时等淡出结束再回收。
+function releaseShade() {
+  clearTimeout(shadeRelease);
+  shadeRelease = null;
+  lastShade = undefined;
+  releaseLayer(shade);
+}
+
 // 视线刷新和状态画布的帧率不同，阴影始终使用最近一次实际画出的眼睑进度。
 let statusClosed = 0, statusWink = 0;
 // 只在达到所选眨眼次数、待机即将接管时淡出。额度深浅独立，只同步眼睑的位置。
@@ -218,28 +238,34 @@ function syncShade() {
   const settings = layout?.appearance?.settings;
   const quota = layout?.statusActivity?.quota;
   const now = Date.now();
-  const amount = shadeEnabled(settings) ? quotaDarkness(quota, now) : 0;
-  if (!isDragonAsset(layout?.asset) || !layout.visible || document.hidden) {
-    shade.hidden = true;
+  if (!shadeEnabled(settings) || !isDragonAsset(layout?.asset) || !layout.visible || document.hidden) {
+    releaseShade();
     shade.style.opacity = '0';
     return;
   }
-  if (amount && shade.hidden) {
-    shade.width = EYE_ARTWORK.width;
-    shade.height = EYE_ARTWORK.height;
-    lastShade = undefined;
+  const amount = quotaDarkness(quota, now);
+  shade.style.opacity = String(amount);
+  if (!amount) {
+    if (!shade.hidden && !shadeRelease) shadeRelease = setTimeout(releaseShade, 450);
+    return;
+  }
+  clearTimeout(shadeRelease);
+  shadeRelease = null;
+  if (shade.hidden) {
+    shade.width = SHADE_RECT.width;
+    shade.height = SHADE_RECT.height;
     shade.hidden = false;
   }
-  shade.style.opacity = String(amount);
   followEyelids();
-  if (amount && quota.expires) shadeExpiry = setTimeout(syncShade, Math.min(2147483647, quota.expires - now));
+  if (quota.expires) shadeExpiry = setTimeout(syncShade, Math.min(2147483647, quota.expires - now));
 }
 
 // 手动接管和角色隐藏时停止当前动作，保留额度的独立显示。
 function stopStatus(keepSleep = false) {
   clearTimeout(statusTimer);
-  codeRain.hidden = true;
-  statusCanvas.hidden = true;
+  releaseLayer(codeRain);
+  releaseLayer(statusCanvas);
+  lastStaticFrame = null;
   statusBusy = false;
   statusClosed = statusWink = 0;
   statusCycle?.interrupt(Date.now(), layout?.statusActivity?.tool,keepSleep);
@@ -283,32 +309,45 @@ function syncStatus() {
   if (statusBusy && idleAction) interruptIdleAction(true);
   // 停顿期间才出现的状态表情也遵循同一规则，跳过后重新计数。
   if (statusBusy && idlePauseTimer && !settings.idleOverridesStatus) interruptIdleAction();
-  statusCanvas.hidden = !statusBusy;
-  codeRain.hidden = frame.pose?.name !== 'command';
-  if (!statusCanvas.hidden) {
-    const width = Math.ceil(layout.rect.width * devicePixelRatio * 2);
-    const height = Math.ceil(layout.rect.height * devicePixelRatio * 2);
-    if (statusCanvas.width !== width || statusCanvas.height !== height) {
-      statusCanvas.width = width;
-      statusCanvas.height = height;
-    }
-    if (!codeRain.hidden) {
-      if (codeRain.width !== width || codeRain.height !== height) {
-        codeRain.width = width;
-        codeRain.height = height;
-      }
-      paintCodeRain(codeRain,frame.pose,now,{portrait:portraitArtwork,still,strength});
-    }
-    paintStatus(statusCanvas, frame, now, {
-      portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
-      clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
-      flipped: flip.value < 0, still, strength,
-    });
+  if (statusBusy) drawStatusLayers(frame, now, still, strength);
+  else {
+    releaseLayer(codeRain);
+    releaseLayer(statusCanvas);
+    lastStaticFrame = null;
   }
   // 关闭动画反馈后使用静态姿势，只低频检查动作是否到期。
   const delay = statusBusy && !still ? 33 : statusBusy || data.turns.length ? 250
     : settings.statusSleep && !layout.mail ? Math.max(100, statusCycle.nextSleep - now) : Infinity;
   if (Number.isFinite(delay)) statusTimer = setTimeout(syncStatus, delay);
+}
+
+// 每个逻辑像素至少保留两份采样。高分屏按实际物理尺寸绘制，最多使用立绘原生分辨率。
+function drawStatusLayers(frame, now, still, strength) {
+  const scale = Math.max(2, devicePixelRatio);
+  const width = Math.min(EYE_ARTWORK.width, Math.ceil(layout.rect.width * scale));
+  const height = Math.min(EYE_ARTWORK.height, Math.ceil(layout.rect.height * scale));
+  const flipped = flip.value < 0;
+  const command = frame.pose?.name === 'command';
+  // 静态动作仍按原时长结束。未换装、翻转、缩放或叠加汗珠和火眼时不重复画相同像素。
+  const key = still ? [frame.pose?.name, frame.pose?.closed, frame.sweat != null, frame.fire != null,
+    portraitArtwork, flipped, width, height, strength] : null;
+  if (key && lastStaticFrame && key.every((value, i) => value === lastStaticFrame[i])) return;
+  lastStaticFrame = key;
+  for (const canvas of [statusCanvas, codeRain]) {
+    if (canvas === codeRain && !command) {
+      releaseLayer(canvas);
+      continue;
+    }
+    if (canvas.hidden) canvas.hidden = false;
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+  }
+  if (command) paintCodeRain(codeRain, frame.pose, now, { portrait: portraitArtwork, still, strength });
+  paintStatus(statusCanvas, frame, now, {
+    portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
+    clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
+    flipped, still, strength,
+  });
 }
 
 // 只有真实鼠标消息改变目标，原生输入状态仍只在命中变化时切换。
@@ -668,8 +707,8 @@ async function loadPortrait(model, request) {
     paintCharacter();
     routeCursor(lastCursor);
     // 发型、眼色和服装改变也可能替换眼睑图集，提交后立即重定位阴影。
-    syncShade();
     if (request.styleChange) syncStatus();
+    syncShade();
     if (resume) void showExpression(pending.message);
   } catch {
     if (assetLoading === request) bridge.assetError();
@@ -720,8 +759,9 @@ function applyLayout(model) {
   character.style.width = `${model.rect.width}px`;
   character.style.height = `${model.rect.height}px`;
   updateWaitBadge();
-  syncShade();
+  // 先确定这帧的闭眼姿势，首帧黑眼圈就不必按睁眼位置多绘制一次。
   syncStatus();
+  syncShade();
   if (prayerProgress !== null && portraitArtwork?.whiteBlink) paintPrayer(prayerProgress);
   routeCursor(lastCursor);
   if (!flip.settled || (animation && immediate)) wakeSpring();
@@ -1063,6 +1103,7 @@ async function start() {
   document.addEventListener('visibilitychange', () => applyLayout(layout));
   window.addEventListener('pagehide', () => {
     clearTimeout(shadeExpiry);
+    releaseShade();
     stopStatus();
     interruptIdleAction();
     expressionRequest += 1;

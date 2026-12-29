@@ -78,9 +78,12 @@ class QuotaConnection {
 // 一个监控器拥有自己的会话。不同目录独立工作，同目录的活动与额度按顺序核对身份。
 export class AccountSessions {
   entries = new Map();
+  // 额度和官方日用量共用启动名额。已发出终止信号的进程仍计入，直到管道关闭。
+  live = 0;
+  nextExit = Promise.withResolvers();
 
   // 限制多开时常驻的 CLI 数量，额外目录仍照常使用关闭插件的短连接。
-  constructor({ maxIdle = 4 } = {}) {
+  constructor({ maxIdle = 2 } = {}) {
     this.maxIdle = maxIdle;
   }
 
@@ -105,7 +108,18 @@ export class AccountSessions {
       active.throwIfAborted();
       if (entry.connection?.closed || !isDeepStrictEqual(entry.connection?.launch, launch)) {
         entry.connection?.close();
+        // 为临时查询保留两个名额，与额度刷新批次的并行度一致。
+        while (this.live >= this.maxIdle + 2) {
+          await this.nextExit.promise;
+          active.throwIfAborted();
+        }
         entry.connection = new QuotaConnection(launch);
+        this.live++;
+        entry.connection.child.once('close', () => {
+          this.live--;
+          this.nextExit.resolve();
+          this.nextExit = Promise.withResolvers();
+        });
       }
       const connection = entry.connection;
       // 已发送查询被取消时，后续任务改用新的会话。

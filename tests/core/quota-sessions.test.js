@@ -159,3 +159,36 @@ test('隐藏排队中的目录后保持关闭，已启动的其他目录继续�
   assert.deepEqual(await reading, { total: 3, success: 2, failed: 0, skipped: 1 });
   assert.deepEqual(requests, ['one', 'two']);
 });
+
+// 两个常用目录同时保留，多个额外目录的日用量和额度查询也不能各自占满一套进程。
+test('多开时额度和官方活动共用四个进程名额，空闲最多两个，排队取消不拉起进程', async t => {
+  const { home, monitor, options } = await fixture(t);
+  const sessions = monitor.accountSessions;
+  const config = { ...options, sessions };
+  const homes = Array.from({ length: 8 }, (_, index) => path.join(home, 'home-' + index));
+  await Promise.all(homes.map(directory => fs.mkdir(directory)));
+  for (const directory of homes.slice(0, 2)) await readAccount(directory, config);
+  const hang = { ...config, prefixArgs: [server, 'hang'] };
+  const running = [readAccount(homes[2], hang), readAccountActivity(homes[3], hang)];
+  await t.waitFor(() => assert.equal(sessions.live, 4));
+  const cancel = new AbortController();
+  const dropped = readAccountActivity(homes[4], { ...config, signal: cancel.signal });
+  const next = homes.slice(5).map((directory, i) => i === 0
+    ? readAccountActivity(directory, config) : readAccount(directory, config));
+  // 大于上限的调用仍在队列中，已经连接的目录可继续读取。
+  await readAccount(homes[0], config);
+  assert.equal(sessions.live, 4);
+  cancel.abort();
+  await assert.rejects(dropped, /已取消/);
+  const stopped = running.map(request => assert.rejects(request, /已取消/));
+  sessions.remove(homes[2]);
+  sessions.remove(homes[3]);
+  await Promise.all(stopped);
+  const results = await Promise.all(next);
+  assert.deepEqual(results.map(item => item.quota?.accountId ?? item.accountId), homes.slice(5));
+  await assert.rejects(history(homes[4]), { code: 'ENOENT' });
+  await t.waitFor(() => assert.equal(sessions.live, 2));
+  assert.deepEqual([...sessions.entries.keys()], homes.slice(0, 2));
+  sessions.stop();
+  await t.waitFor(() => assert.equal(sessions.live, 0));
+});

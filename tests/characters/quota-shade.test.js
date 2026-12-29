@@ -5,7 +5,8 @@ import { DRAGON_HAIRSTYLES } from '../../src/shared/dragon-gear.js';
 import { quotaDarkness } from '../../src/shared/status-expressions.js';
 import { eyelidAt, loadWhiteEyeShape } from '../../src/renderer/white-blink.js';
 import { lidPose } from '../../src/renderer/white-sad.js';
-import { shadeProfile, shadePoint } from '../../src/renderer/quota-shade.js';
+import { EYE_ARTWORK } from '../../src/shared/gaze.js';
+import { SHADE_RECT, shadeProfile, shadePoint } from '../../src/renderer/quota-shade.js';
 
 // 跨全部材质和发型核对含泪、半闭与闭眼锚点，遮罩不随额度改变几何形状。
 test('六种材质六款发型的阴影随下眼睑移动，闭眼再睁开可恢复', async () => {
@@ -96,4 +97,23 @@ test('额度以百分比连续调节阴影，重置、未知和越界值不产�
   assert.equal(quotaDarkness({remaining:-1},0),1);
   assert.equal(quotaDarkness({remaining:NaN},0),0);
   assert.equal(quotaDarkness({remaining:0,expires:10},10),0);
+});
+
+// 缩小阴影画布后，逐个采样点检查上下边缘、最大视线行程及含泪、自然眨眼和慢闭眼。
+test('所有画风和发型的黑眼圈在最大视线偏移时也不会被裁剪', async () => {
+  const { x, y, width, height } = SHADE_RECT;
+  const { travel } = EYE_ARTWORK;
+  assert.ok(width * height < EYE_ARTWORK.width * EYE_ARTWORK.height / 5);
+  for (const style of ART_STYLES) for (const hair of DRAGON_HAIRSTYLES) {
+    const shapes = await loadWhiteEyeShape(style, hair.id);
+    for (const eye of shadeProfile(shapes)) for (const point of eye) {
+      for (const slow of [false, true]) for (const tears of [0, 1]) for (let i = 0; i <= 20; i++) {
+        const progress = i / 20;
+        const [left, top] = shadePoint(point, progress, tears, slow);
+        const depth = point.depth + (point.closedDepth - point.depth) * progress;
+        assert.ok(left - travel.x > x && left + travel.x < x + width, style + '/' + hair.id);
+        assert.ok(top - travel.y > y && top + depth + travel.y < y + height, style + '/' + hair.id);
+      }
+    }
+  }
 });
