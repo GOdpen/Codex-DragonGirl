@@ -172,6 +172,8 @@ export function tintDragonEyes(context, tone) {
 export function tintedDragonPortrait(image, tone = null) {
   if (tone === null) return image;
   const canvas = portraitCanvas();
+  // 设置页也会单独生成调色立绘，换瞳色后仍须沿用实际解码的材质。
+  canvas.dataset.artStyle = image.dataset?.artStyle || 'original';
   paintDragonPortrait(canvas, image, tone);
   if (image.whiteBlink) {
     canvas.whiteBlink = image.whiteBlink;

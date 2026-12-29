@@ -148,6 +148,36 @@ try {
   await page.locator('.status-preview[open]').waitFor();
   await page.keyboard.press('Escape');
 
+  // 固定姿势与时间，只比较道具层。即使角色本身已换画风，六份相同道具也不能蒙混过关。
+  await page.evaluate(async () => {
+    const { ART_STYLES } = await import('../shared/art-styles.js');
+    const { previewArt } = await import('./dashboard/status-settings.js');
+    const { paintStatus, paintCodeRain } = await import('./status-art.js');
+    const canvas = document.createElement('canvas');
+    canvas.width=332; canvas.height=295;
+    const samples = new Map();
+    function record(name,style) {
+      if (!samples.has(name)) samples.set(name,new Map());
+      const frames = samples.get(name);
+      const pixels = canvas.toDataURL();
+      if (frames.has(style) && frames.get(style)!==pixels) throw Error(name+' 切回原画后材质残留');
+      frames.set(style,pixels);
+    }
+    for (const style of [...ART_STYLES,'original']) {
+      const {portrait} = await previewArt({whiteArtStyle:style,dragonEyeId:'custom',dragonEyeColor:'#648fb3'});
+      if (portrait.dataset.artStyle!==style) throw Error(style+' 换瞳色后丢失画风');
+      for (const name of ['wink','idea','think','stopped','sleep','search','computer','command','sweat','fire']) {
+        const frame = ['sweat','fire'].includes(name) ? {[name]:0} : {pose:{name,start:0}};
+        paintStatus(canvas,frame,name==='sweat'?2250:750,{portrait});
+        record(name,style);
+      }
+      paintCodeRain(canvas,{name:'command',start:0},1250,{portrait});
+      record('code-rain',style);
+    }
+    for (const [name,frames] of samples)
+      if (new Set(frames.values()).size!==ART_STYLES.length) throw Error(name+' 未跟随全部画风');
+  });
+
   // 完整矩阵逐一解码真实服饰，不允许缺图后静默回退到原版。
   if (process.argv.includes('--styles')) {
     const coverage = await page.evaluate(async () => {
@@ -423,6 +453,45 @@ try {
   const clockStart = new Date('2026-01-01T00:00:00Z');
   await page.clock.install({time:clockStart});
   await page.clock.pauseAt(new Date(+clockStart+1000));
+  // 角色页在播放中连续切换画风，新立绘和笔记本必须同帧换材质，不能丢失或重启动作。
+  await page.goto(origin+'/src/renderer/character.html');
+  await page.waitForFunction(()=>window.ready,null,{polling:50});
+  await page.evaluate(defaults=>{
+    const m=window.model, now=Date.now();
+    m.appearance.settings={...defaults,characterId:'dragon',statusComputer:true,blinkEnabled:false};
+    m.statusActivity={level:0,turns:[{id:2,since:now}],tool:{id:3,time:now,turn:2,actions:['computer']}};
+    window.layout(m);
+  },STATUS_DEFAULTS);
+  await page.clock.runFor(1200);
+  for (const style of ['pencil','papercut','wool','knit','enamel','original']) {
+    await page.evaluate(style=>{
+      window.model.appearance.settings.whiteArtStyle=style;
+      window.layout(window.model);
+    },style);
+    await page.waitForFunction(style=>document.querySelector('#portrait').dataset.artStyle===style,style,{polling:50});
+    const closest=await page.evaluate(async()=>{
+      const {paintStatus}=await import('./status-art.js');
+      const {ART_STYLES}=await import('../shared/art-styles.js');
+      const live=document.querySelector('#status-art'), control=document.createElement('canvas');
+      if (live.hidden) throw Error('切换画风时中断了抱电脑动作');
+      control.width=live.width; control.height=live.height;
+      // 浏览器读回像素时可能切换软硬件绘制。比较笔记本区域，允许描边处的抗锯齿误差。
+      const pixels=el=>el.getContext('2d').getImageData(0,Math.floor(el.height*.68),el.width,Math.floor(el.height*.32)).data;
+      const actual=pixels(live);
+      let best, distance=Infinity;
+      for (const artStyle of ART_STYLES) {
+        paintStatus(control,{pose:{name:'computer',start:0}},1200,{portrait:{dataset:{artStyle}}});
+        const expected=pixels(control);
+        let diff=0;
+        for (let i=0;i<expected.length;i++) diff+=Math.abs(actual[i]-expected[i]);
+        if (diff<distance) { distance=diff; best=artStyle; }
+      }
+      return best;
+    });
+    assert.equal(closest,style,'同帧切换道具');
+  }
+  await page.clock.runFor(8900);
+  assert.equal(await page.locator('#status-art').isHidden(),true);
   const expression = () => page.locator('#character').getAttribute('data-expression');
   for (const override of [false,true]) {
     await page.goto(origin+'/src/renderer/character.html');

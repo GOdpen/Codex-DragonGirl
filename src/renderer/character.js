@@ -255,7 +255,8 @@ function syncStatus() {
   statusCycle ??= new StatusCycle(now);
   // 手动菜单、祷文、按压、原任务表情和换装永远先完成。
   const occupied = preparingFace || prayerProgress !== null || eyes.expressionStarted !== null;
-  if (!canPreviewDragonFace() || assetLoading || (occupied && (!idleAction || settings.idleOverridesStatus))
+  // 同一角色换画风时旧立绘和道具一起保留，解码完成后同帧替换，不重置动作计时。
+  if (!canPreviewDragonFace() || (assetLoading && !assetLoading.styleChange) || (occupied && (!idleAction || settings.idleOverridesStatus))
       || dragonMotion.pokeStarted !== null) {
     stopStatus(!!idleAction);
     statusTimer = setTimeout(syncStatus, 250);
@@ -290,7 +291,7 @@ function syncStatus() {
         codeRain.width = width;
         codeRain.height = height;
       }
-      paintCodeRain(codeRain,frame.pose,now,{still:settings.motion === false,strength});
+      paintCodeRain(codeRain,frame.pose,now,{portrait:portraitArtwork,still:settings.motion === false,strength});
     }
     paintStatus(statusCanvas, frame, now, {
       portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
@@ -645,6 +646,8 @@ function preparePrayerFrames(row, tone) {
 
 // 只提交最后一次解码请求，在调色和读取命中图以前丢弃过期结果。
 async function loadPortrait(model, request) {
+  request.styleChange = request.outfit && model.asset === paintedAsset
+    && request.outfit.id === portraitArtwork?.dataset.outfit && request.material !== activeDragonStyle;
   assetLoading = request;
   try {
     const picture = await preparePortrait(model.asset, request);
@@ -657,6 +660,10 @@ async function loadPortrait(model, request) {
     configureEyes();
     paintCharacter();
     routeCursor(lastCursor);
+    if (request.styleChange) {
+      syncShade();
+      syncStatus();
+    }
     if (resume) void showExpression(pending.message);
   } catch {
     if (assetLoading === request) bridge.assetError();
