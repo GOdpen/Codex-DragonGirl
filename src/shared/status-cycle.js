@@ -1,4 +1,5 @@
 import { statusKey } from './status-expressions.js';
+import { chooseAction, isWorkAction, actionKey } from './work-actions.js';
 
 // 思考和敲命令共用闭眼概率，每次新动作只抽取一次。
 const CLOSED_EYE_CHANCE = .25;
@@ -30,15 +31,29 @@ export class StatusCycle {
   interrupt(now, tool, keepSleep = false) {
     if (!keepSleep) this.lastStart = this.dismissedAt = now;
     this.pendingSummon = null;
+    this.rendered = this.waitingSince = this.intro = null;
     this.pose = this.idea = this.sweat = this.stoppedAt = null;
     // 自动待机动作不属于用户交互，不应反复推迟打瞌睡。
     if (!keepSleep) this.nextSleep = now + 600000;
     this.consumeTool(tool);
   }
 
+  // 只改变展示方式，事件消耗、优先级、闭眼概率及工具冷却仍由原场景决定。
+  displayPose(pose, settings) {
+    if (!pose) return null;
+    const choice = settings[actionKey(pose.name)];
+    const last = this.rendered;
+    if (!last || last.start !== pose.start || last.scene !== pose.name || last.choice !== choice) {
+      this.rendered = { scene: pose.name, start: pose.start, choice,
+        name: chooseAction(pose.name, settings, this.random) };
+    }
+    if (!isWorkAction(this.rendered.name)) return pose;
+    return { name: this.rendered.name, start: pose.start, end: pose.end ?? pose.start + DURATIONS[pose.name], turn: pose.turn };
+  }
+
   // 一次性反馈先于待机。工作中的工具、思考和负载叠加仍尊重用户的待机打断设置。
   get protectsFeedback() {
-    return this.stoppedAt != null || this.pose?.name==='summon' || this.pose?.name==='wink';
+    return this.waitingSince != null || this.stoppedAt != null || this.pose?.name==='summon' || this.pose?.name==='wink';
   }
 
   // 待机让位与实际播放必须使用相同的回执时效和轮次判断。
@@ -102,6 +117,17 @@ export class StatusCycle {
     const active = turns.length > 0;
 
     if (active || waiting) this.nextSleep = now + 600000;
+    // 手持信封不修改真实待办，最后一张处理完后重新读取当前任务，不补播过期道具。
+    if (waiting && settings.actionWaiting === 'waiting') {
+      this.waitingSince ??= now;
+      this.pose = this.pendingSummon = this.idea = this.intro = null;
+      this.nextThink = 0;
+      this.consumeTool(tool);
+      if (summon) this.lastSummon = Math.max(this.lastSummon, summon.id);
+      this.updateSweat(now, 0);
+      return { pose: { name: 'waiting', start: this.waitingSince } };
+    }
+    this.waitingSince = null;
     if (!active) {
       this.idea = null;
       this.nextThink = 0;
@@ -111,7 +137,7 @@ export class StatusCycle {
       const turn = turns.find(t => t.id === pose.turn);
       if (!on(pose.name) || (pose.name === 'sleep' ? active || waiting : !turn)) this.pose = null;
       else if (now >= (pose.end ?? pose.start + DURATIONS[pose.name])) {
-        if (pose.name === 'think') this.idea = { ...turn, until: now + 15000 };
+        if (pose.name === 'think' && this.rendered?.name !== 'thinking') this.idea = { ...turn, until: now + 15000 };
         this.pose = null;
       }
     }
@@ -119,6 +145,19 @@ export class StatusCycle {
     if (started && settings.statusWink && !waiting && (!this.pose || this.pose.name === 'think')) {
       this.pose = { name: 'wink', start: now, turn: started.id };
       this.idea = null;
+    }
+    // 手势预设兼容只有起止信号的任务。托腮后约 2.5 秒敲键盘，有真实进度则交还原调度。
+    if (started && settings.actionPreset === 'gestures' && !waiting)
+      this.intro = { turn: started.id, start: now };
+    if (this.intro) {
+      const current = turns.find(turn => turn.id === this.intro.turn);
+      if (settings.actionPreset !== 'gestures' || !current || current.output > 0 || tool || summon || waiting) {
+        this.intro = null;
+        if (this.pose?.name === 'wink' && this.pose.end) {
+          delete this.pose.end;
+          if (now - this.pose.start >= DURATIONS.wink) this.pose = null;
+        }
+      }
     }
     // 开工眨眼播完再召唤。批量创建只演一次，旧回执、关闭分项和手动打断均不补播。
     if (this.canSummon(now, status, settings) && this.pose?.name !== 'summon') {
@@ -176,11 +215,19 @@ export class StatusCycle {
       this.pose = { name: 'sleep', start: now };
       this.nextSleep = now + 120000 + 120000 * this.random();
     }
-    if (!this.pose && active && on('think') && now >= this.nextThink && now - turns[0].since >= 3000) {
+    const intro = this.intro;
+    let fallback;
+    if (intro && !this.pose && on('command') && now >= intro.start + 2500) {
+      fallback = { name: 'typing', start: intro.start + 2500, turn: intro.turn };
+    } else if (intro && this.pose?.name === 'wink' && this.pose.turn === intro.turn) {
+      // 只延长这一轮开场，真实工具或召唤已抵达时仍按经典开场时长交接。
+      this.pose.end = intro.start + 2500;
+    }
+    if (!fallback && !this.pose && active && on('think') && now >= this.nextThink && now - turns[0].since >= 3000) {
       this.pose = { name: 'think', start: now, turn: turns[0].id, closed: this.random() < CLOSED_EYE_CHANCE };
       this.nextThink = now + 25000 + this.random() * 20000;
     }
     const sweatIntensity = this.updateSweat(now, active && on('sweat') ? level : 0);
-    return { pose: this.pose, sweat: this.sweat, sweatIntensity };
+    return { pose: fallback ?? this.displayPose(this.pose, settings), sweat: this.sweat, sweatIntensity };
   }
 }

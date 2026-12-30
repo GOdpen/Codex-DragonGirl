@@ -38,46 +38,53 @@ try {
   });
 
   await page.goto(origin + '/src/renderer/dashboard.html');
+  // 使用实际动作页，模拟切换角色、语言和可见性，不创建桌面窗口。
   await page.evaluate(async () => {
     const { bindStatusSettings } = await import('./dashboard/status-settings.js');
     document.documentElement.dataset.dashboardTheme = 'dark';
     const form = document.querySelector('#settings-form');
-    const master = form.elements.expressionsEnabled;
-    const panel = master.closest('article');
-    document.body.replaceChildren(panel);
-    const fresh = document.createElement('form');
-    fresh.append(panel);
-    document.body.append(fresh);
-    for (const child of [...panel.children]) {
-      if (!child.querySelector('#dynamic-expressions, #status-toggle, #statusCircles') && child.id !== 'status-options') child.remove();
-    }
+    const pane = form.querySelector('[data-settings-pane=actions]');
+    pane.hidden = false;
+    form.replaceChildren(pane);
+    document.body.replaceChildren(form);
     document.body.style.cssText = 'display:block;padding:24px;overflow:auto';
-    panel.style.cssText = 'width:840px;--control-width:160px';
-    const selection = { characterId:'dragon',characterAsset:'' };
-    const sync = bindStatusSettings(fresh, () => selection);
-    window.selectRole = (id,custom = '') => {
+    const selection = { characterId: 'dragon', characterAsset: '' };
+    const sync = bindStatusSettings(form, () => selection);
+    window.syncActions = sync;
+    // 只在临时页面内模拟角色草稿，切回龙娘时保留原选择。
+    window.selectRole = (id, custom = '') => {
       selection.characterId = id;
       selection.characterAsset = custom;
       sync();
     };
     const { BASIC_DEFAULTS } = await import('../shared/status-expressions.js');
-    for (const key of Object.keys(BASIC_DEFAULTS)) fresh.elements[key].checked = BASIC_DEFAULTS[key];
-    fresh.elements.expressionsEnabled.checked = true;
+    for (const key of Object.keys(BASIC_DEFAULTS)) form.elements[key].checked = BASIC_DEFAULTS[key];
+    form.elements.expressionsEnabled.checked = true;
     sync();
     (await import('./i18n-dom.js')).translateDocument();
-    // 沿用实际管理页的组合框，避免原生下拉框掩盖长翻译的裁剪。
-    (await import('./select.js')).enhanceSelects(fresh);
+    (await import('./select.js')).enhanceSelects(form);
+    // 模拟首次解码失败，下一行自动重试，无需关闭对话框或按重播。
+    const decode = HTMLImageElement.prototype.decode;
+    HTMLImageElement.prototype.decode = function () {
+      if (!this.src.endsWith('codex-dragon-girl-prayer-hands.png')) return decode.call(this);
+      HTMLImageElement.prototype.decode = decode;
+      return Promise.reject(new Error('首次解码失败'));
+    };
+    sync.setActive(true);
   });
   const circles = page.locator('#statusCircles');
-  assert.equal(await page.locator('#quota-circles-row button').count(),0);
-  assert.equal(await page.locator('article [role=switch]:visible').count(),2);
-  await circles.check();
-  if (target) await page.locator('article').screenshot({path:path.join(target,'collapsed.png')});
-  await page.locator('#status-toggle').click();
   const basic = page.locator('#status-basic [role=switch]');
-  const switches = page.locator('#status-dragon > .status-option [role=switch]');
+  const switches = page.locator('#task-actions [role=switch], #status-extras [role=switch]');
+  const preview = page.locator('#action-preview');
+  assert.equal(await page.locator('#quota-circles-row button').count(),0);
+  assert.equal(await page.locator('#action-preset').inputValue(),'classic');
+  assert.equal(await page.locator('.status-preview, [id$="-preview"][type="button"]').count(),0);
+  await page.locator('.status-stage[hidden]').waitFor({state:'attached'});
+  await page.locator('[data-scene=think]').hover();
+  await page.locator('#action-preview[data-action=think]').waitFor();
+  await circles.check();
   assert.equal(await basic.count(),3);
-  assert.equal(await page.locator('#status-basic :checked').count(),3);
+  assert.equal(await page.locator('#status-basic [role=switch]:checked').count(),3);
   assert.equal(await switches.count(),9);
   assert.equal(await page.locator('.status-heading button').count(),0);
   assert.equal(await page.locator('#idle-options').isHidden(),true);
@@ -85,15 +92,14 @@ try {
   assert.equal(await page.locator('#idle-frequency').inputValue(),'3');
   assert.deepEqual(await page.locator('#idle-frequency option').evaluateAll(rows=>rows.map(r=>r.value)),['3','4','5','6']);
   assert.equal(await page.locator('#idle-overrides-status').isChecked(),false);
-  // 主开关与独立额度开关使用同一控制列。
-  const columns = await page.locator('article .setting-control').evaluateAll(nodes =>
-    nodes.map(node => node.getBoundingClientRect().x));
-  assert.ok(columns.length >= 3 && columns.every(x => Math.abs(x - columns[0]) < 1));
+  // 各个开关有统一对齐线；右侧预览在左列滚动时保持可见。
+  const columns = await page.locator('article .switch').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().x));
+  assert.ok(columns.length >= 14 && columns.every(x => Math.abs(x - columns[0]) < 1));
   await page.locator('#idle-overrides-status').check();
   await basic.first().uncheck();
-  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),0);
+  assert.equal(await page.locator('#task-actions input:checked,#status-extras input:checked').count(),0);
   for (const input of await switches.all()) await input.check();
-  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),9);
+  assert.equal(await page.locator('#task-actions input:checked,#status-extras input:checked').count(),9);
   assert.equal(await basic.first().isChecked(),false);
   for (const id of ['maro','kokkoro','kanna']) {
     await page.evaluate(id=>window.selectRole(id),id);
@@ -101,30 +107,34 @@ try {
     assert.equal(await circles.isHidden(),true);
     assert.equal(await circles.isDisabled(),true);
     assert.equal(await switches.first().isDisabled(),true);
+    assert.equal(await page.locator('#actionSuccess').isDisabled(),true);
+    assert.equal(await switches.last().isDisabled(),true);
     assert.equal(await page.locator('#idle-action-cycle').isDisabled(),true);
-    assert.equal(await page.locator('#status-basic button:visible').count(),0);
+    assert.equal(await preview.isHidden(),true);
     assert.equal(await basic.first().isEnabled(),true);
+    // 复用标签切换到其他角色后，点击文字也应操作基础开关而非隐藏的手势菜单。
+    await page.locator('#statusSuccess-label').click();
+    assert.equal(await page.locator('#statusSuccess').isChecked(),true);
+    await page.locator('#statusSuccess-label').click();
+    assert.equal(await page.locator('#statusSuccess').isChecked(),false);
     assert.equal(await page.locator('#status-help').getAttribute('data-i18n'), 'status.basic-help');
   }
   if (target) await page.locator('article').screenshot({path:path.join(target,'other-role.png')});
-  // 第三方角色包与自定义图片均不应展示无法执行的龙娘预览。
   await page.evaluate(() => window.selectRole('example.hero'));
   assert.equal(await page.locator('#status-options').isHidden(), true);
   assert.equal(await page.locator('#status-help').isHidden(), true);
   await page.evaluate(()=>window.selectRole('dragon','custom.png'));
-  assert.equal(await page.locator('#status-toggle').isDisabled(),true);
+  assert.equal(await preview.isHidden(),true);
   await page.evaluate(()=>window.selectRole('dragon'));
-  await page.locator('#status-toggle').click();
   assert.equal(await page.locator('#idle-action-cycle').isChecked(),true);
   assert.equal(await page.locator('#idle-overrides-status').isChecked(),true);
-  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),9);
+  assert.equal(await page.locator('#task-actions input:checked,#status-extras input:checked').count(),9);
   assert.equal(await circles.isChecked(),true);
-  assert.equal(await page.locator('#status-basic :checked').count(),2);
+  assert.equal(await page.locator('#status-basic [role=switch]:checked').count(),2);
   await basic.first().check();
   assert.equal(await page.locator('#dynamic-expressions').isChecked(),true);
   await switches.last().uncheck();
-  await page.locator('#status-toggle').click();
-  await page.locator('#status-toggle').click();
+  await page.evaluate(() => { window.syncActions.setActive(false); window.syncActions.setActive(true); });
   assert.equal(await switches.last().isChecked(),false);
   await switches.last().check();
   // 逐语切换真实词条。以窄面板核对换行和开关位置，避免只在简体中文大窗口通过。
@@ -136,7 +146,7 @@ try {
       useLanguage(language);
       translateDocument();
       (await import('./select.js')).syncSelects();
-      const panel = document.querySelector('article');
+      const panel = document.querySelector('.action-settings');
       for (const node of panel.querySelectorAll('[data-i18n]')) {
         const key = node.dataset.i18n;
         if (!language.catalog.messages[key] || node.textContent !== language.catalog.messages[key])
@@ -154,6 +164,7 @@ try {
       }
     }, language);
   }
+  await page.locator('.action-settings').evaluate(el => el.style.width = '');
   console.log('设置语言与排版', languages.map(row => row.locale));
   await page.evaluate(async () => {
     (await import('../shared/i18n.js')).useLanguage();
@@ -170,38 +181,37 @@ try {
   await page.locator('#dynamic-expressions').check();
   assert.equal(await circles.isChecked(),false);
   assert.equal(await switches.first().isChecked(),true);
-  // 模拟一次素材解码失败，确认可重试，关闭后立即打开其他动作也不会被旧回调打断。
-  await page.evaluate(() => {
-    const decode = HTMLImageElement.prototype.decode;
-    HTMLImageElement.prototype.decode = function () {
-      if (!this.src.endsWith('codex-dragon-girl-prayer-hands.png')) return decode.call(this);
-      HTMLImageElement.prototype.decode = decode;
-      return Promise.reject(new Error('测试首次解码失败'));
-    };
-  });
-  await page.locator('#status-dragon > .status-option button').first().click();
-  await page.locator('.status-preview[open] .status-stage[hidden]').waitFor({state:'attached'});
-  await page.locator('.status-preview button').first().click();
-  await page.locator('.status-preview[open] .status-stage').waitFor({state:'visible'});
-  await page.locator('.status-preview button').last().click();
-  for (let i=0; i<3; i++) {
-    await page.locator('#status-basic button').nth(i).click();
-    await page.locator('.status-stage[data-expression=' + (i === 2 ? 'sad' : 'happy') + ']').waitFor();
-    await page.keyboard.press('Escape');
-    await page.locator('.status-preview[open]').waitFor({state:'hidden'});
+  // 不通过模态框和额外的预览按钮，键盘聚焦或指针经过行时自动播放。
+  for (const [name,expression] of [['success','happy'],['failure','sad'],['tap','happy']]) {
+    await page.locator('[data-scene='+name+']').hover();
+    await page.locator('.status-stage[data-expression='+expression+']').waitFor();
   }
-  await page.locator('#status-dragon > .status-option button').first().click();
-  await page.locator('.status-preview[open]').waitFor();
-  await page.keyboard.press('Escape');
-
-  // 与桌宠共用召唤图集。预览中也要能看到原画边界上方的法阵。
-  await page.locator('.status-option:has(#statusSummon) button').click();
-  await page.locator('.status-preview[open] .summoning').waitFor();
+  await page.locator('#statusSummon').focus();
+  await page.locator('.status-stage.summoning').waitFor();
   await page.waitForFunction(()=>{
     const c=document.querySelector('.summoning canvas');
     return c?.getContext('2d').getImageData(0,0,c.width,75).data.some((v,i)=>i%4===3 && v>190);
   });
-  await page.keyboard.press('Escape');
+  // 真实的自定义组合框。菜单消失时下面的其他行不能抢走刚选中的动作。
+  async function pick(id, index) {
+    await page.locator('[data-select="'+id+'"]').click();
+    await page.locator('#'+id+'-list [role=option]').nth(index).click();
+  }
+  await pick('action-preset', 1);
+  for (const [scene,action] of [['wink','thinking'],['command','typing'],['waiting','waiting'],['success','celebrate']]) {
+    await page.locator('[data-scene="'+scene+'"]').hover();
+    await page.locator('#action-preview[data-action="'+action+'"]').waitFor();
+    await page.waitForTimeout(460);
+    assert.equal(await preview.getAttribute('data-action'),action);
+    if (target) await preview.screenshot({path:path.join(target,action+'.png')});
+  }
+  await pick('actionCommand',0);
+  await page.locator('#action-preview[data-action=command]').waitFor();
+  assert.equal(await page.locator('#action-preset').inputValue(),'custom');
+  assert.equal(await page.locator('#actionSuccess').inputValue(),'celebrate');
+  await page.evaluate(() => window.syncActions.setActive(false));
+  assert.equal(await preview.getAttribute('data-action'), null);
+  assert.equal(await page.locator('.status-stage canvas').first().evaluate(c => c.width),0);
 
   // 固定姿势与时间，只比较道具层。即使角色本身已换画风，六份相同道具也不能蒙混过关。
   await page.evaluate(async () => {
@@ -362,6 +372,14 @@ try {
             const id=[style,hair.id,outfit.id].join('/');
             if ((art.portrait.dataset.artStyle || 'original') !== style || !art.hands || !art.closed) throw Error(id);
             if (!art.clean || art.eyeShapes?.length!==2) throw Error(id+' 缺少连续眼睑');
+            // 四种手势全部经过实际状态画笔。散发白衣用独立左右臂，其他组合按衣装绘制。
+            const separate = style === 'original' && hair.id === 'loose' && outfit.id === 'white';
+            if (!!art.portrait.workArms !== separate || art.portrait.dataset.outfit !== outfit.id)
+              throw Error(id + ' 手臂或袖口串用其他穿搭');
+            for (const name of ['thinking', 'typing', 'waiting', 'celebrate']) {
+              checkPair(id, name, time => paintStatus(small,
+                { pose: { name, start: 0, end: 2000 } }, time, art), 375, 876);
+            }
             count++;
             if (!faces) {
               faces = new DragonFaces(posed, art.portrait.actions);
@@ -452,7 +470,7 @@ try {
     });
     assert.equal(coverage.count,360);
     assert.equal(coverage.frames, coverage.count * 13);
-    assert.equal(Object.keys(coverage.checked).length, 19);
+    assert.equal(Object.keys(coverage.checked).length, 23);
     for (const [name, n] of Object.entries(coverage.checked)) assert.equal(n, coverage.count, name);
     console.log('画风、发型及服装覆盖', coverage);
     console.log('双帧比对总数', Object.values(coverage.checked).reduce((sum, n) => sum + n, 0));
@@ -1028,6 +1046,70 @@ try {
     return [stopped, !rain.hidden];
   });
   assert.deepEqual(restarted, [true, true], '采集重启后要接受新编号');
+  // 真实角色页上复核新旧手势互斥、等待角标、取消、成功反馈及隐藏时释放画布。
+  await page.goto(origin + '/src/renderer/character.html');
+  await page.waitForFunction(() => window.ready, null, { polling: 50 });
+  await page.evaluate(() => {
+    const m = window.model;
+    Object.assign(m.appearance.settings, { motion:true, actionPreset:'gestures', actionWink:'thinking',
+      actionThink:'thinking', actionCommand:'typing', actionWaiting:'waiting', actionSuccess:'celebrate',
+      statusSuccess:true, statusCommand:true, statusWink:true, idleActionCycle:false });
+    window.layout({ ...m, statusActivity:null });
+    m.statusActivity = { turns: [{ id:51, since:Date.now(), started:true, output:0 }], level:0 };
+    window.layout(m);
+  });
+  // 从实际绘制的角色读取手势，避免只检查设置值。
+  const liveGesture = () => page.locator('#character').getAttribute('data-work-action');
+  await page.clock.runFor(440);
+  assert.equal(await liveGesture(), 'thinking');
+  await page.clock.runFor(2700);
+  assert.equal(await liveGesture(), 'typing');
+  assert.equal(await page.locator('#code-rain').isHidden(), true);
+  await page.evaluate(() => {
+    const m = window.model;
+    m.mail = { count:2, visible:{ x:0, y:0, width:360, height:320 } };
+    window.layout(m);
+  });
+  await page.clock.runFor(600);
+  assert.equal(await liveGesture(), 'waiting');
+  assert.equal(await page.locator('#wait-badge').isVisible(), true);
+  assert.equal(await page.locator('#wait-badge span').textContent(), '2');
+  await page.evaluate(() => {
+    const m = window.model;
+    m.mail = null;
+    m.statusActivity = { turns:[], level:0 };
+    window.layout(m);
+    return window.expression({ name:'celebrate', source:'task' });
+  });
+  await page.clock.runFor(550);
+  assert.equal(await liveGesture(), 'celebrate');
+  assert.equal(await page.locator('#character').getAttribute('data-expression'), 'happy');
+  await page.clock.runFor(2300);
+  assert.equal(await liveGesture(), null);
+  // 庆祝中途若来了新任务，双手和星光应同时收回，新一轮的开场不能被吃掉。
+  await page.evaluate(() => window.expression({ name:'celebrate', source:'task' }));
+  await page.clock.runFor(400);
+  assert.equal(await liveGesture(), 'celebrate');
+  await page.evaluate(() => {
+    const m = window.model;
+    m.statusActivity = { turns:[{ id:52, started:true, since:Date.now(), output:0 }], level:0 };
+    window.layout(m);
+  });
+  await page.clock.runFor(120);
+  assert.equal(await liveGesture(), 'thinking');
+  assert.equal(await page.locator('#character').getAttribute('data-expression'), null);
+  await page.evaluate(() => window.expression({ name:'celebrate', source:'task' }));
+  assert.equal(await liveGesture(), 'thinking');
+  // 关闭自动动作后菜单仍可独立预览。隐藏不补播，手势使用的仍是同一张状态画布。
+  await page.evaluate(() => {
+    window.layout({ ...window.model, statusActivity:null });
+    return window.expression({ name:'typing', source:'preview' });
+  });
+  await page.clock.runFor(350);
+  assert.equal(await liveGesture(), 'typing');
+  await page.evaluate(() => window.layout({ ...window.model, visible:false }));
+  assert.equal(await liveGesture(), null);
+  assert.deepEqual(await page.locator('#status-art').evaluate(c => [c.width,c.height,c.hidden]),[0,0,true]);
   await metrics.detach();
   assert.deepEqual(errors,[]);
   console.log('状态表情无头验收通过');

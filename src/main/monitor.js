@@ -15,6 +15,7 @@ import { instanceLabel } from '../shared/presentation.js';
 import { CLI_UNAVAILABLE, CLI_UNAVAILABLE_MESSAGE, GENERIC_RPC_ERROR, readAccount, readAccountActivity, rpcError } from '../core/rpc.js';
 import { AccountSessions } from '../core/quota-session.js';
 import { AutoResume } from '../core/auto-resume.js';
+import { chooseAction } from '../shared/work-actions.js';
 import { withResumeClient } from '../core/resume-rpc.js';
 import { normalizeDailyActivity } from '../core/account-activity.js';
 import { normalizeQuota, AlertTracker } from '../core/quota.js';
@@ -842,6 +843,11 @@ export class Monitor extends EventEmitter {
     if (this.stopped) return;
     // 实际限额事件自带目标，免打扰与通知去重不影响续接。用户新输入立即撤销旧任务的等待。
     if (this.settings.autoResumeEnabled) this.autoResume.track(tasks, starts);
+    // 提醒排队时可能已开始下一轮，此时不补播上一组的庆祝。
+    if (starts.length) {
+      const homes = new Set(starts.filter(task => task.source === '主任务').map(task => task.home));
+      for (const pending of this.mainTaskNotices) if (homes.has(pending.home)) pending.workComplete = false;
+    }
     const known = new Set(this.instances.map(({ id }) => id));
     const terminals = new Map();
     for (const task of tasks) {
@@ -875,6 +881,14 @@ export class Monitor extends EventEmitter {
     }
     this.flushTaskNotices();
   }
+  // 经典星光仍逐次反馈。举手庆祝只播放在已观测到的最后一次成功，不改变通知与气泡。
+  successExpression(task) {
+    if (!basicExpressionEnabled(this.settings, 'success')) return null;
+    if (this.settings.characterId !== 'dragon' || this.settings.characterAsset) return 'happy';
+    if (chooseAction('success', this.settings) !== 'celebrate') return 'happy';
+    return task.workComplete ? 'celebrate' : null;
+  }
+
   // 每次显示一条并留出声音间隔，主任务到达时可以抢在子代理之前显示。
   flushTaskNotices() {
     clearTimeout(this.taskNoticeTimer);
@@ -907,7 +921,7 @@ export class Monitor extends EventEmitter {
       this.notify(instance, main ? {
         dialogueKind: task.status === 'complete' ? 'complete' : task.status === 'cancelled' ? 'cancelled' : 'error',
         event: task.status === 'error' ? 'error' : 'complete',
-        expression: task.status === 'complete' ? (basicExpressionEnabled(this.settings, 'success') ? 'happy' : null)
+        expression: task.status === 'complete' ? this.successExpression(task)
           : task.status === 'error' ? (basicExpressionEnabled(this.settings, 'failure') ? 'sad' : null)
           : task.interrupted && statusEnabled(this.settings) && this.settings.statusStopped ? 'stopped' : null,
         turnUsage: task.status === 'complete' ? task.turnUsage : null,

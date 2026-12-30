@@ -344,7 +344,7 @@ try {
     // 右键菜单不再提供容易误触的持久化开关。
     assert.ok(!opened.labels.includes('靠近屏幕边缘时吸附'));
     assert.ok(!opened.labels.includes('点击时显示气泡'));
-    assert.deepEqual(opened.expressions, expressions.map(([label]) => label));
+    assert.deepEqual(opened.expressions, [...expressions.map(([label]) => label), '托腮思考', '敲键盘', '举起信封', '举手庆祝']);
     assert.deepEqual(opened.position, before.position, '菜单展开移动了屏幕上的角色');
     assert.deepEqual(opened.state, before.state, '菜单展开改写了偏好');
     assert.deepEqual(opened.bounds, before.bounds, '右键菜单改变了人物原生窗口，可能先显示一帧旧坐标');

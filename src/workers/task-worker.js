@@ -415,6 +415,8 @@ async function scan() {
     const tasks = events.filter((task) => !task.start && !task.resolved && !task.activity);
     if (activity) {
       const snapshot = activity.update([...events, ...waits], new Set(sources.keys()), Date.now(), pending);
+      // 复用任务和待办记录，不另外启动检测或向角色页发送编号。
+      for (const task of activity.completed.values()) task.workComplete = true;
       if (snapshot) parentPort.postMessage({ type: 'status-activity', snapshot });
     }
     waits.push(...events.filter(task => task.resolved));

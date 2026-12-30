@@ -102,8 +102,14 @@ function loadOriginalPortrait(style, outfit, preview) {
       console.warn('原版眼睑暂不可用，沿用内置眨眼：', error.message);
       return null;
     }) : null,
+    // #50 的独立手臂仅适配散发白衣原画。衣身底板用来补回抬手后露出的后发。
+    !preview && outfit.id === 'white' && style.id === 'loose'
+      ? Promise.all([
+        loadLayer(new URL(style.bodice, root).href, shoulderWidth, shoulderHeight),
+        ...['left', 'right'].map(side => loadLayer(new URL('arm-' + side + '.png', new URL(style.bodice, root)).href, 480, 768)),
+      ]).catch(() => null) : null,
   ]);
-  return layers.then(([rear, front, clothing, hem, temple, bodice, crown, eyelids]) => {
+  return layers.then(([rear, front, clothing, hem, temple, bodice, crown, eyelids, arms]) => {
     const canvas = portraitCanvas();
     const context = canvas.getContext('2d');
     // 耳侧或肩颈需要露出后发时，先恢复前发和耳朵，再从背面补入当前发型。
@@ -144,6 +150,8 @@ function loadOriginalPortrait(style, outfit, preview) {
       context.drawImage(clothing, 0, 0);
     }
     if (eyelids) Object.assign(canvas, eyelids);
+    if (arms) canvas.workArms = { portrait: canvas, plate: arms[0], sprites: arms.slice(1) };
+    canvas.dataset.outfit = outfit.id;
     return canvas;
   });
 }
@@ -175,6 +183,8 @@ export function tintedDragonPortrait(image, tone = null) {
   const canvas = portraitCanvas();
   // 设置页也会单独生成调色立绘，换瞳色后仍须沿用实际解码的材质。
   canvas.dataset.artStyle = image.dataset?.artStyle || 'original';
+  if (image.dataset?.outfit) canvas.dataset.outfit = image.dataset.outfit;
+  if (image.workArms) canvas.workArms = image.workArms;
   paintDragonPortrait(canvas, image, tone);
   if (image.whiteBlink) {
     canvas.whiteBlink = image.whiteBlink;

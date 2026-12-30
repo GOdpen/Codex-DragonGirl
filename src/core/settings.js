@@ -1,5 +1,6 @@
 import { BASIC_DEFAULTS, STATUS_DEFAULTS, IDLE_FREQUENCIES, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 import { normalizeLocale } from './locales.js';
+import { actionSettings } from '../shared/work-actions.js';
 import { RESUME_DEFAULTS, normalizeResume } from '../shared/auto-resume.js';
 import { normalizeTimeZone, resolveTimeZone, SYSTEM_TIMEZONE } from '../shared/time.js';
 import { DEFAULT_BUBBLE_TEMPLATE, SYSTEM_LOCALE } from '../shared/i18n.js';
@@ -74,6 +75,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   blinkEnabled: true,
   ...BASIC_DEFAULTS,
   ...STATUS_DEFAULTS,
+  ...actionSettings(),
   expressionsEnabled: true,
   idleActionCycle: false,
   idleActionBlinks: DEFAULT_IDLE_BLINKS,
@@ -139,6 +141,7 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
     if (typeof v[key] === 'boolean') d[key] = v[key];
   d.locale = normalizeLocale(v.locale);
   Object.assign(d, normalizeResume(v));
+  Object.assign(d, actionSettings(v));
   // 兼容下拉框的字符串值。无效值和已取消的频率沿用原版三次眨眼。
   if (IDLE_FREQUENCIES.some(n => v.idleActionBlinks === n || v.idleActionBlinks === String(n)))
     d.idleActionBlinks = Number(v.idleActionBlinks);

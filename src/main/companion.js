@@ -15,6 +15,7 @@ import { CHARACTERS, characterByAsset, characterById, isDragonAsset } from '../s
 import { packOutfit } from '../shared/character-packs.js';
 import { dragonHairstyle } from '../shared/dragon-gear.js';
 import { isDragonFace } from '../shared/expression.js';
+import { isWorkAction } from '../shared/work-actions.js';
 
 const SHORTCUT = 'CommandOrControl+Shift+Alt+D';
 // 启动、切换角色和多实例共用素材规则，所选发型用于内置龙娘，自定义图片优先。
@@ -353,14 +354,15 @@ export class Companion extends CompanionBase {
     const supported = ['happy', 'sad'].includes(name)
       || this.appearance.pack?.portrait.motions?.some(motion => 'pack.' + motion.id === name)
       || (name === 'hair' && characterId === 'maro')
-      || (characterId === 'dragon' && (name === 'prayer' || name === 'stopped' || isDragonFace(name)));
+      || (characterId === 'dragon' && (name === 'prayer' || name === 'stopped' || isDragonFace(name)
+        || (isWorkAction(name) && (preview || name === 'celebrate'))));
     if (!supported || this.stopping || this.gesture.active || this.appearance.settings?.expressionsEnabled === false
       || !this.ready.has('character') || !window || window.isDestroyed() || !window.isVisible()) return;
     // 先同步当前可见性，再发出表情；正常桌面点击不能因渲染层残留的隐藏状态而被丢弃。
     this.sendCharacterLayout();
     // 动作菜单的请求统一带预览来源，供渲染器选择手动播放姿态。
-    window.webContents.send('dg:expression', preview || name === 'hair'
-      ? { name, source: preview ? 'preview' : 'idle' } : name);
+    window.webContents.send('dg:expression', preview || name === 'hair' || name === 'celebrate'
+      ? { name, source: preview ? 'preview' : name === 'celebrate' ? 'task' : 'idle' } : name);
   }
 
   // 显示文本或本轮用量时，沿用通知的音效与点击聚焦行为。

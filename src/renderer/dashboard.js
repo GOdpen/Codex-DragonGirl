@@ -227,6 +227,7 @@ function switchTab(tab) {
   if (tab !== 'settings') soundLibrary?.stopPreview();
   closeSelects();
   activeTab = tab;
+  if (tab !== 'settings') syncStatusSettings?.setActive(false);
   hideChartTooltip();
   $('#content-scroll').scrollTop = 0;
   for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== tab;
@@ -275,6 +276,7 @@ function switchSettingsTab(tab) {
     void refreshAudioStatus();
   }
   if (tab === 'behavior') autoResume.sync();
+  syncStatusSettings.setActive(tab === 'actions' && dashboardVisible !== false);
 }
 
 // 所有修改通过同一入口标记，底部保存栏准确反映草稿状态。
@@ -793,6 +795,7 @@ async function start() {
   // 先订阅再取快照，初始化期间发生的显示或隐藏事件优先。
   const stopVisibility = bridge.onDashboardVisibility(visible => {
     dashboardVisible = visible;
+    syncStatusSettings?.setActive(visible && activeTab === 'settings' && activeSettingsTab === 'actions');
     plugins?.setVisible(visible);
     if (state) applySnowSettings(state.settings);
     syncLedgerActivity();

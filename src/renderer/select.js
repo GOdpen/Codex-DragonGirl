@@ -34,6 +34,8 @@ export class SelectControl {
       label.id ||= `${this.id}-label`;
       this.trigger.setAttribute('aria-labelledby', `${label.id} ${this.id}-value`);
       label.addEventListener('click', (event) => {
+        // 切换角色后，同一行的标签可能已改为控制基础表情开关。
+        if (label.control !== select) return;
         event.preventDefault();
         this.trigger.focus();
       });

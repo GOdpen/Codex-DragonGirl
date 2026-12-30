@@ -28,6 +28,8 @@ export class SpawnActivity {
 // 任务线程私有。对外的短编号只在本次运行有效，不发送线程、轮次、路径或调用参数。
 export class StatusActivity {
   threads = new Map();
+  // 仅在工作线程内保留本批实际从工作转为空闲的完成事件。
+  completed = new Map();
   samples = [];
   sequence = 0;
   previous = '';
@@ -68,12 +70,17 @@ export class StatusActivity {
   update(events, homes, now = Date.now(), visibleWaits = []) {
     // 同批扫描可能先读到答复、再读到本轮第一份活动。只在当前批次暂存这些边界。
     const earlier = [...visibleWaits];
+    this.completed.clear();
     for (const e of events.sort((a, b) => a.time - b.time)) {
       if (!e.thread || (e.source && e.source !== '主任务')) continue;
       const key = JSON.stringify([e.home, e.thread]);
       let row = this.threads.get(key);
       if (e.terminal) {
-        if (row && (!e.turn || row.turn === e.turn)) this.threads.delete(key);
+        if (row && (!e.turn || row.turn === e.turn)) {
+          this.threads.delete(key);
+          if (row.startedAt != null && e.turn && e.status === 'complete') this.completed.set(e.home, e);
+          else this.completed.delete(e.home);
+        }
         continue;
       }
       const isWait = e.event === 'question' || e.event === 'approval';
@@ -117,6 +124,8 @@ export class StatusActivity {
     }
     // 等待中的轮次不能按普通空闲任务清理。旧答复只需覆盖桌面通知可能重放的时间段。
     for (const [key, row] of this.threads) {
+      // 其它主任务还在运行或等待审批时，不能提前庆祝。
+      this.completed.delete(row.home);
       if (!homes.has(row.home) || (!row.pending.size && now - row.last > 10 * 60000)) this.threads.delete(key);
       for (const [key, time] of row.resolved) if (now - time > WAIT_MAX_AGE) row.resolved.delete(key);
     }

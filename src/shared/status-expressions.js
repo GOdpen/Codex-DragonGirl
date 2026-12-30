@@ -36,7 +36,9 @@ const actionKeys = Object.keys(STATUS_DEFAULTS).filter(key => key !== 'statusCir
 // 只有内置龙娘可使用新增动作，黑眼圈与原有的基础表情单独判断。
 export function statusEnabled(settings) {
   return settings?.expressionsEnabled !== false && settings?.characterId === 'dragon'
-    && !settings.characterAsset && actionKeys.some(key => settings[key] === true);
+    && !settings.characterAsset && (actionKeys.some(key => settings[key] === true)
+      || settings.actionWaiting === 'waiting'
+      || (settings.statusSuccess === true && ['celebrate', 'random'].includes(settings.actionSuccess)));
 }
 
 // 黑眼圈是独立的常驻图层，不进入动作时间轴。50% 以下线性加深。

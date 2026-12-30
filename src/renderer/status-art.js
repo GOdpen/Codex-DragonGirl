@@ -4,6 +4,8 @@ import { EYE_ARTWORK } from '../shared/gaze.js';
 import { closesEyes, masksQuotaShade } from '../shared/status-expressions.js';
 import { paintQuotaPreview } from './quota-shade.js';
 import { createPrayerBlink } from './white-blink.js';
+import { isWorkAction } from '../shared/work-actions.js';
+import { paintWorkGesture } from './dragon-work.js';
 
 // 把透明度与动作进度限制在画布可接受的范围内。
 const clamp = n => Math.max(0, Math.min(1, n));
@@ -309,6 +311,8 @@ export function paintStatus(canvas, frame, now, art = {}) {
     const t = art.still ? .45 : (now-start)/MOTION_MS[name];
     // 召唤接替道具时只淡出原姿势，负载特效保留自己的透明度。
     const strength = (action && art.poseStrength != null) ? art.poseStrength : (art.strength ?? 1);
+    // 手势占用同一前景位，避免同时出现键盘、旧手掌与代码雨。
+    if (isWorkAction(name)) return paintWorkGesture(c, action, now, art, strength);
     const alpha = opacity(name,start,now,action,art.still)*strength;
     if (!alpha) return;
     c.save();
