@@ -40,7 +40,7 @@ export async function previewArt(settings = {}) {
   const portrait = tintedDragonPortrait(image,tone);
   const [eyes, hands, eyeAtlas] = image.actions ? [] : await originalActions();
   return { portrait, asset, closed:image.whiteBlink ?? eyes, clean:image.whiteBlinkClean,
-    hands:prayerHandLayer(image.actions?.hands ?? hands, image.dataset.artStyle),
+    hands:prayerHandLayer(image.actions?.hands ?? hands),
     eyeShapes:image.whiteBlinkShape, eyeAtlas,
     atlas:!image.whiteBlink, eyeRow:hair.shortForelock ? 1 : 0 };
 }

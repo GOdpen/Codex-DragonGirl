@@ -687,7 +687,7 @@ function selectDragonActions(assets, material) {
   dragonFaces = material === 'original' ? originalFaces : new DragonFaces(faceCanvas, assets);
   prayerEyes = assets.eyelids;
   prayerHands.replaceChildren();
-  if (assets.ready) prayerHands.append(prayerHandLayer(assets.hands, material));
+  if (assets.ready) prayerHands.append(prayerHandLayer(assets.hands));
   prayerReady = assets.ready;
   prayerRow = prayerTone = undefined;
   activeDragonStyle = material;
