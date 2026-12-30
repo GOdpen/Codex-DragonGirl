@@ -272,6 +272,7 @@ function followEyelids() {
   shade.toggleAttribute('data-masked', masked);
   if (masked || shade.style.opacity === '0') return;
   const shapes = portraitArtwork?.whiteBlinkShape;
+  const style = portraitArtwork?.dataset.artStyle || 'original';
   const prayer = prayerProgress == null ? 0 : shapes ? Math.min(1, prayerProgress / .42)
     : prayerProgress >= .42 ? 1 : prayerProgress >= .12 ? .5 : 0;
   const wink = statusWink;
@@ -281,9 +282,9 @@ function followEyelids() {
   const gaze = eyes.dragonFace || prayerProgress != null || statusClosed ? 0 : 1-closure;
   const dx = eyes.current.x * EYE_ARTWORK.travel.x * gaze;
   const dy = eyes.current.y * EYE_ARTWORK.travel.y * gaze;
-  if (lastShade && lastShade.shapes === shapes && lastShade.closure === closure && lastShade.sad === sad
+  if (lastShade && lastShade.style === style && lastShade.shapes === shapes && lastShade.closure === closure && lastShade.sad === sad
     && lastShade.dx === dx && lastShade.dy === dy && lastShade.slowClosure === slowClosure && lastShade.wink === wink) return;
-  lastShade = { shapes, closure, sad, dx, dy, slowClosure, wink };
+  lastShade = { style, shapes, closure, sad, dx, dy, slowClosure, wink };
   paintQuotaShade(shade, shapes, lastShade);
 }
 

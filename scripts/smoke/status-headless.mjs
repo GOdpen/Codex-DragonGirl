@@ -208,6 +208,7 @@ try {
     const { ART_STYLES } = await import('../shared/art-styles.js');
     const { previewArt } = await import('./dashboard/status-settings.js');
     const { paintStatus, paintCodeRain } = await import('./status-art.js');
+    const { paintQuotaShade, SHADE_RECT } = await import('./quota-shade.js');
     const canvas = document.createElement('canvas');
     canvas.width=332; canvas.height=295;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -221,9 +222,36 @@ try {
       if (frames.has(style) && frames.get(style)!==pixels) throw Error(name+' 切回原画后材质残留');
       frames.set(style,pixels);
     }
+    // 使用桌宠实际分配的眼区画布，在局部坐标里检查整块阴影。
+    const shadow = document.createElement('canvas');
+    shadow.width = SHADE_RECT.width;
+    shadow.height = SHADE_RECT.height;
+    const shadeContext=shadow.getContext('2d',{willReadFrequently:true});
+    // 每次读取独立的像素快照，防止对比同一块缓冲而误通过。
+    const readShade = () => shadeContext.getImageData(0, 0, shadow.width, shadow.height).data;
+    let fixedShapes;
     for (const style of [...ART_STYLES,'original']) {
-      const {portrait,clean} = await previewArt({whiteArtStyle:style,dragonEyeId:'custom',dragonEyeColor:'#648fb3'});
+      const {portrait,clean,eyeShapes} = await previewArt({whiteArtStyle:style,dragonEyeId:'custom',dragonEyeColor:'#648fb3'});
       if (portrait.dataset.artStyle!==style) throw Error(style+' 换瞳色后丢失画风');
+      // 固定同一轮廓来区分材质，避免把不同画风的眼形差异当作材质变化。
+      fixedShapes ??= eyeShapes;
+      paintStatus(canvas,{darkness:1},0,{portrait,eyeShapes:fixedShapes});
+      record('quota',style);
+      // 用该画风的真实轮廓对比着色前后的每个像素。材质不能挪动眼角或改变额度透明度。
+      for (const pose of [{},{closure:.5},{closure:.85},{closure:1},{slowClosure:true,closure:.95},
+        {wink:.6},{sad:1},{dx:14,dy:-10}]) {
+        paintQuotaShade(shadow,eyeShapes,pose);
+        const base=readShade();
+        if (!base.some((v, i) => i % 4 === 3 && v > 100)) throw Error(style+' 眼区没有绘制可见阴影');
+        paintQuotaShade(shadow,eyeShapes,{...pose,style});
+        const tinted=readShade();
+        let changed=false;
+        for(let i=3;i<base.length;i+=4) {
+          if(base[i]!==tinted[i]) throw Error(style+' 黑眼圈轮廓或透明度变化 '+JSON.stringify(pose));
+          if(base[i]>100 && base[i-3]!==tinted[i-3]) changed=true;
+        }
+        if(changed!==(style!=='original')) throw Error(style+' 黑眼圈材质未正确切换');
+      }
       // 隔离汗珠层，防止仅有底图随画风变化。相同时刻高负载应比普通忙碌覆盖更多像素。
       let lastArea = 0;
       for (const intensity of [.35,1]) {
