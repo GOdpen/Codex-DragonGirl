@@ -243,6 +243,15 @@ export class CompanionWindows {
     if (!this.followMode) this.restoreDesktopOrder(window);
   }
 
+  // macOS 校正层级时可能同步丢失宿主并收起整组窗口。显示前后都要重新核对，避免把旧气泡单独弹回桌面。
+  showOverlayInactive(view) {
+    if (process.platform === 'darwin') this.syncWindowStacking();
+    const window = this.windows.get(view);
+    if (!this.visible || this.suppressedByFollow || this.stopping || !window || window.isDestroyed()) return false;
+    this.showWindowInactive(window);
+    return !this.suppressedByFollow && !this.stopping;
+  }
+
   // 原生显示已把目标窗口置前，点下层则要连同目标一起移动。信封消失时两扇气泡都要恢复到角色上方。
   restoreDesktopOrder(target, include = false) {
     const layers = this.orderedWindows();
@@ -313,10 +322,7 @@ export class CompanionWindows {
     const current = window.getBounds();
     if (RECT_KEYS.some(key => current[key] !== bounds[key])) window.setBounds(bounds, false);
     if (update) window.webContents.send('dg:wait-list', this.waits);
-    if (!window.isVisible()) {
-      if (process.platform === 'darwin') this.syncWindowStacking();
-      this.showWindowInactive(window);
-    }
+    if (!window.isVisible() && !this.showOverlayInactive('wait-list')) return;
     if (update) this.pollCursor(true);
   }
 

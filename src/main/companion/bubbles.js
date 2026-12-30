@@ -296,9 +296,8 @@ export function withBubbles(Base) {
           revision !== this.bubbleModel.measuredRevision) return;
       const window = this.windows.get('bubble');
       if (window && !window.isDestroyed() && !window.isVisible()) {
-        // 气泡范围可能碰到前方应用，先按新范围更新层级，再把小窗交给 AppKit 显示。
-        if (process.platform === 'darwin') this.syncWindowStacking();
-        this.showWindowInactive(window);
+        // 绘制成功后仍可能在层级检查时失去宿主。
+        if (!this.showOverlayInactive('bubble')) return;
         this.cursorPositions.delete('bubble');
         this.pollCursor(true);
       }
@@ -420,10 +419,7 @@ export function withBubbles(Base) {
       if (!window || window.isDestroyed() || !this.ready.has('plugin-bubble') || !this.pluginBubbleVisible) return;
       this.positionPluginBubble(true);
       if (model.measuredRevision !== model.revision) return;
-      if (!window.isVisible()) {
-        if (process.platform === 'darwin') this.syncWindowStacking();
-        this.showWindowInactive(window);
-      }
+      if (!window.isVisible() && !this.showOverlayInactive('plugin-bubble')) return;
       this.pollCursor(true);
     }
 
