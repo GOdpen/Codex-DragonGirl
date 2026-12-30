@@ -77,19 +77,25 @@ export class ComposerOverlay {
     for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, this.onDisplayChange);
   }
 
+  // 已显示位置和待确认位置各自过期，旧位置到期时不能抹掉刚收到的第一帧。
+  expireAnchors(now) {
+    if (this.anchor && now - this.lastConfirmedAnchorAt > COMPOSER_ANCHOR_GRACE) this.anchor = null;
+    if (this.pendingAnchor && now - this.pendingAt > COMPOSER_ANCHOR_GRACE) this.pendingAnchor = null;
+  }
+
   // 两条捕获路径共用几何校验与短暂遮挡容错，连续失败暂停时立即撤下旧文字。
   acceptAnchor(message) {
     this.capturePaused = message.paused === true;
-    const candidate = validAnchor(message.anchor) ? message.anchor : null;
+    const candidate = !this.capturePaused && validAnchor(message.anchor) ? message.anchor : null;
     const now = Date.now();
-    // 交互问答和临时工具栏可能生成一次错误的远距离定位，连续两帧核验后才移动。
-    if (candidate && !candidate.obscured && this.anchor && candidate.width === this.anchor.width
-      && candidate.height === this.anchor.height && !nearComposerAnchor(this.anchor, candidate, 20)) {
-      if (!nearComposerAnchor(this.pendingAnchor, candidate, 5)) {
-        this.pendingAnchor = candidate;
-        this.layout();
-        return;
-      }
+    this.expireAnchors(now);
+    // 首次显示和超出防抖范围的位置变化都需要连续两帧确认，分辨率变化也不能跳过。
+    if (candidate && !candidate.obscured && !nearComposerAnchor(this.anchor, candidate)
+      && !nearComposerAnchor(this.pendingAnchor, candidate)) {
+      this.pendingAnchor = candidate;
+      this.pendingAt = now;
+      this.layout();
+      return;
     }
     this.pendingAnchor = null;
     const hovering = this.cursorOverOverlay();
@@ -171,6 +177,14 @@ export class ComposerOverlay {
     if (changed) {
       this.generation++;
       this.usage = this.thread = null;
+    } else {
+      // 窗口平移可以直接跟随。尺寸变化时先收起旧帧，避免将旧位置按新宽高拉伸后再跳回。
+      const before = previous.frame.physicalBounds || previous.frame;
+      const after = target.frame.physicalBounds || target.frame;
+      if (before.width !== after.width || before.height !== after.height) {
+        this.anchor = this.pendingAnchor = null;
+        this.lastConfirmedAnchorAt = 0;
+      }
     }
     this.ensureWorker(changed);
     // 先由只读账本确认当前对话。首页、远程会话和缺少日志的页面都无需采集窗口画面。
@@ -281,9 +295,7 @@ export class ComposerOverlay {
     if (!this.usage) { this.hide(); this.setStatus('waiting-data'); return; }
     if (this.capturePaused) { this.hide(); this.setStatus('paused'); return; }
     // 视频流彻底停滞时也要结束短暂的容错等待，避免在旧输入栏位置一直显示数据。
-    if (this.anchor && this.lastConfirmedAnchorAt > 0 && Date.now() - this.lastConfirmedAnchorAt > COMPOSER_ANCHOR_GRACE) {
-      this.anchor = this.pendingAnchor = null;
-    }
+    this.expireAnchors(Date.now());
     if (!this.ready || !this.window || this.window.isDestroyed() || !this.anchor) { this.hide(); this.setStatus('waiting-anchor'); return; }
     const base = composerPlacement(this.target.frame, this.anchor, screen, this.preferredWidth);
     if (!base) {
