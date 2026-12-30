@@ -77,7 +77,8 @@ export class Monitor extends EventEmitter {
     this.readings = new Map();
     this.logs = new Map();
     this.pending = new Map();
-    this.controllers = new Set();
+    // 同一路径移除再加入时编号不变，按实例撤销旧请求才能识别迟到的回复。
+    this.controllers = new Map();
     this.requestId = 0;
     this.nativeSequence = 0;
     this.appliedNativeSequence = 0;
@@ -309,7 +310,15 @@ export class Monitor extends EventEmitter {
     // 隐藏或移除实例后立即停止对应的只读查询进程。
     if (changed) {
       const homes = new Set(next.map(item => item.home));
-      for (const { home } of this.instances) if (!homes.has(home)) this.accountSessions.remove(home);
+      for (const { id, home } of this.instances) {
+        if (homes.has(home)) continue;
+        for (const [controller, owner] of this.controllers) if (owner === id) controller.abort();
+        this.accountSessions.remove(home);
+        // 只清理当前读数和刷新标记，保留历史账本。再次发现时必须重新核对账号。
+        this.readings.delete(id);
+        this.logs.delete(id);
+        this.activeAccountBatch?.results.delete(id);
+      }
     }
     this.instances = next;
     if (changed || !this.configured) {
@@ -366,7 +375,7 @@ export class Monitor extends EventEmitter {
     this.taskWorker?.postMessage({ type: 'configure', status: activityMode(this.settings), interval: this.settings.taskCheckSeconds * 1000,
       toolActions: enabledToolActions(this.settings),
       instances: this.instances.map(({ id, home }) => ({ id, home })) });
-    this.syncWaitApprovals();
+    this.syncTaskWaits();
   }
   // 系统恢复后核对遗漏的目录变化，随后沿用各会话的读取位置。
   reconcileTaskLogs() {
@@ -379,12 +388,18 @@ export class Monitor extends EventEmitter {
     try {
       for (const i of this.instances) {
         if (this.stopped) return;
+        // 遍历期间可能已隐藏后面的目录，不能再为旧列表启动日志读取。
+        if (!this.instances.some(instance => instance.id === i.id)) continue;
         // 有新鲜账户读数或接口明确未开放时，额度显示无需另外遍历会话目录。
         const reading = this.readings.get(i.id);
         if (!canUseQuotaLog(reading)
           || (reading?.quota && Date.now() - reading.quota.capturedAt <= QUOTA_FRESH_MS)) continue;
+        // 读取日志期间移除的实例不能把旧额度带回刚添加的同名目录。
+        const controller = new AbortController();
+        this.controllers.set(controller, i.id);
         const recent = await readRecentQuota(i.home).catch(() => null);
-        if (recent) {
+        this.controllers.delete(controller);
+        if (recent && !controller.signal.aborted) {
           this.logs.set(i.id, recent);
           this.publish();
         }
@@ -434,8 +449,12 @@ export class Monitor extends EventEmitter {
             continue;
           }
           const success = await this.refreshOne(instance, details);
-          results.set(instance.id, success);
-          result[success ? 'success' : 'failed']++;
+          // 主动移除的目录未完成本轮刷新，不能把旧结果留给手动刷新复用。
+          if (success == null) result.skipped++;
+          else {
+            results.set(instance.id, success);
+            result[success ? 'success' : 'failed']++;
+          }
           if (this.refreshState?.running) {
             this.refreshState = { ...this.refreshState, ...result };
             this.publish();
@@ -467,16 +486,17 @@ export class Monitor extends EventEmitter {
     if (reading.quotaUnavailable || reading.account?.type === 'apiKey' || reading.quota?.gatewayUsage)
       return { error: 'activity.unavailable' };
     const pending = this.activityRequests.get(identity);
-    if (pending) return pending;
+    if (pending && !pending.signal.aborted) return pending.request;
     const controller = new AbortController();
-    this.controllers.add(controller);
+    this.controllers.set(controller, id);
     const request = this.fetchDailyActivity(instance, identity, controller.signal);
-    this.activityRequests.set(identity, request);
+    this.activityRequests.set(identity, { request, signal: controller.signal });
     try {
       return await request;
     } finally {
       this.controllers.delete(controller);
-      this.activityRequests.delete(identity);
+      // 旧请求结束时，新目录可能已用同一账号重新查询。
+      if (this.activityRequests.get(identity)?.request === request) this.activityRequests.delete(identity);
     }
   }
   // 调用完成时同时核对实时登录、发起查询时的账户和最新快照，迟到数据不能跨账户展示。
@@ -486,13 +506,14 @@ export class Monitor extends EventEmitter {
       const { accountId, buckets } = await this.activityReader(instance.home, this.accountOptions(runtime, signal));
       const current = this.readings.get(instance.id);
       const actual = typeof accountId === 'string' && accountId ? digest(accountId) : null;
-      if (this.stopped || !this.instances.some(item => item.id === instance.id) ||
+      if (signal.aborted || this.stopped || !this.instances.some(item => item.id === instance.id) ||
           current?.identity !== identity || identity !== actual || current?.quotaUnavailable ||
           current?.account?.type === 'apiKey' || current?.quota?.gatewayUsage ||
           current?.error === defaultText('diagnostic.login'))
         return { error: 'activity.changed' };
       return { daily: normalizeDailyActivity(buckets), fetchedAt: Date.now() };
     } catch (error) {
+      if (signal.aborted) return { error: 'activity.changed' };
       const diagnostic = rpcError(error);
       return { error: diagnostic === defaultText('diagnostic.rate-limit') ? 'activity.rate-limit' : diagnostic };
     }
@@ -559,7 +580,7 @@ export class Monitor extends EventEmitter {
   async refreshOne(instance, details) {
     const prior = this.readings.get(instance.id) || {},
       controller = new AbortController();
-    this.controllers.add(controller);
+    this.controllers.set(controller, instance.id);
     const runtime = this.processes.find((p) => p.home === instance.home) || instance.processes[0];
     this.readings.set(instance.id, { ...prior, loading: true, attemptedAt: Date.now() });
     this.publish();
@@ -567,7 +588,7 @@ export class Monitor extends EventEmitter {
       const response = await this.accountReader(instance.home, {
         ...this.accountOptions(runtime, controller.signal), details,
       });
-      if (!this.instances.some((i) => i.id === instance.id) || this.stopped) return;
+      if (controller.signal.aborted || !this.instances.some((i) => i.id === instance.id) || this.stopped) return;
       const quota = normalizeQuota(response.quota);
       const quotaUnavailable = response.quotaUnavailable === true;
       if (quota?.accountId) quota.accountId = digest(quota.accountId);
@@ -612,6 +633,7 @@ export class Monitor extends EventEmitter {
       }
       return !failed;
     } catch (error) {
+      if (controller.signal.aborted) return;
       if (!this.stopped && this.instances.some((candidate) => candidate.id === instance.id)) {
         const cliUnavailable = error?.code === CLI_UNAVAILABLE;
         const diagnostic = rpcError(error);
@@ -739,18 +761,19 @@ export class Monitor extends EventEmitter {
     }
   }
 
-  // 工作线程只需知道待匹配的审批编号，不需要缓存名称或回答。
-  syncWaitApprovals() {
-    const waits = [...this.pendingWaits.values()].filter(wait => wait.event === 'approval')
-      .map(({ home, thread, request, event }) => ({ home, thread, request, event }));
-    this.taskWorker?.postMessage({ type: 'approvals', waits });
+  // 重新开启状态采集时同步已有提问和审批的标识，不下发标题、问题或回答。
+  syncTaskWaits() {
+    const tracking = activityMode(this.settings);
+    const waits = [...this.pendingWaits.values()].filter(wait => tracking || wait.event === 'approval')
+      .map(({ home, thread, turn, request, event, time }) => ({ home, thread, turn, request, event, time }));
+    this.taskWorker?.postMessage({ type: 'task-waits', waits });
   }
 
   // 列表使用进程内递增编号，旧按钮不会误删新请求。手动移除不会向 Codex 提交任何决定。
   dismissWait(id) {
     if (!this.pendingWaits.delete(id)) return;
     this.mainTaskNotices = this.mainTaskNotices.filter(task => task.waitId !== id);
-    this.syncWaitApprovals();
+    this.syncTaskWaits();
     this.emit('waits-changed');
   }
 
@@ -787,7 +810,7 @@ export class Monitor extends EventEmitter {
       if (this.waitSoundEnabled(wait.event))
         this.mainTaskNotices.push({ home: wait.home, event: wait.event, time: wait.time, waitId: id });
     }
-    if (changed || waits.some(wait => wait.event === 'approval')) this.syncWaitApprovals();
+    if (changed || waits.some(wait => wait.event === 'approval')) this.syncTaskWaits();
     if (changed) this.emit('waits-changed');
   }
 
@@ -915,7 +938,9 @@ export class Monitor extends EventEmitter {
           now - log.quota.capturedAt <= QUOTA_FRESH_MS &&
           (!r.identity || r.identity === log.account)
         )
-          quota = { ...log.quota, source: r.identity ? log.quota.source : t('monitor.session-snapshot-account-unverified') };
+          // 保留界面中的带说明快照。独立标记账号核对状态，不让桌宠靠翻译文案猜测来源。
+          quota = { ...log.quota, accountVerified: Boolean(r.identity),
+            source: r.identity ? log.quota.source : t('monitor.session-snapshot-account-unverified') };
         const stale = !quota || now - quota.capturedAt > QUOTA_FRESH_MS;
         const tasks = [...this.activeTasks.values()].filter((t) => t.home === i.id);
         return {
@@ -1041,7 +1066,7 @@ export class Monitor extends EventEmitter {
       this.taskNoticeTimer,
     ])
       clearTimeout(timer);
-    for (const c of this.controllers) c.abort();
+    for (const c of this.controllers.keys()) c.abort();
     this.accountSessions.stop();
     const apiStop = this.apiUsage?.stop();
     this.native?.kill();

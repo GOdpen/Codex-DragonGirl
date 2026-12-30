@@ -335,13 +335,19 @@ function stopStatus(keepSleep = false) {
 function syncStatus() {
   clearTimeout(statusTimer);
   const data = layout?.statusActivity, settings = layout?.appearance?.settings;
-  if (!data || !statusEnabled(settings) || !isDragonAsset(layout.asset) || layout.visible === false || document.hidden) {
+  // 采集线程重建后编号重新从头分配。只有额度的快照不属于上一轮动作序列。
+  if (!data?.turns || !statusEnabled(settings) || !isDragonAsset(layout.asset)) {
     stopStatus();
     statusCycle = null;
     return;
   }
   const now = Date.now();
   statusCycle ??= new StatusCycle(now);
+  // 暂时隐藏继续消费当前事件，释放画布和定时器。恢复显示后不得补播旧命令或召唤。
+  if (layout.visible === false || document.hidden) {
+    stopStatus();
+    return;
+  }
   if ((idleAction || idlePauseTimer) && statusCycle.hasNewFeedback(now, data, settings, !!layout.mail))
     interruptIdleAction(true);
   // 手动菜单、祷文、按压、原任务表情和换装永远先完成。

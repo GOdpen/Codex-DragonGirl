@@ -39,8 +39,35 @@ export class StatusActivity {
     }
   }
 
+  // 任务中途开启表情时，已有卡片和新通知都必须按实例、对话、轮次分别匹配。
+  applyWait(row, e) {
+    if (e.turn && row.turn !== e.turn) return;
+    // 直接通知可能没有轮次编号。仅在确实读过开工事件时，才可排除上一轮迟到的卡片。
+    if (!e.turn && row.startedAt != null && e.time < row.startedAt) return;
+    // 桌面通知与会话答复来自不同日志，答复可能先到。按轮次、类型和编号去重。
+    const request = JSON.stringify([e.event, e.request]);
+    // 即使先收到答复，也能确定本轮已经开工，恢复时不再补播眨眼。
+    row.waited = true;
+    if (e.resolved) {
+      // 多份回执跨批抵达时只推进已处理时间，避免旧记录重新打开卡片。
+      row.resolved.set(request, Math.max(row.resolved.get(request) ?? e.time, e.time));
+      if (e.event === 'question' || e.time >= row.pending.get(request)?.time) row.pending.delete(request);
+    } else {
+      // 通知和回复来自不同文件，已答复的卡片可能稍后才被扫描到。
+      const resolvedAt = row.resolved.get(request);
+      if (resolvedAt != null && (e.event === 'question' || resolvedAt >= e.time)) return;
+      // 仅保留匹配需要的标识和时间。重复读取旧通知不能倒退新审批的时间边界。
+      const time = Math.max(row.pending.get(request)?.time ?? e.time, e.time);
+      row.pending.set(request, { home: e.home, thread: e.thread, request: e.request, event: e.event, time });
+      row.tool = row.summon = null;
+    }
+    row.last = Math.max(row.last, e.time);
+  }
+
   // 按事件时间处理同批的开始、快照、等待和结束。中途开启功能只建立用量基线。
-  update(events, homes, now = Date.now()) {
+  update(events, homes, now = Date.now(), visibleWaits = []) {
+    // 同批扫描可能先读到答复、再读到本轮第一份活动。只在当前批次暂存这些边界。
+    const earlier = [...visibleWaits];
     for (const e of events.sort((a, b) => a.time - b.time)) {
       if (!e.thread || (e.source && e.source !== '主任务')) continue;
       const key = JSON.stringify([e.home, e.thread]);
@@ -49,37 +76,25 @@ export class StatusActivity {
         if (row && (!e.turn || row.turn === e.turn)) this.threads.delete(key);
         continue;
       }
+      const isWait = e.event === 'question' || e.event === 'approval';
+      if (!row && isWait) {
+        earlier.push(e);
+        continue;
+      }
       if (e.start || (!row && e.activity && e.turn)) {
         if (row?.turn !== e.turn || !row) {
           row = { id: ++this.sequence, home: e.home, turn: e.turn, since: e.time, last: e.time,
             startedAt: e.start ? e.time : null, pending: new Map(), resolved: new Map(),
             usage: e.start ? { input: 0, cached: 0, output: 0 } : null };
+          // 只为中途接入的任务恢复等待。明确的新轮次不能继承上一轮的审批。
+          if (!e.start) for (const wait of earlier) {
+            if (wait.home === e.home && wait.thread === e.thread) this.applyWait(row, wait);
+          }
           this.threads.set(key, row);
         }
       }
       if (!row || (e.turn && row.turn !== e.turn)) continue;
-      if (e.event === 'question' || e.event === 'approval') {
-        // 直接通知可能没有轮次编号。仅在确实读过开工事件时，才可排除上一轮迟到的卡片。
-        if (!e.turn && row.startedAt != null && e.time < row.startedAt) continue;
-        // 桌面通知与会话答复来自不同日志，答复可能先到。按轮次、类型和编号去重。
-        const request = JSON.stringify([e.event, e.request]);
-        // 即使先收到答复，也能确定本轮已经开工，恢复时不再补播眨眼。
-        row.waited = true;
-        if (e.resolved) {
-          // 多份回执跨批抵达时只推进已处理时间，避免旧记录重新打开卡片。
-          row.resolved.set(request, Math.max(row.resolved.get(request) ?? e.time, e.time));
-          if (e.event === 'question' || e.time >= row.pending.get(request)?.time) row.pending.delete(request);
-        } else {
-          // 通知和回复来自不同文件，已答复的卡片可能稍后才被扫描到。
-          const resolvedAt = row.resolved.get(request);
-          if (resolvedAt != null && (e.event === 'question' || resolvedAt >= e.time)) continue;
-          // 仅保留匹配需要的标识和时间。重复读取旧通知不能倒退新审批的时间边界。
-          const time = Math.max(row.pending.get(request)?.time ?? e.time, e.time);
-          row.pending.set(request, { home: e.home, thread: e.thread, request: e.request, event: e.event, time });
-          row.tool = row.summon = null;
-        }
-        row.last = Math.max(row.last, e.time);
-      }
+      if (isWait) this.applyWait(row, e);
       if (!e.activity) continue;
       // 待答期间照常更新用量基线，但不让并行工具解除等待或在恢复时补播。
       if (!row.pending.size) {
@@ -123,10 +138,12 @@ export class StatusActivity {
 
 // 同一桌宠汇总所代表的主任务；额度始终只看当前选中的实例。
 export function petStatus(snapshot, instance, separate, now = Date.now()) {
+  // 中断或关闭采集时仍可显示额度。省略轮次表，让渲染端丢弃旧线程的事件编号和冷却时间。
+  if (!snapshot) return { quota: statusQuota(instance, now) };
   // 分实例模式只统计当前目录；单角色模式汇总全部已发现的目录。
   const accepts = r => !separate || r.home === instance?.id;
-  const rows = snapshot?.rows.filter(accepts) ?? [];
-  const samples = snapshot?.samples.filter(accepts) ?? [];
+  const rows = snapshot.rows.filter(accepts);
+  const samples = snapshot.samples.filter(accepts);
   return {
     turns: rows.map(({ id, since, output, started }) => ({ id, since, output, started })),
     level: loadLevel(rows.length, samples),

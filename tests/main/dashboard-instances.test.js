@@ -158,3 +158,37 @@ test('单角色跟随 B 时保留 A 的三条提醒，修改别名、重名和�
     Companion.registry.delete(primary);
   }
 });
+
+// 用真实的状态汇总器和无窗口接收器检查任务线程重启、独立额度和分实例隔离。
+test('任务线程中断清除动作编号但保留额度，重启后接受从头计数的新命令', () => {
+  const now = Date.now();
+  const settings = normalizeSettings({ mode: 'follow', multiplePets: true, statusCommand: true, statusCircles: true });
+  const instance = { id: 'a', quota: { capturedAt: now, buckets: [
+    { id: 'codex', windows: [{ minutes: 10080, remaining: 12 }] },
+  ] } };
+  const dashboard = Object.assign(Object.create(Dashboard.prototype), {
+    monitor: { settings }, latest: { instances: [instance] },
+  });
+  const layouts = [];
+  const pet = {
+    instanceId: 'a',
+    // 只截取本次分发的匿名字段，不创建窗口。
+    sendCharacterLayout() { layouts.push(this.statusActivity); },
+  };
+  // 另一实例的命令时间更新，也不能被投递给当前角色。
+  const snapshot = id => ({ samples: [], rows: ['a', 'b'].map((home, i) => ({
+    id: id + i, home, since: now, output: 0,
+    tool: { id: id + i + 2, turn: id + i, time: now + i, actions: ['command'] },
+  })) });
+  dashboard.statusActivity = snapshot(70);
+  dashboard.syncStatus(pet);
+  assert.equal(layouts.at(-1).tool.id, 72);
+  dashboard.statusActivity = null;
+  dashboard.syncStatus(pet);
+  assert.equal(layouts.at(-1).quota.remaining, 12);
+  assert.equal(layouts.at(-1).turns, undefined, '中断必须与空闲的任务快照可区分');
+  dashboard.statusActivity = snapshot(1);
+  dashboard.syncStatus(pet);
+  assert.equal(layouts.at(-1).tool.id, 3);
+  assert.deepEqual(layouts.at(-1).turns.map(t => t.id), [1]);
+});

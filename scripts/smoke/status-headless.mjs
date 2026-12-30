@@ -986,6 +986,48 @@ try {
     window.layout(window.model);
   });
   assert.deepEqual(await sizes(), [[0,0,true],[0,0,true],[0,0,true]]);
+  // 快速隐藏再显示时，旧命令和隐藏期间收到的命令都不能重新播放。
+  const visibility = await page.evaluate(() => {
+    const m = window.model;
+    const now = Date.now();
+    const rain = document.getElementById('code-rain');
+    window.layout({ ...m, statusActivity: null });
+    // 使用全新的任务轮次，排除上一段静态绘制测试的冷却影响。
+    m.statusActivity = { level: 0, turns: [{ id: 10, since: now }],
+      tool: { id: 11, turn: 10, time: now, actions: ['command'] } };
+    window.layout(m);
+    const states = [!rain.hidden];
+    window.layout({ ...m, visible: false });
+    states.push(!rain.hidden);
+    window.layout(m);
+    states.push(!rain.hidden);
+    m.statusActivity.tool.id++;
+    window.layout({ ...m, visible: false });
+    window.layout(m);
+    states.push(!rain.hidden);
+    return states;
+  });
+  assert.deepEqual(visibility, [true, false, false, false], '隐藏和重显不能重播旧命令');
+  // 同一任务后续的新命令仍能正常启动，避免以永久停用解决重播。
+  await page.clock.runFor(12000);
+  await page.evaluate(() => {
+    const m = window.model;
+    m.statusActivity.tool = { id: 13, turn: 10, time: Date.now(), actions: ['command'] };
+    window.layout(m);
+  });
+  assert.equal(await page.locator('#code-rain').isVisible(), true);
+  // 采集线程退出期间仅同步额度，新线程从较小的编号开始，不能被旧的去重记录挡住。
+  const restarted = await page.evaluate(() => {
+    const m = window.model;
+    const rain = document.getElementById('code-rain');
+    window.layout({ ...m, statusActivity: { quota: { remaining: 22 } } });
+    const stopped = rain.hidden;
+    const now = Date.now();
+    window.layout({ ...m, statusActivity: { level: 0, turns: [{ id: 1, since: now }],
+      tool: { id: 2, turn: 1, time: now, actions: ['command'] } } });
+    return [stopped, !rain.hidden];
+  });
+  assert.deepEqual(restarted, [true, true], '采集重启后要接受新编号');
   await metrics.detach();
   assert.deepEqual(errors,[]);
   console.log('状态表情无头验收通过');

@@ -7,6 +7,7 @@ import test from 'node:test';
 import { readAccount, readAccountActivity } from '../../src/core/rpc.js';
 import { Monitor } from '../../src/main/monitor.js';
 import { normalizeSettings } from '../../src/core/settings.js';
+import { statusQuota } from '../../src/shared/status-expressions.js';
 
 const server = fileURLToPath(new URL('../fixtures/quota-server.mjs', import.meta.url));
 
@@ -191,4 +192,81 @@ test('多开时额度和官方活动共用四个进程名额，空闲最多两�
   assert.deepEqual([...sessions.entries.keys()], homes.slice(0, 2));
   sessions.stop();
   await t.waitFor(() => assert.equal(sessions.live, 0));
+});
+
+// 重新发现时，界面可以标注未核对的旧日志，角色没有文字提示，不能把它当成当前登录的周额度。
+test('重新登录前不按未经核对的会话快照绘制黑眼圈，同一账号确认后才启用', async t => {
+  const { monitor } = await fixture(t);
+  const quota = { capturedAt: Date.now(), source: '会话快照',
+    buckets: [{ id: 'codex', windows: [{ minutes: 10080, remaining: 1 }] }] };
+  monitor.logs.set('test', { account: 'previous', quota });
+  const initial = monitor.snapshot().instances[0];
+  assert.ok(initial.quota);
+  assert.equal(statusQuota(initial), null);
+  monitor.readings.set('test', { identity: 'new' });
+  assert.equal(statusQuota(monitor.snapshot().instances[0]), null);
+  monitor.readings.set('test', { identity: 'previous' });
+  assert.equal(statusQuota(monitor.snapshot().instances[0]).remaining, 1);
+});
+
+// 只发现临时目录，隔离账本和通知线程，保留查询队列与目录增删逻辑。
+async function discoverFixture(monitor, home) {
+  monitor.configureLedger = () => {};
+  monitor.startTaskWorker = () => {};
+  monitor.settings = normalizeSettings({ manualHomes: [home], refreshSeconds: 3600 });
+  await monitor.discover();
+  assert.equal(monitor.instances.length, 1);
+  return monitor.instances[0];
+}
+
+// 已取消的请求不能让恢复的账号长时间显示刷新中。
+test('额度请求中隐藏再恢复目录，下一轮可立即读取', async t => {
+  const { home, monitor, options } = await fixture(t);
+  const instance = await discoverFixture(monitor, home);
+  const original = monitor.accountReader;
+  // 让假服务保持挂起，直到实例发现流程主动回收它。
+  monitor.accountReader = (directory, config) =>
+    readAccount(directory, { ...config, ...options, prefixArgs: [server, 'hang'] });
+  const running = monitor.refresh();
+  await t.waitFor(async () => assert.ok((await history(home)).some(row => row.method === 'account/read')));
+  monitor.settings = { ...monitor.settings, hiddenHomes: [instance.home] };
+  await monitor.discover();
+  assert.equal(monitor.instances.length, 0);
+  await running;
+  monitor.accountReader = original;
+  monitor.settings = { ...monitor.settings, hiddenHomes: [] };
+  await monitor.discover();
+  assert.equal(Boolean(monitor.snapshot().instances[0].loading), false);
+  assert.equal((await monitor.refresh()).success, 1);
+  assert.equal((await history(home)).filter(row => row.args).length, 2);
+});
+
+// 已移除的目录重新出现时，仍在返回途中的旧结果不能写进新一轮。
+test('重新发现同名目录后忽略迟到的额度和每日活动', async t => {
+  const { home, monitor } = await fixture(t);
+  const instance = await discoverFixture(monitor, home);
+  await monitor.refresh();
+  const { identity } = monitor.readings.get(instance.id);
+  const delayed = Promise.withResolvers();
+  // 替身忽略取消信号，每日活动返回上次的账号，额度返回一份将耗尽的旧周额度。
+  monitor.accountReader = async () => {
+    await delayed.promise;
+    return { account: { type: 'chatgpt' }, errors: {}, quota: { accountId: 'old',
+      rateLimits: { secondary: { usedPercent: 99, windowDurationMins: 10080 } } } };
+  };
+  monitor.activityReader = async () => {
+    await delayed.promise;
+    return { accountId: instance.home, buckets: [{ startDate: '2026-01-01', tokens: 99 }] };
+  };
+  const active = monitor.readDailyActivity({ id: instance.id, identity });
+  const running = monitor.refresh(true);
+  monitor.settings = { ...monitor.settings, hiddenHomes: [instance.home] };
+  await monitor.discover();
+  monitor.settings = { ...monitor.settings, hiddenHomes: [] };
+  await monitor.discover();
+  delayed.resolve();
+  const [activity, result] = await Promise.all([active, running]);
+  assert.deepEqual([activity.error, result.success], ['activity.changed', 0]);
+  assert.equal(Boolean(monitor.readings.get(instance.id)?.loading), false);
+  assert.notEqual(monitor.readings.get(instance.id)?.quota?.buckets[0].windows[0].remaining, 1);
 });

@@ -79,7 +79,9 @@ export function activityMode(settings) {
 
 // 各套餐统一读取当前实例的周额度。缺少周窗口时隐藏，不用短期额度代替。
 export function statusQuota(instance, now = Date.now()) {
-  if (!instance || instance.stale || instance.quotaUnavailable || instance.quota?.gatewayUsage || instance.account?.type === 'apiKey') return null;
+  // 目录刚恢复时可先读到上次会话的日志，账号尚未匹配前不能把它画在当前角色上。
+  if (!instance || instance.stale || instance.quotaUnavailable || instance.quota?.accountVerified === false ||
+      instance.quota?.gatewayUsage || instance.account?.type === 'apiKey') return null;
   const buckets = instance.quota?.buckets ?? [];
   const bucket = buckets.find(b => b.id === 'codex');
   const win = bucket?.windows?.find(w => w.minutes === 10080);
