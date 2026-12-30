@@ -80,11 +80,65 @@ test('macOS 根据原生窗口层级纠正被宿主遮挡的气泡', (t) => {
   assert.deepEqual(calls, [[3, 'topmost', true, 'normal', 1], [3, 'above', 'window:2:0']]);
 });
 
+// 测量回执可能先于渲染帧。连点时只允许最新内容显示，不能重放已收起的语录。
+test('连续轻点后等待当前额度绘制，拒绝旧语录和过期回执', (t) => {
+  const { pet, calls } = fixture(t, null);
+  const bubble = pet.windows.get('bubble');
+  let visible = false;
+  bubble.isVisible = () => visible;
+  bubble.showInactive = () => { visible = true; calls.push(['show', pet.bubbleModel.text]); };
+  Object.assign(pet, {
+    ready: new Set(['bubble']), visible: true, state: { speechEnabled: true },
+    appearance: { settings: { pinnedBubble: true }, pack: { id: 'example', dialogue: { chat: ['旧语录'] } } },
+    dialogueCounts: new Map(), cursorPositions: new Map(),
+    bubbleModel: { showId: 0, revision: 0, measuredRevision: -1, typingId: null, maxWidth: 242, maxHeight: 204 },
+    delegate: { bubbleFor: () => '本轮额度' },
+    positionBubble() {}, setInteractive() {}, pollCursor() {},
+    hideWindow() { visible = false; },
+  });
+  // 分开发出测量和绘制回执，以便在两次回执之间改变显示状态。
+  const measure = revision => pet.resizeBubble({ revision, width: 242, height: 204 });
+  pet.toggleBubble();
+  measure(1);
+  pet.presentBubble(1);
+  assert.ok(visible);
+  pet.toggleBubble();
+  assert.equal(pet.bubbleModel.text, '旧语录');
+  measure(2);
+  pet.toggleBubble();
+  assert.equal(visible, false);
+  pet.toggleBubble();
+  assert.equal(pet.bubbleModel.showId, 2);
+  measure(3);
+  assert.equal(visible, false, '排版后还没有新帧，不能打开原生窗口');
+  pet.presentBubble(2);
+  assert.equal(visible, false);
+  pet.showBubble('最新额度', 'usage');
+  pet.presentBubble(3);
+  measure(3);
+  assert.equal(visible, false);
+  measure(4);
+  pet.suppressedByFollow = true;
+  pet.presentBubble(4);
+  assert.equal(visible, false);
+  pet.suppressedByFollow = false;
+  pet.visible = false;
+  pet.presentBubble(4);
+  assert.equal(visible, false);
+  pet.visible = true;
+  pet.presentBubble(4);
+  pet.presentBubble(4);
+  assert.deepEqual(calls, [['show', '本轮额度'], ['show', '最新额度']]);
+  pet.hideBubble();
+  pet.presentBubble(4);
+  assert.equal(visible, false);
+});
+
 // 先根据气泡的范围选层级，原生显示返回后再纠正 AppKit 自己做的排序。
 test('macOS 气泡完成测量后在原生显示前后同步层级', (t) => {
   const { pet, calls } = fixture(t, [2, 1], 'darwin');
   const bubble = pet.windows.get('bubble');
-  pet.bubbleVisible = true;
+  pet.visible = pet.bubbleVisible = true;
   pet.bubbleModel = { revision: 1, measuredRevision: -1, maxWidth: 300, maxHeight: 200 };
   pet.cursorPositions = new Map();
   pet.positionBubble = () => {};
@@ -93,6 +147,8 @@ test('macOS 气泡完成测量后在原生显示前后同步层级', (t) => {
   bubble.isVisible = () => false;
   bubble.showInactive = () => calls.push(['show']);
   pet.resizeBubble({ revision: 1, width: 250, height: 180 });
+  assert.deepEqual(calls, []);
+  pet.presentBubble(1);
   assert.deepEqual(calls, [['stack', false], ['show'], ['stack', true]]);
 });
 

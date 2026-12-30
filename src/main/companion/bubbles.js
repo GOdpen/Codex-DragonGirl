@@ -286,8 +286,16 @@ export function withBubbles(Base) {
       ) return;
       this.bubbleModel.measuredRevision = measurement.revision;
       this.positionBubble(true);
+    }
+
+    // 排版完成时原生窗口可能还保留上次的语录，等当前内容绘制后再显示。
+    presentBubble(revision) {
+      // 等待绘制期间可能切换了跟随窗口，隐藏的角色不能单独弹出气泡。
+      if (!this.visible || this.suppressedByFollow || !this.bubbleVisible || this.stopping ||
+          !Number.isSafeInteger(revision) || revision !== this.bubbleModel.revision ||
+          revision !== this.bubbleModel.measuredRevision) return;
       const window = this.windows.get('bubble');
-      if (this.bubbleVisible && !window.isVisible()) {
+      if (window && !window.isDestroyed() && !window.isVisible()) {
         // 气泡范围可能碰到前方应用，先按新范围更新层级，再把小窗交给 AppKit 显示。
         if (process.platform === 'darwin') this.syncWindowStacking();
         this.showWindowInactive(window);
@@ -331,7 +339,9 @@ export function withBubbles(Base) {
       // 原生窗口位置不变时不重复定位，避免在透明窗口上制造无意义的重绘与位置回跳。
       if (RECT_KEYS.some(key => current[key] !== layout.bounds[key]))
         window.setBounds(layout.bounds, false);
-      if (notify) window.webContents.send('dg:bubble', this.bubbleModel);
+      if (notify) window.webContents.send('dg:bubble', {
+        ...this.bubbleModel, pendingShow: this.bubbleVisible && !window.isVisible(),
+      });
     }
 
     // 首次使用插件时才创建独立透明窗口，系统气泡与其他实例均无需额外渲染进程。

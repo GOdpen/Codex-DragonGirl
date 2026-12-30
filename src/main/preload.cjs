@@ -86,6 +86,7 @@ contextBridge.exposeInMainWorld(
     onPrayerWave: (listener) => subscribe('dg:prayer-wave', listener),
     prayerWaveFinished: () => ipcRenderer.send('dg:prayer-wave-finished'),
     measureBubble: (measurement) => ipcRenderer.send('dg:bubble-measured', measurement),
+    bubblePainted: (revision) => ipcRenderer.send('dg:bubble-painted', revision),
     assetError: () => ipcRenderer.send('dg:asset-error'),
     onCursor: (listener) => subscribe('dg:cursor', listener),
     // 轻戳事件来自主进程的手势判定，渲染层只订阅固定通道。
