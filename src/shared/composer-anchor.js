@@ -13,6 +13,8 @@ const mean = samples.reduce((sum, point) => sum + point.value, 0) / samples.leng
 for (const point of samples) point.value -= mean;
 const templateEnergy = samples.reduce((sum, point) => sum + point.value ** 2, 0);
 const SCALES = [1, 0.9, 1.1, 0.8, 1.25, 0.7, 1.4, 1.6, 1.8, 2, 2.25, 2.5, 0.85, 0.75, 0.65, 0.6, 0.95, 1.15, 2.8, 3];
+// 发送按钮中心相对麦克风的最远距离，同时用于区分左右工具栏。
+const MAX_ACTION_OFFSET = 48;
 
 // 转成亮度后只分析输入栏形状，明暗主题的反相图案使用同一个检测模板。
 function luminance({ data, width, height }) {
@@ -93,21 +95,30 @@ function ringAt(image, x, y, microphone) {
   return { x, y, score: contrast + hits * 8 - outside * 12 };
 }
 
-// 只沿麦克风所在的工具栏查找圆环，并优先校验同一工具栏上已确认的圆环位置。
-function locateRing(image, microphone, previous) {
-  const { x, y, scale } = microphone;
+// 只沿指定麦克风所在的工具栏查找圆环，在给定区间内选择轮廓最清晰的位置。
+function strongestRing(image, microphone, left, right) {
+  const { y, scale } = microphone;
   let best = null;
-  const left = Math.max(9 * scale, x - 520 * scale);
-  const expected = previous && sameMicrophone(previous, microphone) ? previous.right + 11 * previous.scale : null;
-  for (let column = Math.round(x - 36 * scale); column >= left; column--) {
+  for (let column = Math.floor(right); column >= left; column--) {
     for (let row = Math.round(y - 2 * scale); row <= y + 2 * scale; row++) {
       const ring = ringAt(image, column, row, microphone);
-      if (!ring) continue;
-      const priority = ring.score + (expected !== null && Math.abs(ring.x - expected) <= 6 * scale ? 1000 : 0);
-      if (!best || priority > best.priority) best = { ...ring, priority };
+      if (ring && (!best || ring.score > best.score)) best = ring;
     }
   }
   return best;
+}
+
+// 两栏分别优先复核上次圆环附近的像素，稳定帧无需为每栏扫描所有模型名长度。
+function locateRing(image, microphone, previous) {
+  const { x, scale } = microphone;
+  const left = Math.max(9 * scale, x - 520 * scale), right = Math.round(x - 36 * scale);
+  const prior = [previous, previous?.side].find(anchor => sameMicrophone(anchor, microphone));
+  if (prior) {
+    const expected = prior.right + 11 * prior.microphone.scale;
+    const near = strongestRing(image, microphone, Math.max(left, expected - 6 * scale), Math.min(right, expected + 6 * scale));
+    if (near) return near;
+  }
+  return strongestRing(image, microphone, left, right);
 }
 
 // 直接测量模型名的可见文字高度，用字形中心对齐文字而不是用圆环的外框中心猜测。
@@ -129,7 +140,7 @@ function modelTextCenter(image, ring, microphone) {
 // 低分辨率下麦克风可能变成几条细笔画，右侧圆形发送/语音按钮提供额外的工具栏证据。
 function hasActionButton(image, microphone) {
   const { x, y, scale, background } = microphone;
-  for (let center = Math.round(x + 25 * scale); center <= x + 48 * scale; center++) {
+  for (let center = Math.round(x + 25 * scale); center <= x + MAX_ACTION_OFFSET * scale; center++) {
     for (let row = Math.round(y - 2 * scale); row <= y + 2 * scale; row++) {
       let inside = 0, outside = 0;
       for (let i = 0; i < 12; i++) {
@@ -192,16 +203,18 @@ function addCandidate(candidates, match) {
   if (candidates.length > 6) candidates.pop();
 }
 
-// 将麦克风和圆环的组合转换成右对齐锚点；没有两个可信控件时不返回猜测坐标。
-function validateCandidates(image, candidates, previous) {
-  for (const microphone of candidates) {
-    if (!hasActionButton(image, microphone) && !(sameMicrophone(previous, microphone) && microphone.score >= 0.82)) continue;
-    const ring = locateRing(image, microphone, previous);
-    if (!ring) continue;
-    const available = availableSpace(image, ring, microphone);
-    if (available) return available;
-  }
-  return null;
+// 主对话位于子代理左边，只有圆环在最左侧发送按钮之前的工具栏才可能是主栏。
+function primaryComposer(anchors, actionLimit, previous) {
+  anchors.sort((a, b) => b.microphone.score - a.microphone.score);
+  const main = anchors.find(anchor => anchor.right <= actionLimit);
+  if (!main) return null;
+  // 主栏被整块遮住时，不能把已知的子代理当成独立对话。旧帧过期后沿用采样端的重新识别逻辑。
+  const priorSide = previous?.side;
+  if (sameMicrophone(priorSide, main.microphone) && Math.abs(priorSide.right - main.right) <= 6 * main.scale) return null;
+  // 只在当前采样端保留右栏几何，不传递给主进程，也不保留图像或更早的帧。
+  const side = anchors.find(anchor => anchor.right > actionLimit);
+  if (side) main.side = { microphone: side.microphone, right: side.right };
+  return main;
 }
 
 // 部分窗口捕获方式还会包含鼠标穿透的悬浮窗。只在捕获的形状和自己绘制的字形吻合时忽略这些像素。
@@ -253,23 +266,10 @@ export function detectComposerAnchor(frame, previous = null, overlay = null) {
   if (width < 240 || height < 40 || (pixels ? pixels.length !== width * height : data?.length !== width * height * 4)) return null;
   const image = { width, height, pixels: pixels || luminance(frame) };
   removeCapturedLabel(image, previous, overlay);
-  let obscured = null;
-  if (previous?.microphone) {
-    const { x, y, scale } = previous.microphone, candidates = [];
-    for (let row = Math.round(y - 4); row <= y + 4; row++)
-      for (let column = Math.round(x - 4); column <= x + 4; column++) {
-        const match = microphoneAt(image, column, row, scale);
-        if (match) addCandidate(candidates, match);
-      }
-    const found = validateCandidates(image, candidates, previous);
-    if (found) return found;
-    // 鼠标箭头遮住圆环边缘时，仍能确认同一位置的麦克风与发送按钮；仅提供给主进程的悬停保持判断。
-    const microphone = candidates.find(match => sameMicrophone(previous, match) && hasActionButton(image, match)
-      && partiallyVisibleRing(image, previous, match));
-    if (microphone) obscured = { ...previous, microphone, obscured: true };
-  }
+  // 子代理展开时可能恰好占据旧麦克风的位置。先用上次的比例检查整条工具栏，不能只看旧坐标。
   const scales = previous?.scale ? [...new Set([previous.scale, ...SCALES])] : SCALES;
-  let best = null;
+  const anchors = [];
+  let obscured = null, actionLimit = Infinity;
   for (const scale of scales) {
     const candidates = [];
     const firstY = Math.max(Math.ceil(10 * scale), Math.floor(height - 105 * scale));
@@ -281,9 +281,25 @@ export function detectComposerAnchor(frame, previous = null, overlay = null) {
         const match = microphoneAt(image, x, y, scale);
         if (match) addCandidate(candidates, match);
       }
-    const found = validateCandidates(image, candidates, previous);
-    if (found && (!best || found.microphone.score > best.microphone.score)) best = found;
-    if (best?.microphone.score >= 0.94) return best;
+    for (const microphone of candidates) {
+      const tracked = sameMicrophone(previous, microphone);
+      const action = hasActionButton(image, microphone);
+      if (!action && !(tracked && microphone.score >= 0.82)) continue;
+      const ring = locateRing(image, microphone, previous);
+      // 发送按钮或已跟踪的圆环仍能界定主栏。只有麦克风时不参与分栏，缺少圆环时不更新位置。
+      if (action || ring) actionLimit = Math.min(actionLimit, microphone.x + MAX_ACTION_OFFSET * scale);
+      if (ring) {
+        const found = availableSpace(image, ring, microphone);
+        if (found) anchors.push(found);
+      } else if (tracked && action && partiallyVisibleRing(image, previous, microphone)) {
+        // 保留原来的悬停容错，遮挡不能让主栏跳到子代理，也不能无限延长普通漏帧。
+        obscured = { ...previous, microphone, obscured: true };
+      }
+    }
+    // 同一比例的各栏都已检查，稳定帧只需扫描一个比例。
+    if (anchors.some(anchor => anchor.right <= actionLimit &&
+      (sameMicrophone(previous, anchor.microphone) || anchor.microphone.score >= 0.94))) break;
   }
-  return best || obscured;
+  // 旧位置若已落在新主栏右侧，悬停容错也不能把它继续当作主栏。
+  return primaryComposer(anchors, actionLimit, previous) || (obscured?.right <= actionLimit ? obscured : null);
 }

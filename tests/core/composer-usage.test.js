@@ -12,7 +12,7 @@ import { ConversationUsage, findConversationLog, readDesktopThread, threadFromDe
 import { normalizeSettings } from '../../src/core/settings.js';
 import { composerUsageText } from '../../src/shared/presentation.js';
 import { composerPlacement, placeComposerWindow, stabilizeComposerAnchor, COMPOSER_ANCHOR_GRACE, COMPOSER_LEFT_SHIFT, COMPOSER_UP_SHIFT } from '../../src/shared/composer-placement.js';
-import { detectComposerAnchor } from '../../src/shared/composer-anchor.js';
+import { detectComposerAnchor, normalizedComposerAnchor } from '../../src/shared/composer-anchor.js';
 import { observeWindowsComposer } from '../../src/workers/windows-composer.js';
 
 const first = '01a2a111-1111-7111-8111-111111111111';
@@ -248,7 +248,7 @@ test('输入栏小窗受系统最小尺寸限制时保留字形对齐与测量�
 function toolbar(scale, modelWidth, dark = false, labelShift = 0, hover = false, options = {}) {
   const width = Math.round(1040 * scale), height = Math.round(125 * scale), bg = dark ? 32 : 255, fg = dark ? 230 : 25;
   const data = new Uint8ClampedArray(width * height * 4);
-  const micX = 950, y = 87, ringX = micX - modelWidth - 43;
+  const micX = options.micX ?? 950, y = options.y ?? 87, ringX = micX - modelWidth - 43;
   // 使用四倍采样生成任意缩放下的抗锯齿胶囊、麦克风底座和空心圆环。
   function draw(left, right, top, bottom, ink, shape) {
     for (let py = Math.max(0, Math.floor(top * scale)); py < Math.min(height, Math.ceil(bottom * scale)); py++)
@@ -287,6 +287,60 @@ function toolbar(scale, modelWidth, dark = false, labelShift = 0, hover = false,
   if (hover) draw(ringX - 40, ringX - 25, y - 6, y + 12, fg, (x, row) => x - (ringX - 40) < row - y + 7);
   return { width, height, data, ringX };
 }
+
+// 无界面夹具：在同一帧拼合主对话和右侧子代理的完整工具栏，两栏的圆环可分别遮挡。
+function splitToolbar(scale, dark, main = {}, child = {}) {
+  const left = toolbar(scale, 90, dark, 0, false, { micX: 490, ...main });
+  const right = toolbar(scale, 110, dark, 0, false, { y: 82, ...child });
+  const cut = Math.round(560 * scale);
+  for (let y = 0; y < left.height; y++) {
+    const start = (y * left.width + cut) * 4;
+    left.data.set(right.data.subarray(start, (y + 1) * left.width * 4), start);
+  }
+  return left;
+}
+
+// 无界面回归：子代理的麦克风更靠上，或恰好占据展开前的位置，都不能抢走主会话的用量。
+test('展开子代理后输入栏用量跟随主对话，收起后恢复单栏', () => {
+  for (const [scale, dark] of [[1, false], [1.5, true]]) {
+    const single = toolbar(scale, 90, dark);
+    const original = detectComposerAnchor(single);
+    assert.ok(original, '单栏必须先能定位');
+    const split = splitToolbar(scale, dark);
+    const fresh = detectComposerAnchor(split);
+    assert.ok(fresh && Math.abs(fresh.right - (split.ringX - 11) * scale) < 6 * scale, '双栏首帧应选左侧主对话');
+    const opened = detectComposerAnchor(splitToolbar(scale, dark, {}, { y: 87 }), original);
+    assert.ok(opened && Math.abs(opened.right - fresh.right) <= 2, '不能把原位置上的子代理当成主对话');
+    const closed = detectComposerAnchor(single, opened);
+    assert.ok(closed && Math.abs(closed.right - original.right) <= 2, '收起面板后应恢复单栏定位');
+  }
+});
+
+// 无界面回归：连续两帧误定位就会越过主进程的位置确认，需从识别端阻止跨栏切换。
+test('主栏与子代理交替遮挡时，短时保留主栏位置，超时收起', () => {
+  const split = splitToolbar(1, false);
+  const main = detectComposerAnchor(splitToolbar(1, false, {}, { hideRing: true }));
+  assert.ok(main);
+  const previous = detectComposerAnchor(split, main);
+  assert.ok(previous && previous.right === main.right);
+  const { width, height, data } = split;
+  const original = normalizedComposerAnchor(previous, width, 680, height);
+  assert.equal(Object.hasOwn(original, 'side'), false, '右栏几何不进入主进程消息');
+  // 用 Windows 兼容采样的灰度格式逐帧遮住不同控件，最后遮住整个主栏。
+  const pixels = Uint8Array.from({ length: width * height }, (_, i) => data[i * 4]);
+  for (const [start, end] of [[348, 366], [480, 500], [507, 544], [0, 560]]) {
+    const covered = pixels.slice();
+    for (let y = 0; y < height; y++) covered.fill(255, y * width + start, y * width + end);
+    const found = detectComposerAnchor({ width, height, pixels: covered }, previous);
+    const missing = normalizedComposerAnchor(found, width, 680, height);
+    assert.ok(!missing || missing.obscured, `遮住主栏 ${start}–${end} 时不能改用子代理的圆环`);
+    assert.equal(stabilizeComposerAnchor(original, missing, false, 1000, 1500), original);
+    assert.equal(stabilizeComposerAnchor(original, missing, false, 1000, 1001 + COMPOSER_ANCHOR_GRACE), null);
+  }
+  // 旧帧过期后只剩主栏麦克风和发送按钮时，也不能仅凭完整的子代理工具栏显示用量。
+  assert.equal(detectComposerAnchor(splitToolbar(1, false, { hideRing: true })), null);
+  assert.equal(detectComposerAnchor(split, previous).right, main.right);
+});
 
 // 将相同工具栏按 Windows 桥的二进制格式分块发送，核对跨管道边界的尺寸与坐标。
 test('Windows 灰度采样复用同一进程，拆分和缩放后仍能定位输入栏', async t => {
