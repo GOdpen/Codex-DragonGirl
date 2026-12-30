@@ -27,6 +27,7 @@ export class SpawnActivity {
 // 只保留动作类别。忽略工具参数、字符串中的示例以及未知条件分支。
 function toolAction(name) {
   if (typeof name !== 'string') return;
+  if (name === 'image_gen__imagegen' || name === 'imagegen') return 'paint';
   if (name === 'web__run') return 'search';
   if (name?.startsWith('mcp__cua_repl__')) return name === 'mcp__cua_repl__js' ? 'computer' : null;
   if (name === 'exec_command' || name?.startsWith('mcp__')) return 'command';
@@ -125,13 +126,68 @@ export function confirmedAction(item) {
   return null;
 }
 
+// 只看协议里的事件类型和工具名。compacted 里的历史消息、提示词和图片内容都不参与判定。
+function creativeEvent({type, payload:p}) {
+  if (type === 'compacted') return { name:'compact' };
+  if (type === 'response_item') {
+    if (['compaction','compaction_summary','context_compaction'].includes(p.type)) return { name:'compact', id:p.id };
+    if (p.type === 'image_generation_call') return { name:'paint', id:p.id };
+    if (['function_call','custom_tool_call'].includes(p.type) && (!p.namespace || p.namespace === 'image_gen')
+        && toolAction(p.name) === 'paint') return { name:'paint', id:p.call_id, start:true };
+  }
+  if (type !== 'event_msg') return;
+  if (p.type === 'context_compacted') return { name:'compact' };
+  if (p.type === 'image_generation_begin' || p.type === 'image_generation_end')
+    return { name:'paint', id:p.call_id, start:p.type === 'image_generation_begin' };
+  if (!['item_started','item_completed'].includes(p.type)) return;
+  const item = p.item, start = p.type === 'item_started';
+  if (item?.type === 'ContextCompaction') return { name:'compact', id:item.id, start };
+  if (item?.type === 'ImageGeneration' || (item?.type === 'Extension' && item.kind === 'image_gen.generation'))
+    return { name:'paint', id:item.id, start };
+}
+
 // 一次 exec 只展示一个动作。开始没有候选时，允许在五秒内按完成事件补一次。
 export class ToolActivity {
   helpers = new Map();
   calls = [];
 
-  read(event, time, enabled) {
+  creativeIds = new Set();
+
+  // 同一次操作可能同时写入原生事件、兼容事件和结果。跨轮次不保留调用编号。
+  creative({name,id,start}, time, turn, enabled) {
+    if (turn !== this.turn) {
+      this.turn = turn;
+      this.creativeIds.clear();
+      this.compacting = false;
+      this.compactedAt = undefined;
+    }
+    const key = typeof id === 'string' && id.length > 0 && id.length <= 256 ? name + ':' + id : null;
+    let duplicate = key && this.creativeIds.has(key);
+    if (key && !duplicate) {
+      if (this.creativeIds.size >= 64) this.creativeIds.delete(this.creativeIds.values().next().value);
+      this.creativeIds.add(key);
+    }
+    // 压缩摘要和旧版回执没有共同的调用编号，用本轮开始标记和相邻回执配对。
+    if (name === 'compact') {
+      if (start && !duplicate) this.compacting = true;
+      if (!start) {
+        duplicate ||= this.compacting || Math.abs(time - this.compactedAt) < 2000;
+        this.compacting = false;
+        this.compactedAt = time;
+      }
+    }
+    return duplicate || (enabled && !enabled.has(name)) ? [] : [name];
+  }
+
+  read(event, time, enabled, turn) {
     const p = event.payload;
+    if (!p || typeof p !== 'object') return [];
+    const creative = creativeEvent(event);
+    if (creative) {
+      const item = p.item ?? p;
+      if (item.failure || ['failed','cancelled','canceled','incomplete'].includes(item.status)) return [];
+      return this.creative(creative,time,turn,enabled);
+    }
     if (event.type === 'response_item') {
       if (p.type === 'function_call' && p.namespace === 'mcp__cua_repl')
         return p.name === 'js' && (!enabled || enabled.has('computer')) ? ['computer'] : [];

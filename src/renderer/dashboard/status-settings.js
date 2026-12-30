@@ -5,8 +5,8 @@ import { dragonHairstyle, dragonOutfit, dragonEyeTone } from '../../shared/drago
 import { loadDragonPortrait, tintedDragonPortrait } from '../dragon-portrait.js';
 import { paintStatus, paintCodeRain } from '../status-art.js';
 import { prayerHandLayer } from '../status-material.js';
-import { summonArt, paintSummon } from '../status-summon.js';
-import { DURATIONS } from '../../shared/status-cycle.js';
+import { summonArt, paintSummon, SUMMON_TOP, SUMMON_WIDTH } from '../status-summon.js';
+import { DURATIONS, canCloseEyes } from '../../shared/status-cycle.js';
 import { t } from '../../shared/i18n.js';
 
 const element = (type, key, className) => {
@@ -50,7 +50,7 @@ export function previewFrame(name, time, closed = true) {
   const start = 0;
   if (name === 'sweat') return { sweat:start, sweatIntensity:Math.min(1,time/2200) };
   if (name === 'think' && time >= DURATIONS.think) return { pose: { name:'idea', start:DURATIONS.think } };
-  return { pose: { name, start, closed: closed && (name === 'think' || name === 'command') } };
+  return { pose: { name, start, closed: closed && canCloseEyes(name) } };
 }
 
 // 整个设置页共用一个预览窗口，关闭或切换角色时作废未完成的解码请求。
@@ -75,17 +75,19 @@ function makePreview(getSettings) {
   function cancel() {
     sequence++;
     cancelAnimationFrame(timer);
+    for (const effect of canvas.getAnimations()) effect.cancel();
     eyes.reset();
     if (dialog.open) dialog.close();
   }
   close.onclick = cancel;
   dialog.oncancel = cancel;
-  // 思考和敲命令重播时交替展示两种姿势，不影响桌宠本身的随机选择。
+  // 支持随机闭眼的动作重播时交替展示两种姿势，不影响桌宠本身的随机选择。
   let previewClosed = true;
   replay.onclick = () => show(selected, !previewClosed);
   // 只有最后一次请求可以显示素材或错误信息，旧请求不能覆盖新的角色。
   async function show(name, closed = true) {
     const request = ++sequence;
+    for (const effect of canvas.getAnimations()) effect.cancel();
     selected = name;
     previewClosed = closed;
     title.textContent = t('status.' + name);
@@ -106,9 +108,10 @@ function makePreview(getSettings) {
     }
     if (request !== sequence) return;
     stage.hidden = false;
-    const summoning=name==='summon';
-    canvas.width=summoning?672:600;
-    canvas.height=summoning?618:533;
+    const summoning=name==='summon' || name==='compact';
+    canvas.width=summoning ? Math.round(SUMMON_WIDTH*.6) : 600;
+    canvas.height=summoning ? Math.round((SUMMON_TOP+889)*.6) : 533;
+    layer.width = canvas.width;
     layer.height = canvas.height;
     stage.classList.toggle('summoning',summoning);
     if (!dialog.open) dialog.showModal();
@@ -126,11 +129,21 @@ function makePreview(getSettings) {
     // 思考预览依次展示转圈和灯泡。
     const duration = name === 'think' ? DURATIONS.think + DURATIONS.idea
       : DURATIONS[name] ?? 3000;
+    // 快速重播和关闭时，旧预览的提亮不能落到下一项。
+    if (name==='compact' && getSettings().motion !== false) {
+      canvas.animate([{filter:'brightness(1)'},{offset:.4,filter:'brightness(1.16) drop-shadow(0 0 10px #c6a2ff)'},{filter:'brightness(1)'}],
+        {duration:850,easing:'ease-out'});
+    }
     const started = performance.now();
     function draw() {
       const time = Math.min(performance.now() - started, duration - 1);
       const frame = previewFrame(name,time,closed);
-      if (summoning) paintSummon(canvas,art.helpers,time,{portrait:art.portrait});
+      if (name==='compact') {
+        c.clearRect(0,0,canvas.width,canvas.height);
+        c.drawImage(art.portrait,(canvas.width-600)/2,SUMMON_TOP*.6,600,889*.6);
+        paintStatus(layer,frame,time,{...art,compactRoom:SUMMON_TOP});
+        c.drawImage(layer,0,0);
+      } else if (name==='summon') paintSummon(canvas,art.helpers,time,{portrait:art.portrait});
       else {
         paintStatus(layer, frame, time, art);
         if (name === 'command') paintCodeRain(canvas,frame.pose,time,art);

@@ -16,7 +16,7 @@ test('新开关默认开启，不会单独启用任务线程，关闭后可保�
  assert.equal(normalizeSettings({statusCooldown:false}).statusCooldown,false);
 });
 test('冷却从播放结束起算，所有工具同一间隔，关闭不残留时间门槛',()=>{
- for(const a of ['read','write','command','computer','skill','search']){
+ for(const a of ['compact','paint','read','write','command','computer','skill','search']){
    const c=new StatusCycle(0);
    assert.equal(at(c,0,a,flags).name,a);
    const next=DURATIONS[a]+COOLDOWN_MS;
@@ -27,7 +27,7 @@ test('冷却从播放结束起算，所有工具同一间隔，关闭不残留�
 });
 test('实时模式下低优先级也可接手，连续读取保留原相位，重复快照不续时',()=>{
  const c=new StatusCycle(0);
- for(const [i,name] of ['computer','search','skill','read','write','command','read'].entries())
+ for(const [i,name] of ['compact','paint','computer','read','write','command','read'].entries())
    assert.equal(at(c,i*200,name).name,name);
  assert.equal(at(c,1450,'read').start,1200);
  assert.equal(at(c,1600,'read',live,1451).end,1450+DURATIONS.read);
@@ -146,4 +146,45 @@ test('实时读写切换不打断同一波汗珠，结束任务后及时清理',
   assert.equal(b.sweat,5000);
   assert.ok(b.sweatIntensity > a.sweatIntensity);
   assert.equal(cycle.tick(7000,{turns:[]},settings).sweat,null);
+});
+
+test('实时待机接管从停顿开始冻结工具，结束时只接最新有效动作，随机和顺序一致', () => {
+  for (const idleActionRandom of [false,true]) {
+    const s = {...live,idleActionCycle:true,idleActionRandom,idleOverridesStatus:true};
+    const cycle = new StatusCycle(0);
+    const event = (time,name) => ({time,id:time,turn:1,actions:[name]});
+    assert.equal(at(cycle,100,'read',s,100).name,'read');
+    const early = event(550,'write');
+    assert.equal(cycle.tick(600,{...work,tool:early},s,false,true).pose.name,'read');
+    cycle.interrupt(950,early,true,s);
+    for (let time=1000;time<=5000;time+=20) {
+      cycle.interrupt(time,event(time,time%40 ? 'compact':'command'),true,s);
+      assert.equal(cycle.pose,null);
+    }
+    const last = {...event(5050,'compact'),latest:['paint']};
+    cycle.interrupt(5100,last,true,s);
+    const result = cycle.tick(5200,{...work,tool:last},s).pose;
+    assert.equal(result.name,'paint');
+    assert.equal(result.start,5200);
+    cycle.interrupt(5500,last,true,s);
+    assert.equal(cycle.tick(5600,{...work,tool:last},s).pose,null);
+  }
+});
+
+test('待机结束跳过过期或跨轮调用，手动接管、冷却模式和禁用打断均不补播', () => {
+  const s = {...live,idleActionCycle:true,idleOverridesStatus:true};
+  const tool = {id:2,time:100,actions:['paint'],turn:1};
+  for (const [settings,automatic,time,turn] of [[s,true,5100,1],[s,true,200,2],[s,false,200,1],
+    [{...s,statusCooldown:true},true,200,1],[{...s,idleOverridesStatus:false},true,200,1]]) {
+    const cycle = new StatusCycle(0);
+    cycle.interrupt(110,tool,automatic,settings);
+    assert.equal(cycle.tick(time,{...work,tool:{...tool,turn}},settings).pose,null);
+  }
+  const cycle = new StatusCycle(0);
+  cycle.interrupt(110,tool,true,s);
+  assert.equal(cycle.tick(120,{...work,tool}, {...s,statusPaint:false}).pose,null);
+  assert.equal(cycle.tick(140,{...work,tool},s).pose,null);
+  const summon={id:3,time:150,turn:1};
+  assert.equal(cycle.hasNewFeedback(160,{...work,summon},s),true);
+  assert.equal(cycle.tick(160,{...work,summon},s,false,true).pose.name,'summon');
 });

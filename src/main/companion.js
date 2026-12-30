@@ -195,7 +195,7 @@ export class Companion extends CompanionBase {
   characterBounds() {
     const settings = this.appearance.settings;
     return stageBounds(this.character, isDragonAsset(this.appearance.asset) &&
-      settings?.expressionsEnabled !== false && settings?.statusSummon === true);
+      settings?.expressionsEnabled !== false && (settings?.statusSummon === true || settings?.statusCompact === true));
   }
 
   // 用系统实际窗口位置换算角色局部坐标，避免 macOS 收回透明边距后把角色一起顶离边缘。

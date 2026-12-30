@@ -192,6 +192,11 @@ character.prepend(helpersBack);
 let summonRequest;
 const workTransition = new WorkTransition();
 
+// 召唤和上下文压缩使用同一段屏幕留白，靠近上沿时法阵随可用空间下移。
+function magicRoom() {
+  return Math.max(0, Math.min(SUMMON_TOP, 1000 * (layout.headroom ?? layout.rect.y) / layout.rect.width));
+}
+
 // 分身独立于原画命中区。异步加载只更新当前请求，换画风或中止后丢弃旧结果。
 function drawSummon(pose,now,width,still,strength) {
   const style = portraitArtwork.dataset.artStyle || 'original';
@@ -199,7 +204,7 @@ function drawSummon(pose,now,width,still,strength) {
     const request = summonRequest = { style, start:pose.start };
     summonArt(style).then(art=>{ request.art=art; }).catch(()=>console.warn('召唤分身素材暂不可用'));
   }
-  const room = Math.min(SUMMON_TOP,1000*(layout.headroom ?? layout.rect.y)/layout.rect.width);
+  const room = magicRoom();
   const height = Math.ceil(width*.72);
   const span = Math.ceil(width*SUMMON_WIDTH/1000);
   for (const canvas of [helpers,helpersBack]) {
@@ -289,13 +294,14 @@ function syncShade() {
 function stopStatus(automatic = false) {
   clearTimeout(statusTimer);
   workTransition.reset();
+  character.removeAttribute('data-compacting');
   hideSummon();
   codeRain.hidden = true;
   statusCanvas.hidden = true;
   statusBusy = false;
   statusClosed = statusWink = 0;
   eyes.setBlinkBlocked(props.name === 'sleep' || props.impact || !!props.closure);
-  statusCycle?.interrupt(Date.now(), layout?.statusActivity?.tool,automatic);
+  statusCycle?.interrupt(Date.now(), layout?.statusActivity?.tool,automatic,layout?.appearance?.settings);
   followEyelids();
 }
 
@@ -326,7 +332,8 @@ function syncStatus() {
     statusTimer = setTimeout(syncStatus, 250);
     return;
   }
-  const target = statusCycle.tick(now, data, settings, !!layout.mail);
+  const idlePending = !!idlePauseTimer && pendingProp && settings.idleActionCycle;
+  const target = statusCycle.tick(now, data, settings, !!layout.mail, idlePending);
   const still = settings.motion === false;
   const transition = workTransition.frame(target.pose,now,still);
   const frame = {...target,pose:transition.pose};
@@ -352,16 +359,21 @@ function syncStatus() {
   }
   statusCanvas.hidden = !statusBusy;
   // 木板铜夹会经过下眼睑。跟随实际显示的道具切层，退场时也不让阴影染到前景。
-  statusCanvas.toggleAttribute('data-file-prop', foreground?.name === 'read' || foreground?.name === 'write');
+  const compacting = foreground?.name === 'compact';
+  character.toggleAttribute('data-compacting',compacting && !still);
+  statusCanvas.toggleAttribute('data-expanded',compacting);
+  statusCanvas.toggleAttribute('data-file-prop', ['read','write','paint','compact'].includes(foreground?.name));
   codeRain.hidden = foreground?.name !== 'command';
   if (!summoning && summonRequest) hideSummon();
   if (!statusCanvas.hidden) {
     const width = Math.ceil(layout.rect.width * devicePixelRatio * 2);
     const height = Math.ceil(layout.rect.height * devicePixelRatio * 2);
     if (summoning) drawSummon(frame.pose,now,width,still,weight);
-    if (statusCanvas.width !== width || statusCanvas.height !== height) {
-      statusCanvas.width = width;
-      statusCanvas.height = height;
+    const overlayWidth = compacting ? Math.round(width*SUMMON_WIDTH/1000) : width;
+    const overlayHeight = compacting ? Math.round(width*(889+SUMMON_TOP)/1000) : height;
+    if (statusCanvas.width !== overlayWidth || statusCanvas.height !== overlayHeight) {
+      statusCanvas.width = overlayWidth;
+      statusCanvas.height = overlayHeight;
     }
     if (!codeRain.hidden) {
       if (codeRain.width !== width || codeRain.height !== height) {
@@ -374,6 +386,9 @@ function syncStatus() {
       portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
       clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
       flipped: flip.value < 0, still, strength, poseStrength:weight, drop:transition.drop,
+      width:layout.rect.width,
+      shade:compacting && statusClosed && !shade.hidden && !shade.hasAttribute('data-masked') ? shade : null,
+      compactRoom:compacting ? magicRoom() : undefined,
     });
   }
   const delay = statusBusy ? 33 : data.turns.length ? 250 : Infinity;

@@ -8,7 +8,7 @@ export const STATUS_GROUPS = [
   ['idle'],
   ['rhythm', 'wink', 'think', 'stopped'],
   ['load', 'sweat'],
-  ['tools', 'search', 'read', 'write', 'command', 'skill', 'computer', 'summon'],
+  ['tools', 'compact', 'paint', 'search', 'read', 'write', 'command', 'skill', 'computer', 'summon'],
 ];
 export const STATUS_DEFAULTS = Object.freeze({
   statusCircles: false,
@@ -56,7 +56,7 @@ export function coversNaturalBlink(pose) {
 
 // 仅向任务线程传递已启用的工具类别，召唤回执单独跟踪。
 export function enabledToolActions(settings) {
-  return ['search', 'command', 'computer', 'skill', 'read', 'write'].filter(name => settings?.[statusKey(name)]);
+  return ['compact', 'paint', 'search', 'command', 'computer', 'skill', 'read', 'write'].filter(name => settings?.[statusKey(name)]);
 }
 
 // 仅启用待机循环时只数本地眨眼，不需要采集任务状态。

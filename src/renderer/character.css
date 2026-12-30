@@ -90,7 +90,8 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 #code-rain, #dragon-prop[data-behind] { z-index: -1; }
 #summon-art, #summon-back { position:absolute; left:-6%; width:112%; pointer-events:none; z-index:4; }
 #summon-back { z-index:-1; }
-.character[data-summoning][data-motion] { --glow-color:#c6a2ff; animation:complete-glow .85s ease-out; }
+#status-art[data-expanded] { inset: auto auto 0 -6%; width: 112%; height: calc(100% * 1030 / 889); }
+.character:is([data-summoning],[data-compacting])[data-motion] { --glow-color:#c6a2ff; animation:complete-glow .85s ease-out; }
 #quota-shade { z-index: 3; opacity: 0; transition: opacity 400ms ease; }
 #status-art[data-file-prop] { z-index: 4; }
 #quota-shade[data-masked] { opacity: 0 !important; transition: none; }

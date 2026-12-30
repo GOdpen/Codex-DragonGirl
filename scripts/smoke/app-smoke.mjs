@@ -255,7 +255,7 @@ async function verifyLayout() {
     const statusToggle = page.locator('#status-toggle');
     if (await statusToggle.getAttribute('aria-expanded') === 'false') await statusToggle.click();
     assert.equal(await page.locator('#statusCooldown').isChecked(),true);
-    for (const id of ['statusRead','statusWrite']) {
+    for (const id of ['statusRead','statusWrite','statusCompact','statusPaint']) {
       const input = page.locator('#'+id);
       assert.equal(await input.isChecked(),false);
       await input.check();

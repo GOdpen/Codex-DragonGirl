@@ -90,6 +90,15 @@ class CompactedEnvelope {
   }
 }
 
+// 任务线程只需要压缩记录的外层元数据，不展开可能包含图片的替换历史。
+export function compactedEvent(bytes) {
+  const envelope = new CompactedEnvelope();
+  try {
+    envelope.write(bytes);
+    return envelope.event();
+  } catch { return null; }
+}
+
 // 明文和解压流共用换行边界。普通行最多拼接一次，任务提醒可直接略过超长行。
 export async function* readLogLines(input, offset = 0, { compactedMetadata = false } = {}) {
   let parts = [], length = 0, lastByte, envelope;

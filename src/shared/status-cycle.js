@@ -1,17 +1,19 @@
 import { statusKey } from './status-expressions.js';
 
-// 思考和敲命令共用闭眼概率，每次新动作只抽取一次。
+// 思考、敲命令和压缩上下文共用闭眼概率，每次新动作只抽取一次。
 const CLOSED_EYE_CHANCE = .25;
+export const canCloseEyes = name => ['think','command','compact'].includes(name);
 
 // 桌宠和设置预览共用播放时长（毫秒），不改变任务触发门槛和抽取概率。
 export const DURATIONS = Object.freeze({
   sleep: 12000, wink: 1600, think: 8000, idea: 4000, stopped: 4000, sweat: 5000,
+  compact: 6400, paint: 6400,
   read: 6000, write: 6000, search: 6000, command: 6000, computer: 10000, summon: 12000, skill: 8000,
 });
 
 // 同批按优先级，读写同级。不同批在实时模式下以最新事件为准。
 export const COOLDOWN_MS = 5000;
-const TOOL_RANK = { computer: 5, search: 4, skill: 3, read: 2, write: 2, command: 1 };
+const TOOL_RANK = { compact: 7, paint: 6, computer: 5, search: 4, skill: 3, read: 2, write: 2, command: 1 };
 export function selectTool(actions, enabled) {
   let best;
   for (const name of actions) {
@@ -19,6 +21,9 @@ export function selectTool(actions, enabled) {
   }
   return best;
 }
+
+// 实时模式的待机接管没有动作队列。结束时只重新检查当前快照的最新事件。
+const holdsWork = settings => settings?.statusCooldown === false && settings.idleOverridesStatus === true;
 
 // 每个角色独立计时。一次调用只消耗一次，关闭开关、隐藏或手动接管后均不追播。
 export class StatusCycle {
@@ -42,11 +47,11 @@ export class StatusCycle {
   }
 
   // 区分主动操作与自动待机，后者不取消即将到达的主任务反馈。
-  interrupt(now, tool, automatic = false) {
+  interrupt(now, tool, automatic = false, settings) {
     if (!automatic) this.lastStart = this.dismissedAt = now;
     this.pendingSummon = null;
     this.pose = this.idea = this.sweat = this.stoppedAt = null;
-    this.consumeTool(tool);
+    if (!automatic || !holdsWork(settings)) this.consumeTool(tool);
   }
 
   // 一次性反馈先于待机。工作中的工具、思考和负载叠加仍尊重用户的待机打断设置。
@@ -91,7 +96,7 @@ export class StatusCycle {
     return this.sweatPeak * Math.min(1, elapsed / 2200);
   }
 
-  tick(now, status, settings, waiting = false) {
+  tick(now, status, settings, waiting = false, idlePending = false) {
     const { turns, level, tool, summon } = status;
     const live = settings.statusCooldown === false;
 
@@ -151,7 +156,9 @@ export class StatusCycle {
       // 冷却模式下保护召唤，实时模式只跳过旧事件和同一时刻的工具。
       this.consumeTool(tool);
     }
-    if (tool && tool.id > this.lastTool && (live || this.pose?.name !== 'wink')) {
+    // 已到眨眼阈值，淡出时不再抬起新道具。开工、召唤、中止仍走上面的优先通道。
+    const yielding = idlePending && holdsWork(settings) && !this.protectsFeedback;
+    if (!yielding && tool && tool.id > this.lastTool && (live || this.pose?.name !== 'wink')) {
       this.consumeTool(tool);
       const current = this.pose;
       const name = selectTool(live ? tool.latest ?? tool.actions : tool.actions,on);
@@ -164,9 +171,9 @@ export class StatusCycle {
       if (name && available && now - tool.time < 5000 && turns.some(t => t.id === turn)) {
         const end = now + DURATIONS[name];
         const next = { name, start: renew ? current.start : now, turn, end };
-        if (name === 'command') next.closed = renew ? current.closed : this.random() < CLOSED_EYE_CHANCE;
+        if (canCloseEyes(name)) next.closed = renew ? current.closed : this.random() < CLOSED_EYE_CHANCE;
         if (renew) {
-          // 若已开始淡出，从当前透明度平滑回升，命令行动作的眼睑也不会突然重闭。
+          // 若已开始淡出，从当前透明度平滑回升，闭眼动作的眼睑也不会突然重闭。
           next.fadeStart = Math.max(current.fadeStart ?? current.start, now - (current.end - now));
         }
         this.pose = next;
@@ -175,7 +182,7 @@ export class StatusCycle {
       }
     }
     // 转圈后的同一轮首次新增输出才抽取灯泡，输入变化、其他轮次和审批均不触发。
-    if (this.idea) {
+    if (!yielding && this.idea) {
       const ticket = this.idea, turn = turns.find(t => t.id === ticket.id);
       if (!on('think') || !turn || now > ticket.until || turn.output < ticket.output) this.idea = null;
       else if (ticket.output === null) ticket.output = turn.output;
@@ -184,7 +191,7 @@ export class StatusCycle {
         if (this.random() < .3) this.pose = { name: 'idea', start: now, turn: turn.id };
       }
     }
-    if (!this.pose && active && on('think') && this.ready('think',now,settings) && now - turns[0].since >= 3000) {
+    if (!yielding && !this.pose && active && on('think') && this.ready('think',now,settings) && now - turns[0].since >= 3000) {
       this.pose = { name: 'think', start: now, turn: turns[0].id, closed: this.random() < CLOSED_EYE_CHANCE };
       this.ends.set('think',now + DURATIONS.think);
     }

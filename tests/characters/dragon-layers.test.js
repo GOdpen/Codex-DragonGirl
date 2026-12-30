@@ -49,7 +49,8 @@ test('循环表情可叠加睁眼工作状态，所有循环动作都保留自�
     assert.equal(acceptsFace('heart',pose),false);
   for(const face of IDLE_FACES) {
     assert.ok(acceptsFace(face,null));
-    assert.ok(acceptsFace(face,{name:'skill'}));
+    for (const name of ['skill','compact','paint']) assert.ok(acceptsFace(face,{name}));
+    assert.equal(acceptsFace(face,{name:'compact',closed:true}),false);
     for(const action of IDLE_ACTIONS)
       assert.equal(acceptsFace(face,{name:'skill'},action),false,action);
   }

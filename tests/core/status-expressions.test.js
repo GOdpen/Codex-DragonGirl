@@ -24,7 +24,7 @@ test('升级后默认关闭，禁用原表情、换角色或自定义图片都�
     assert.equal(normalizeSettings()[key],true);
     assert.equal(normalizeSettings({[key]:false})[key],false);
   }
-  assert.equal(Object.keys(STATUS_DEFAULTS).length,12);
+  assert.equal(Object.keys(STATUS_DEFAULTS).length,14);
   assert.equal(normalizeSettings().statusWink,false);
   assert.equal(statusEnabled(normalizeSettings({ statusSleep:true })),false);
   assert.equal(statusEnabled(normalizeSettings({ statusSleep:true, expressionsEnabled:false })),false);
@@ -301,7 +301,7 @@ test('静态识别并行、重复及同会话辅助函数，忽略注释、字�
   assert.deepEqual(predictActions('store("f","async () => tools.mcp__github__read()")',cache),[]);
   assert.deepEqual(predictActions('await eval(load("f"))()',cache),['read','command']);
   assert.deepEqual(predictActions('await eval(load("f"))()',new Map()),[]);
-  assert.deepEqual(predictActions('await tools.image_gen__imagegen();await tools.view_image()',cache),[]);
+  assert.deepEqual(predictActions('await tools.image_gen__imagegen();await tools.view_image()',cache),['paint']);
   assert.deepEqual(predictActions('/* tools.web__run() */',cache),[]);
   assert.deepEqual(predictActions('this is not JS',cache),[]);
 });
@@ -388,8 +388,8 @@ test('灵感只取转圈结束后同一轮首次新增输出，不被别的会�
 test('仅在表情接管眼区时暂停自然眨眼，汗珠不参与待机计数', () => {
   for (const name of ['sleep','wink','stopped']) assert.equal(coversNaturalBlink({name}),true,name);
   assert.equal(coversNaturalBlink(null),false);
-  for (const name of ['think','command']) assert.equal(coversNaturalBlink({name,closed:true}),true);
-  for (const name of ['think','command','idea','search','computer','summon'])
+  for (const name of ['think','command','compact']) assert.equal(coversNaturalBlink({name,closed:true}),true);
+  for (const name of ['think','command','compact','paint','idea','search','computer','summon'])
     assert.equal(coversNaturalBlink({name,closed:false}),false,name);
 });
 
@@ -431,7 +431,7 @@ test('负载回落、任务切换和手动打断都不缩短两轮汗珠之间�
 });
 
 test('汗珠与思考、灯泡、工具和召唤分身叠加，主动作切换不重置汗珠', () => {
-  for (const name of ['search','read','write','skill','command','computer','summon','idea']) {
+  for (const name of ['compact','paint','search','read','write','skill','command','computer','summon','idea']) {
     const cycle=new StatusCycle(0,()=>0);
     cycle.tick(0,busy,settings);
     assert.equal(cycle.tick(3000,busy,settings).pose.name,'think');
@@ -453,7 +453,7 @@ test('汗珠与思考、灯泡、工具和召唤分身叠加，主动作切换�
 test('黑眼圈独立于临时表情，额度过期、恢复或无数据不显示', () => {
   for (const name of ['stopped','white-eyes','spiral-eyes','omurice'])
     assert.equal(masksQuotaShade(name),true);
-  for (const name of [null,'blink','happy','sad','heart','sweat','search','read','write','skill','computer','think','sleep','prayer','command'])
+  for (const name of [null,'blink','happy','sad','heart','sweat','compact','paint','search','read','write','skill','computer','think','sleep','prayer','command'])
     assert.equal(masksQuotaShade(name),false);
   assert.deepEqual([100,50,30,15,5,0].map(remaining=>quotaDarkness({remaining},1)),[0,0,.4,.7,.9,1]);
   assert.equal(quotaDarkness({remaining:5,expires:50},50),0);
@@ -482,7 +482,7 @@ test('同批动作按优先级选择，关闭的分项不参与，手动接管�
 
 test('抱电脑十秒，命令行和搜索六秒。同类新调用续时，重复快照不续时', () => {
   const flags = {...settings,statusThink:false};
-  for (const [name,duration] of Object.entries({computer:10000,command:6000,search:6000})) {
+  for (const [name,duration] of Object.entries({compact:6400,paint:6400,computer:10000,command:6000,search:6000})) {
     const cycle = new StatusCycle(0,()=>0);
     const first = {...work,tool:{id:1,time:0,actions:[name]}};
     assert.equal(cycle.tick(0,first,flags).pose.end,duration);
@@ -498,12 +498,12 @@ test('抱电脑十秒，命令行和搜索六秒。同类新调用续时，重�
   }
 });
 
-test('命令行每段独立抽取眼神，同类调用续时不重抽', () => {
-  for (const draw of [.249,.25]) {
+test('命令行和压缩上下文每段独立抽取眼神，同类调用续时不重抽', () => {
+  for (const name of ['command','compact']) for (const draw of [.249,.25]) {
     const flags={...settings,statusThink:false};
     let value=draw;
     const cycle=new StatusCycle(0,()=>value);
-    const command=time=>cycle.tick(time,{...work,tool:{id:time,time,actions:['command']}},flags).pose;
+    const command=time=>cycle.tick(time,{...work,tool:{id:time,time,actions:[name]}},flags).pose;
     const first=command(1);
     assert.equal(first.closed,draw<.25);
     assert.equal(statusClosure(first,1000)>0,first.closed);
@@ -544,7 +544,7 @@ test('只关闭命令表情也会把新的工具选择发给任务线程', async
   await monitor.saveSettings(saved,{refreshUsage:false});
   const configs = messages.filter(m => m.type === 'configure');
   assert.equal(configs.length,1);
-  assert.deepEqual(configs[0].toolActions,['search','computer','skill','read','write']);
+  assert.deepEqual(configs[0].toolActions,['compact','paint','search','computer','skill','read','write']);
 });
 
 test('实际任务线程发出匿名状态快照，关闭时清空，任务结果照常派发', async t => {

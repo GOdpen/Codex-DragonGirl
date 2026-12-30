@@ -1,3 +1,6 @@
+import { compact, paint } from './creative-props.js';
+import { spiralMark, SUMMON_TOP, SUMMON_WIDTH } from './status-magic.js';
+import { ART_STYLES } from '../shared/art-styles.js';
 import { fileRead, fileWrite } from './file-props.js';
 import { drawMenu } from './skill-menu.js';
 import { locale } from '../shared/i18n.js';
@@ -12,7 +15,7 @@ const clamp = n => Math.max(0, Math.min(1, n));
 
 // 将运动速度与停留时长分开。气泡、转圈和敲键等沿用原节奏，汗珠按整段时间分批滑落。
 const MOTION_MS = { sleep:8000, wink:DURATIONS.wink, think:3000, idea:2000, stopped:2300,
-  read:1000, write:1000, skill:1000, search:3000, command:3000, computer:4000, sweat:DURATIONS.sweat };
+  compact:1000, paint:1000, read:1000, write:1000, skill:1000, search:3000, command:3000, computer:4000, sweat:DURATIONS.sweat };
 
 // 道具续时只推迟淡出，运动相位仍从最初的起点连续计算。静态预览保留完整姿势。
 function opacity(name, start, now, pose, still) {
@@ -209,12 +212,7 @@ function command(c,t,{text,light},flipped) {
   }
 }
 
-// ChatGPT 螺旋标志取自 Simple Icons 13.0.0 的 openai.svg，商标归 OpenAI 所有。
-// https://github.com/simple-icons/simple-icons/blob/13.0.0/icons/openai.svg
-let blossom;
-export function spiralMark() {
-  return blossom ??= new Path2D('M22.2819 9.8211a5.9847 5.9847 0 0 0-.5157-4.9108 6.0462 6.0462 0 0 0-6.5098-2.9A6.0651 6.0651 0 0 0 4.9807 4.1818a5.9847 5.9847 0 0 0-3.9977 2.9 6.0462 6.0462 0 0 0 .7427 7.0966 5.98 5.98 0 0 0 .511 4.9107 6.051 6.051 0 0 0 6.5146 2.9001A5.9847 5.9847 0 0 0 13.2599 24a6.0557 6.0557 0 0 0 5.7718-4.2058 5.9894 5.9894 0 0 0 3.9977-2.9001 6.0557 6.0557 0 0 0-.7475-7.0729zm-9.022 12.6081a4.4755 4.4755 0 0 1-2.8764-1.0408l.1419-.0804 4.7783-2.7582a.7948.7948 0 0 0 .3927-.6813v-6.7369l2.02 1.1686a.071.071 0 0 1 .038.052v5.5826a4.504 4.504 0 0 1-4.4945 4.4944zm-9.6607-4.1254a4.4708 4.4708 0 0 1-.5346-3.0137l.142.0852 4.783 2.7582a.7712.7712 0 0 0 .7806 0l5.8428-3.3685v2.3324a.0804.0804 0 0 1-.0332.0615L9.74 19.9502a4.4992 4.4992 0 0 1-6.1408-1.6464zM2.3408 7.8956a4.485 4.485 0 0 1 2.3655-1.9728V11.6a.7664.7664 0 0 0 .3879.6765l5.8144 3.3543-2.0201 1.1685a.0757.0757 0 0 1-.071 0l-4.8303-2.7865A4.504 4.504 0 0 1 2.3408 7.872zm16.5963 3.8558L13.1038 8.364 15.1192 7.2a.0757.0757 0 0 1 .071 0l4.8303 2.7913a4.4944 4.4944 0 0 1-.6765 8.1042v-5.6772a.79.79 0 0 0-.407-.667zm2.0107-3.0231l-.142-.0852-4.7735-2.7818a.7759.7759 0 0 0-.7854 0L9.409 9.2297V6.8974a.0662.0662 0 0 1 .0284-.0615l4.8303-2.7866a4.4992 4.4992 0 0 1 6.6802 4.66zM8.3065 12.863l-2.02-1.1638a.0804.0804 0 0 1-.038-.0567V6.0742a4.4992 4.4992 0 0 1 7.3757-3.4537l-.142.0805L8.704 5.459a.7948.7948 0 0 0-.3927.6813zm1.0976-2.3654l2.602-1.4998 2.6069 1.4998v2.9994l-2.5974 1.4997-2.6067-1.4997Z');
-}
+export { spiralMark };
 
 // 屏盖、转轴和键盘共用横向倾角。只投影一次轮廓，材质纹理和敲击的手仍按原画坐标绘制。
 const LAPTOP_TILT = .08;
@@ -296,10 +294,24 @@ const draw = { read:fileRead, write:fileWrite, wink, stopped, sleep:bubble, thin
 // 动作与原有祈祷共用眼睑和双手，但不会触发祷文、声音或窗口波纹。
 export function paintStatus(canvas, frame, now, art = {}) {
   const c = canvas.getContext('2d');
-  c.setTransform(canvas.width/1330,0,0,canvas.height/1182,0,0);
-  c.clearRect(0,0,1330,1182);
+  c.resetTransform();
+  c.clearRect(0,0,canvas.width,canvas.height);
+  if (frame.pose?.name === 'compact' && art.compactRoom != null) {
+    // 画布沿用召唤时的留白，立绘和眼部特效保持原尺寸。
+    c.scale(canvas.width/SUMMON_WIDTH,canvas.height/(889+SUMMON_TOP));
+    c.translate((SUMMON_WIDTH-1000)/2,SUMMON_TOP);
+    c.scale(1000/1330,889/1182);
+  } else c.scale(canvas.width/1330,canvas.height/1182);
   c.lineCap = c.lineJoin = 'round';
   const { pose, darkness } = frame;
+  function quotaLayer() {
+    if (darkness > 0 && !masksQuotaShade(pose?.name)) {
+      paintQuotaPreview(c,darkness,art.eyeShapes,{
+        style:art.portrait?.dataset?.artStyle, closure:statusClosure(pose,now,art.still),
+        slowClosure:true, wink:winkClosure(pose,now,art.still),
+      });
+    }
+  }
   function layer(name,start,action) {
     if (start == null) return;
     const t = art.still ? (name === 'read' ? 1.1 : .45) : (now-start)/MOTION_MS[name];
@@ -323,6 +335,15 @@ export function paintStatus(canvas, frame, now, art = {}) {
     }
     if (art.closed && name === pose?.name && closesEyes(pose)) {
       drawClosure(c,art,alpha);
+      // 压缩的水晶位于阴影前方。闭眼贴图会覆盖下层，先把同一份眼睑阴影补回，再画水晶。
+      if (name === 'compact') {
+        if (art.shade) {
+          c.save();
+          c.globalAlpha *= Number(art.shade.style.opacity);
+          c.drawImage(art.shade,0,0,1330,1182);
+          c.restore();
+        } else quotaLayer();
+      }
     }
     if (name === 'stopped') {
       if (art.clean) c.drawImage(art.clean,0,0,1330,1182);
@@ -332,10 +353,16 @@ export function paintStatus(canvas, frame, now, art = {}) {
           right.height*2,eye.width,eye.height,eye.x,eye.y,eye.width,eye.height);
       }
     }
-    if (art.drop && ['command','read','write','computer','search','skill'].includes(name)) c.translate(0,art.drop);
+    if (art.drop && ['command','read','write','computer','search','skill','paint'].includes(name)) c.translate(0,art.drop);
     if (name === 'command' && art.hands) c.drawImage(art.hands,0,0,1330,1182);
     const brush = statusBrush(c,art.portrait);
-    if (name === 'skill') {
+    if (name === 'compact' || name === 'paint') {
+      const idx = ART_STYLES.indexOf(brush.style);
+      if (name === 'compact') {
+        const remaining = art.still ? 1 : ((action.end ?? start + DURATIONS.compact)-now)/1000;
+        compact(c,brush,art.still ? 2.2 : t,idx,art.hands,art.width ?? 260,art.compactRoom ?? 0,remaining);
+      } else paint(c,brush,t % (DURATIONS.paint/1000),idx);
+    } else if (name === 'skill') {
       // 菜单和书名永远正向显示；角色翻转时仍固定在画面右上角。
       if (art.flipped) { c.translate(1330,0); c.scale(-1,1); }
       // 续时只延长已展开的子菜单，最后 400 毫秒随实际结束时间淡出。
@@ -346,15 +373,10 @@ export function paintStatus(canvas, frame, now, art = {}) {
     else draw[name](c,t,brush,art.flipped);
     c.restore();
   }
-  // 读写道具在眼区前方，预览顺序与桌宠的独立画布一致。
-  const fileProp = pose?.name === 'read' || pose?.name === 'write';
+  // 前景道具盖住汗珠和眼部阴影，预览和桌宠保持同一顺序。
+  const fileProp = ['read','write','paint','compact'].includes(pose?.name);
   if (pose && !fileProp) layer(pose.name,pose.start,pose);
-  if (darkness > 0 && !masksQuotaShade(pose?.name)) {
-    paintQuotaPreview(c,darkness,art.eyeShapes,{
-      style:art.portrait?.dataset?.artStyle, closure:statusClosure(pose,now,art.still),
-      slowClosure:true, wink:winkClosure(pose,now,art.still),
-    });
-  }
-  if (fileProp) layer(pose.name,pose.start,pose);
+  if (pose?.name !== 'compact' || !pose.closed) quotaLayer();
   layer('sweat',frame.sweat);
+  if (fileProp) layer(pose.name,pose.start,pose);
 }
