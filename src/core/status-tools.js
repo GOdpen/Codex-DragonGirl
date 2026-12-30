@@ -98,11 +98,8 @@ export function predictActions(source, helpers = new Map(), nested = false) {
 
 // 直接调用和完成事件只按结构化字段分类，网页工具与浏览器控制分开。
 export function confirmedAction(item) {
-  if (item?.type === 'CommandExecution') {
-    // 兼容旧日志和缺损记录，工具分类不能中断同一批次的任务通知。
-    const commands = item.parsed_cmd;
-    return Array.isArray(commands) && commands.some(cmd => cmd?.type === 'search') ? 'search' : 'command';
-  }
+  // parsed_cmd 的 search 也可能只是本地文本检索。与开始时一致，终端操作统一归为命令。
+  if (item?.type === 'CommandExecution') return 'command';
   if (item?.type === 'McpToolCall')
     return item.server === 'cua_repl' ? (item.tool === 'js' ? 'computer' : null) : 'command';
   if (item?.type === 'WebSearch' || (item?.type === 'Extension' && item.kind === 'web.search')) return 'search';
@@ -114,19 +111,21 @@ export class ToolActivity {
   helpers = new Map();
   calls = [];
 
-  read(event, time) {
+  read(event, time, enabled) {
     const p = event.payload;
     if (event.type === 'response_item') {
-      if (p.type === 'function_call' && p.namespace === 'mcp__cua_repl') return p.name === 'js' ? ['computer'] : [];
+      if (p.type === 'function_call' && p.namespace === 'mcp__cua_repl')
+        return p.name === 'js' && (!enabled || enabled.has('computer')) ? ['computer'] : [];
       if (p.type !== 'custom_tool_call' || p.name !== 'exec') return [];
-      const actions = predictActions(p.input, this.helpers);
+      // 未开启的候选不占用本次调用的展示机会，后续可以补播真正启用的动作。
+      const actions = predictActions(p.input, this.helpers).filter(action => !enabled || enabled.has(action));
       this.calls.push({ time, played: !!actions.length });
       if (this.calls.length > 32) this.calls.shift();
       return actions;
     }
     if (p.type !== 'item_completed' || p.item?.server === 'cua_repl') return [];
     const action = confirmedAction(p.item);
-    if (!action) return [];
+    if (!action || (enabled && !enabled.has(action))) return [];
     const call = this.calls.findLast(c => c.time <= (p.started_at_ms ?? time));
     if (call) {
       if (call.played || time - call.time > 5000) return [];

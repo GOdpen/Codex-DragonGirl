@@ -47,10 +47,15 @@ export function coversNaturalBlink(pose) {
   return closesEyes(pose) || pose?.name === 'wink' || pose?.name === 'stopped';
 }
 
+// 仅向任务线程传递已启用的工具类别，召唤回执单独跟踪。
+export function enabledToolActions(settings) {
+  return ['search', 'command', 'computer'].filter(name => settings?.[statusKey(name)]);
+}
+
 // 仅启用待机循环时只数本地眨眼，不需要采集任务状态。
 export function activityMode(settings) {
   if (settings?.expressionsEnabled === false || settings?.characterId !== 'dragon' || settings.characterAsset) return false;
-  const tools = settings.statusSearch || settings.statusComputer || settings.statusCommand;
+  const tools = enabledToolActions(settings).length > 0;
   if (settings.statusSummon) return tools ? 'tools+summon' : 'summon';
   if (tools) return 'tools';
   return statusEnabled(settings) ? 'tasks' : false;

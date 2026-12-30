@@ -21,7 +21,7 @@ const sources = new Map();
 // 多实例共用桌面通知日志，测试工作线程只能查看传入的隔离目录。
 const desktopWaits = new DesktopWaitReader(workerData.startedAt, workerData.waitRoots);
 let interval, timer, scanning = false;
-let activity, trackTools = false, trackSummon = false;
+let activity, enabledTools, trackTools = false, trackSummon = false;
 
 // 仅在有待确认的创建请求时读取对应的小型回执，不解析普通对话和其它工具输出。
 function activityEvent(line, state, event, home) {
@@ -47,7 +47,7 @@ function activityEvent(line, state, event, home) {
     const usage = completedTurnUsage(state);
     if (usage) return { ...record, usage };
   } else if (trackTools && (event.type === 'response_item' || p.type === 'item_completed')) {
-    const actions = (state.statusTools ??= new ToolActivity()).read(event, time);
+    const actions = (state.statusTools ??= new ToolActivity()).read(event, time, enabledTools);
     if (actions.length) return { ...record, actions };
   }
 }
@@ -424,7 +424,7 @@ function reconcileSources() {
 }
 
 // 重配时只增删变化的实例，间隔调整不会重置已有会话的读取位置。
-function configure({ instances, interval: nextInterval, status = false }) {
+function configure({ instances, interval: nextInterval, status = false, toolActions }) {
   if (status && !activity) activity = new StatusActivity();
   const tools = status === 'tools' || status === 'tools+summon' || status === true;
   const summon = status === 'summon' || status === 'tools+summon' || status === true;
@@ -440,6 +440,7 @@ function configure({ instances, interval: nextInterval, status = false }) {
     for (const row of activity.threads.values()) delete row.tool;
   }
   trackTools = tools;
+  enabledTools = tools && toolActions ? new Set(toolActions) : undefined;
   if (!status && activity) {
     activity = null;
     parentPort.postMessage({ type: 'status-activity', snapshot: null });

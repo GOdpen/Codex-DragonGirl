@@ -1,4 +1,4 @@
-import { activityMode, statusEnabled } from '../shared/status-expressions.js';
+import { activityMode, enabledToolActions, statusEnabled } from '../shared/status-expressions.js';
 import { defaultText, t } from '../shared/i18n.js';
 import { EventEmitter } from 'node:events';
 import { Worker } from 'node:worker_threads';
@@ -357,6 +357,7 @@ export class Monitor extends EventEmitter {
   // 只把目录、间隔和所需的采集范围交给任务线程，子代理提醒仍在派送端过滤。
   configureTaskWorker() {
     this.taskWorker?.postMessage({ type: 'configure', status: activityMode(this.settings), interval: this.settings.taskCheckSeconds * 1000,
+      toolActions: enabledToolActions(this.settings),
       instances: this.instances.map(({ id, home }) => ({ id, home })) });
     this.syncWaitApprovals();
   }
@@ -955,7 +956,9 @@ export class Monitor extends EventEmitter {
     this.apiUsage?.setTimezone(this.timezone);
     // 语言保存后立即通知界面，避免原生菜单等待限频的采集快照。
     if (saved.locale !== previous.locale) this.emit('locale', saved.locale);
-    if (saved.taskCheckSeconds !== previous.taskCheckSeconds || activityMode(saved) !== activityMode(previous)) this.configureTaskWorker();
+    // 单独开关某个工具时，采集模式可能不变，但预判和补播必须使用新选择。
+    if (saved.taskCheckSeconds !== previous.taskCheckSeconds || activityMode(saved) !== activityMode(previous)
+      || !isDeepStrictEqual(enabledToolActions(saved), enabledToolActions(previous))) this.configureTaskWorker();
     if (!saved.subagentNotifications) this.subagentTaskNotices.length = 0;
     // 只有扫描周期变动时才重置计时器，换装和调整显示偏好都不打断扫描。
     if (refreshUsage && saved.scanSeconds !== previous.scanSeconds) {

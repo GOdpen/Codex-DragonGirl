@@ -20,21 +20,32 @@ export class StatusActivity {
       if (e.start || (!row && e.activity && e.turn)) {
         if (row?.turn !== e.turn || !row) {
           row = { id: ++this.sequence, home: e.home, turn: e.turn, since: e.time, last: e.time,
+            pending: new Set(), resolved: new Set(),
             started: !!e.start, usage: e.start ? { input: 0, cached: 0, output: 0 } : null };
           this.threads.set(key, row);
         }
       }
       if (!row || (e.turn && row.turn !== e.turn)) continue;
       if (e.event === 'question' || e.event === 'approval') {
+        // 桌面通知与会话答复来自不同日志，答复可能先到。按轮次、类型和编号去重。
+        const request = JSON.stringify([e.event, e.request]);
         row.started = false;
-        row.wait = !e.resolved;
-        if (e.resolved) row.last = e.time;
+        if (e.resolved) {
+          row.pending.delete(request);
+          if (e.request) row.resolved.add(request);
+        } else if (!row.resolved.has(request)) {
+          row.pending.add(request);
+          row.tool = row.summon = null;
+        }
+        row.last = Math.max(row.last, e.time);
       }
       if (!e.activity) continue;
-      // 召唤与普通工具独立保存，同一轮扫描里的后续命令不会覆盖创建回执。
-      if (e.summon) row.summon = { id: ++this.sequence, turn: row.id, time: e.time };
-      if (e.actions?.length) {
-        row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions: e.actions };
+      // 待答期间照常更新用量基线，但不让并行工具解除等待或在恢复时补播。
+      if (!row.pending.size) {
+        if (e.summon) row.summon = { id: ++this.sequence, turn: row.id, time: e.time };
+        if (e.actions?.length) {
+          row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions: e.actions };
+        }
       }
       if (e.usage) {
         const old = row.usage, { input, cached, output } = e.usage;
@@ -47,13 +58,12 @@ export class StatusActivity {
         row.usage = e.usage;
       }
       row.last = e.time;
-      row.wait = false;
     }
-    // 崩溃或截断时可能缺失结束记录，静默超时后停止显示，后续新活动可重新接入。
+    // 静默超时清除缺失结束记录的活跃轮次。用户可能很久才答复，等待中的卡片沿用信封的生命周期。
     for (const [key, row] of this.threads)
-      if (!homes.has(row.home) || now - row.last > 10 * 60000) this.threads.delete(key);
+      if (!homes.has(row.home) || (!row.pending.size && now - row.last > 10 * 60000)) this.threads.delete(key);
     this.samples = this.samples.filter(s => homes.has(s.home) && now - s.time < 60000);
-    const rows = [...this.threads.values()].filter(r => !r.wait).map(r => ({
+    const rows = [...this.threads.values()].filter(r => !r.pending.size).map(r => ({
       home: r.home, id: r.id, since: r.since, output: r.usage?.output ?? null,
       // 只标记实际读到的主任务开始。中途接入和等待后恢复都不算新任务。
       started: r.started && now - r.since < 5000,

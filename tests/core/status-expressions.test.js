@@ -115,6 +115,59 @@ test('按实例去重、扣缓存、处理暂停与恢复、过滤子代理和�
   assert.equal(tracker.update([],homes,620000).rows.length,0);
 });
 
+test('同一主任务逐张解除提问和授权，等待期间的用量与工具不能提前唤醒', () => {
+  const tracker = new StatusActivity(), homes = new Set(['a']);
+  const turn = {home:'a',thread:'first',turn:'one'};
+  let time=1000, snapshot;
+  function update(...events) {
+    const batch=events.map(e=>({...turn,time:++time,...e}));
+    snapshot=tracker.update(batch,homes,time) ?? snapshot;
+    return petStatus(snapshot,{id:'a'},true,time);
+  }
+  const a={event:'question',request:'private-a'}, b={event:'question',request:'private-b'};
+  const approval={event:'approval',request:'private-a'};
+  assert.equal(update({start:true},{start:true,thread:'other'}).level,1);
+  assert.equal(update(a,b,b,approval).turns.length,1);
+  assert.equal(update({...a,resolved:true}).level,0);
+  assert.equal(update({...a,resolved:true},{...b,request:'unknown',resolved:true}).turns.length,1);
+  assert.equal(update({activity:true,usage:{input:80,cached:60,output:10}},
+    {activity:true,actions:['command']},{activity:true,summon:true}).turns.length,1);
+  assert.equal(update({...b,turn:'previous',resolved:true},{...approval,resolved:true}).turns.length,1);
+  const resumed=update({...b,turn:undefined,resolved:true});
+  assert.equal(resumed.turns.length,2);
+  assert.equal(resumed.turns[0].started,false);
+  assert.equal(resumed.tool,null);
+  assert.equal(resumed.summon,null);
+  assert.equal(JSON.stringify(snapshot).includes('private-'),false);
+});
+
+test('同一张卡的迟到通知不重新暂停，换轮次后清空旧等待', () => {
+  const tracker=new StatusActivity(), homes=new Set(['a']);
+  const base={home:'a',thread:'thread',turn:'one'};
+  const card={...base,event:'question',request:'q'};
+  const snapshot=tracker.update([{...base,time:1,start:true},{...card,time:2,resolved:true},
+    {...card,time:2}],homes,3);
+  assert.equal(snapshot.rows.length,1);
+  assert.equal(tracker.update([{...card,time:4,request:'next'}],homes,4).rows.length,0);
+  const next=tracker.update([{...base,time:5,start:true,turn:'two'}],homes,5);
+  assert.equal(next.rows[0].started,true);
+});
+
+test('超出普通任务静默时限，仍需处理完所有等待卡片', () => {
+  const tracker = new StatusActivity(), homes = new Set(['a']);
+  const turn = {home:'a',thread:'thread',turn:'one'};
+  const card = {...turn,event:'approval'};
+  tracker.update([{...turn,time:1,start:true},{...card,time:2,request:'a'},
+    {...card,time:3,request:'b'}],homes,3);
+  tracker.update([],homes,601000);
+  assert.equal(tracker.update([{...card,time:601001,request:'a',resolved:true},
+    {...turn,time:601002,activity:true,actions:['command']}],homes,601002),null);
+  const resumed = tracker.update([{...card,time:601003,request:'b',resolved:true}],homes,601003);
+  assert.equal(resumed.rows.length,1);
+  assert.equal(resumed.rows[0].tool,null);
+  assert.equal(tracker.update([],homes,1202000).rows.length,0);
+});
+
 test('中途接入用首份快照建基线，旧轮次结束不会打断新任务', () => {
   const a=new StatusActivity(), h=new Set(['home']);
   const e={home:'home',thread:'t',turn:'now',time:5,activity:true,usage:{input:50000,cached:0,output:20}};
@@ -236,8 +289,10 @@ test('静态识别并行、重复及同会话辅助函数，忽略注释、字�
   assert.deepEqual(predictActions('this is not JS',cache),[]);
 });
 
-test('控制工具触发电脑，普通 MCP 与命令不触发电脑，已知检索使用放大镜', () => {
-  assert.equal(confirmedAction({type:'CommandExecution',parsed_cmd:[{type:'search'}]}),'search');
+test('放大镜仅用于网页搜索，本地检索在预判和完成时都归为命令', () => {
+  assert.equal(confirmedAction({type:'CommandExecution',parsed_cmd:[{type:'search'}]}),'command');
+  assert.equal(confirmedAction({type:'WebSearch'}),'search');
+  assert.equal(confirmedAction({type:'Extension',kind:'web.search'}),'search');
   assert.equal(confirmedAction({type:'CommandExecution',parsed_cmd:{some:true}}),'command');
   assert.deepEqual(predictActions('await tools.mcp__cua_repl__js_reset()'),[]);
   assert.equal(confirmedAction({type:'McpToolCall',server:'git'}),'command');
@@ -246,6 +301,20 @@ test('控制工具触发电脑，普通 MCP 与命令不触发电脑，已知检
   assert.deepEqual(tools.read(js,10),['computer']);
   js.payload.name='js_reset';
   assert.deepEqual(tools.read(js,20),[]);
+});
+
+test('只开启网页搜索时，本地命令不显示也不抢占同批网页搜索的补播位置', () => {
+  const tools=new ToolActivity(), enabled=new Set(['search']);
+  const begin=input=>({type:'response_item',payload:{type:'custom_tool_call',name:'exec',input}});
+  const end=item=>({type:'event_msg',payload:{type:'item_completed',started_at_ms:110,item}});
+  const command={type:'CommandExecution',parsed_cmd:[{type:'search'}]};
+  assert.deepEqual(tools.read(begin('await tools.exec_command({cmd:"rg needle ."})'),100,enabled),[]);
+  assert.deepEqual(tools.read(end(command),200,enabled),[]);
+  assert.deepEqual(tools.read(end({type:'WebSearch'}),300,enabled),['search']);
+  assert.deepEqual(tools.read(end({type:'WebSearch'}),400,enabled),[]);
+  assert.deepEqual(new ToolActivity().read(end(command),200,enabled),[]);
+  assert.deepEqual(new ToolActivity().read(end(command),200),['command']);
+  assert.deepEqual(tools.read(begin('await Promise.all([tools.exec_command(),tools.web__run()])'),500,enabled),['search']);
 });
 
 test('完成记录按开始时间归组，只给没有候选的调用补播一次，五秒后放弃', () => {
@@ -453,6 +522,21 @@ test('命令行淡出时续时保持眼睑连续，过期事件不续时，任�
   assert.equal(manual.tick(6100,next,flags).pose,null);
 });
 
+test('只关闭命令表情也会把新的工具选择发给任务线程', async () => {
+  const monitor = new Monitor(os.tmpdir(), {testMode:true});
+  monitor.settings = settings;
+  const saved = {...settings,statusCommand:false};
+  assert.equal(activityMode(saved),activityMode(settings));
+  const messages = [];
+  monitor.taskWorker = {postMessage: message => messages.push(message)};
+  monitor.settingsStore = {save: async () => saved};
+  monitor.publish = () => {};
+  await monitor.saveSettings(saved,{refreshUsage:false});
+  const configs = messages.filter(m => m.type === 'configure');
+  assert.equal(configs.length,1);
+  assert.deepEqual(configs[0].toolActions,['search','computer']);
+});
+
 test('实际任务线程发出匿名状态快照，关闭时清空，任务结果照常派发', async t => {
   const home=await fs.mkdtemp(path.join(os.tmpdir(),'dg-status-'));
   const dir=path.join(home,'sessions'), file=path.join(dir,'fixture.jsonl');
@@ -481,11 +565,15 @@ test('实际任务线程发出匿名状态快照，关闭时清空，任务结�
   const result=line('response_item',{type:'function_call_output',call_id:'secret-call',output:'{"task_name":"secret-child"}'});
   await fs.writeFile(path.join(dir,'child.jsonl'),line('session_meta',{id:'child',source:{subagent:{thread_spawn:{}}}})
     +line('event_msg',{type:'task_started',turn_id:'child-turn'})+spawn+result);
-  await fs.appendFile(file,spawn+result+line('response_item',{type:'custom_tool_call',name:'exec',input:'await tools.web__run({})'}));
+  // 热切换为只显示网页搜索，同批的命令不能抢占已启用的网页动作。
+  worker.postMessage({...conf,toolActions:['search']});
+  await fs.appendFile(file,spawn+result+line('response_item',{type:'custom_tool_call',name:'exec',
+    input:'await Promise.all([tools.exec_command(),tools.web__run({})])'}));
   worker.postMessage({type:'reconcile'});
   while(!messages.some(m=>m.snapshot?.rows[0]?.tool?.actions.includes('search'))) await next();
   const update=messages.find(m=>m.snapshot?.rows[0]?.tool?.actions.includes('search')).snapshot;
   assert.equal(update.rows.length,1);
+  assert.deepEqual(update.rows[0].tool.actions,['search']);
   assert.equal(update.rows[0].summon.turn,update.rows[0].id);
   assert.ok(!JSON.stringify(update).includes('secret'));
   worker.postMessage({...conf,status:false});
