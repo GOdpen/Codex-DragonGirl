@@ -127,14 +127,18 @@ export function parseUsageEvent(event, state, homeId) {
         && p.turn_id && p.turn_id === state.turn && isForkInterruption(p)) state.status = 'unknown';
       return {};
     }
-    state.status =
-      p.type === 'task_complete' ? 'complete' : p.type === 'turn_aborted' ? 'cancelled' : 'error';
+    // 新版 CLI 的 task_complete 也可能携带失败原因。只保留结构化限额标记，不转发错误原文。
+    const reason = p.error?.codex_error_info ?? p.error?.codexErrorInfo ?? p.codex_error_info ?? p.codexErrorInfo;
+    const limited = reason === 'usage_limit_exceeded' || reason === 'usageLimitExceeded';
+    state.status = p.type === 'turn_aborted' ? 'cancelled'
+      : p.type === 'task_complete' && !p.error && !limited ? 'complete' : 'error';
     observeLatestTurn(state, p.turn_id || state.turn, timestamp);
     return {
       task: {
         thread: state.thread,
         turn: p.turn_id || state.turn,
         status: state.status,
+        ...(state.status === 'error' && limited ? { usageLimited: true } : {}),
         time: timestamp,
         model: state.model,
         project: state.project,

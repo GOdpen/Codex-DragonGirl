@@ -41,7 +41,7 @@ class QuotaConnection {
     }
   }
 
-  // 只写入固定的只读协议消息，关闭后不再排队。
+  // 仅接收主进程内构造的协议消息，关闭后不再排队。
   send(message) {
     if (this.closed || !this.child.stdin.writable) throw new Error('Codex 查询服务提前退出');
     this.child.stdin.write(JSON.stringify(message) + '\n');

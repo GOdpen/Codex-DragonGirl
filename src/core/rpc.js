@@ -112,14 +112,19 @@ async function fileStamp(file) {
 
 // 仅监控器传入可复用的会话，独立调用完成就释放子进程。
 function queryAccount(home, options = {}, activity) {
-  const { sessions = new AccountSessions({ maxIdle: 0 }), appPath, networkEnv, executable, prefixArgs = [], details = false } = options;
+  return queryCodex(home, options, (rpc, cli) => readSnapshot(rpc, cli, activity, options.details ?? false));
+}
+
+// 额度与续接各用独立的连接池，只共享 CLI 定位、环境及登录文件变更检测。
+export function queryCodex(home, options, read) {
+  const { sessions = new AccountSessions({ maxIdle: 0 }), appPath, networkEnv, executable, prefixArgs = [] } = options;
   // 每轮重新计算进程环境，代理和证书变化后不可沿用原连接。
   const prepare = async signal => {
     const cli = executable || await locateCodex(appPath, { signal });
     const stamps = await Promise.all([cli, path.join(home, 'auth.json'), path.join(home, 'config.toml')].map(fileStamp));
     return { cli, env: accountEnvironment(home, networkEnv), prefixArgs: [...prefixArgs], stamps };
   };
-  return sessions.query(home, options, prepare, (rpc, cli) => readSnapshot(rpc, cli, activity, details));
+  return sessions.query(home, options, prepare, read);
 }
 
 // 只在首次查询时握手。每次仍从服务读取新数据，按日活动不查询账号邮箱。
@@ -150,7 +155,7 @@ async function readSnapshot(rpc, cli, activity, details) {
   // 系统凭据存储的重新登录不一定修改 auth.json，登录失效后下一轮须重新载入。
   if (error === RPC_MESSAGES.login) rpc.close();
   return {
-    account, quota: reply.result || null, quotaUnavailable, cli,
+    account, userId: info.result?.userId, quota: reply.result || null, quotaUnavailable, cli,
     errors: { quota: error },
   };
 }

@@ -34,7 +34,11 @@ async function runtime(base, bundled) {
 async function verify(expected, round) {
   const { plugins, settings, state, ledger } = await runtime(root, 'plugins');
   try {
-    assert.deepEqual(settings.value, expected.settings);
+    // 老版本没有授予自动续接权限，升级和再次启动都保持关闭。
+    assert.deepEqual(settings.value, {
+      ...expected.settings,
+      autoResumeEnabled: false, autoResumeLimit: 1, autoResumeDelay: 30, autoResumeMessage: '继续', autoResumeSince: 0,
+    });
     assert.deepEqual(await state.load(), expected.state);
     assert.deepEqual(ledger.db.prepare('SELECT * FROM events').all(), expected.events);
     const drink = plugins.store.items.get(water);

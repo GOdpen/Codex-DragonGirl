@@ -1,5 +1,7 @@
 .settings-nav {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
   padding: 4px;
@@ -28,6 +30,32 @@
   color: var(--accent);
   font-weight: 600;
 }
+#resume-options { margin: 0; padding: 0; border: 0; min-width: 0; }
+#resume-status { color: var(--accent); }
+#resume-advanced summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 20px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+#resume-advanced summary::before { content: '›'; font-size: 18px; line-height: 1; }
+#resume-advanced[open] summary::before { transform: rotate(90deg); }
+#resume-summary {
+  margin-inline-start: auto;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+  font-weight: 400;
+  font-size: 12px;
+}
+[data-settings-pane="behavior"] .setting-row:has(+ #resume-options[hidden]) { border-bottom: 0; padding-bottom: 0; }
 .settings-panel > .panel-heading {
   margin-bottom: 4px;
   padding-bottom: 20px;

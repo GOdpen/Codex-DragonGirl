@@ -1,4 +1,5 @@
 import { t } from '../../shared/i18n.js';
+import { portableSettings } from '../../shared/auto-resume.js';
 import { dialog, app } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -10,7 +11,7 @@ export async function dataCommand(dashboard, command, value) {
   if (command === 'export-settings') {
     const r = await dialog.showSaveDialog(dashboard.window, { defaultPath: t('dashboard.dragongirl-settings-json') });
     if (r.canceled) return false;
-    await fs.writeFile(r.filePath, JSON.stringify(dashboard.monitor.settings, null, 2));
+    await fs.writeFile(r.filePath, JSON.stringify(portableSettings(dashboard.monitor.settings), null, 2));
     return true;
   }
   if (command === 'import-settings') {
@@ -21,7 +22,7 @@ export async function dataCommand(dashboard, command, value) {
     if (r.canceled) return null;
     const stat = await fs.stat(r.filePaths[0]);
     if (stat.size > 1024 * 1024) throw new Error(t('dashboard.settings-file-too-large'));
-    return JSON.parse(await fs.readFile(r.filePaths[0], 'utf8'));
+    return portableSettings(JSON.parse(await fs.readFile(r.filePaths[0], 'utf8')));
   }
   if (command === 'rebuild') {
     const answer = await dialog.showMessageBox(dashboard.window, {

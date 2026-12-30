@@ -128,6 +128,16 @@ Linux uses a per-user XDG autostart entry. **Start with Codex** waits for the sa
 
 On Windows, following targets Codex and ChatGPT desktop windows run by the same system user. If the app cannot see a protected window or a process run by another user, use standalone desktop mode and add the data folder manually. WSL accounts and Linux windows use their own environments.
 
+### Auto-resume after a usage limit
+
+In **System Settings → Behavior**, enable **Resume after usage limits reset** and save. This is off by default. Keep DragonGirl running and the original chat open in Codex. Each new usage-limit event identifies its own instance and main chat. Subagents, hidden instances and interruptions from before activation are excluded.
+
+Once a live account check confirms usage is available, DragonGirl waits 30 seconds by default, checks again and queues one “Continue” message in the same chat. Each chat defaults to one consecutive resume. Starting a new turn yourself resets the count. Open **Advanced settings** to edit the message, delay or limit (1–10).
+
+Changes to the account, folder or chat, pending messages, and unavailable quota or queue information block submission. Each failed turn gets at most one attempt, even if the reply is lost. This requires a CLI with experimental queue support. Manual input can still arrive between the last check and submission. Switching the feature off and saving stops monitoring without interrupting tasks. Already queued messages may run when you reopen the chat. Review or remove them in Codex.
+
+DragonGirl opens a separate CLI connection to verify the original chat only after a usage-limit event. Pending task IDs and identity fingerprints stay in the local snapshot. Settings imports and exports clear the authorization and custom message. Attempt records in `auto-resume/` prevent retries across restarts.
+
 ### Account tests
 
 A test consumes the selected accounts' real quota. It launches new sessions in an empty working directory with restricted tools. Compare responses yourself with the pelican animation or a custom prompt. For an HTML preview, ask for a self-contained page with inline assets.
