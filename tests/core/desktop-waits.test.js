@@ -244,6 +244,24 @@ test('任务线程关联桌面通知和真实格式答复，不能泄漏正文�
     assert.deepEqual(activeCounts, [0, 1]);
     assert.equal(monitor.pendingWaits.size, 0);
     assert.equal(monitor.mainTaskNotices.length, 0);
+
+    // 手动移除只影响信封。即使主进程不再订阅这张卡，表情也要等到对应操作真正结束。
+    const reopened = once(monitor, 'waits-changed', { signal });
+    await fs.appendFile(file, direct(Date.now(), 'permission', 'next') + '\n');
+    monitor.reconcileTaskLogs();
+    await reopened;
+    monitor.dismissWait([...monitor.pendingWaits.keys()][0]);
+    assert.deepEqual(activeCounts, [0, 1, 0]);
+    assert.equal(monitor.pendingWaits.size, 0);
+
+    // 同批附一条无关答复作为扫描结束的标记，避免依靠固定延时判断是否恢复。
+    const processed = once(monitor.taskWorker, 'message', { signal });
+    await fs.appendFile(session, [completed('next'), answer(Date.now(), 'other')].join('\n') + '\n');
+    monitor.reconcileTaskLogs();
+    const [message] = await processed;
+    assert.doesNotMatch(JSON.stringify(message), /不可转发/);
+    assert.deepEqual(activeCounts, [0, 1, 0, 1]);
+    assert.equal(monitor.pendingWaits.size, 0);
   } finally {
     await monitor.stop();
   }

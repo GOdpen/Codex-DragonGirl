@@ -125,6 +125,7 @@ test('同一主任务逐张解除提问和授权，等待期间的用量与工�
   const tracker = new StatusActivity(), homes = new Set(['a']);
   const turn = {home:'a',thread:'first',turn:'one'};
   let time=1000, snapshot;
+  // 按到达顺序推进模拟时间，未更新时沿用最后一份匿名快照。
   function update(...events) {
     const batch=events.map(e=>({...turn,time:++time,...e}));
     snapshot=tracker.update(batch,homes,time) ?? snapshot;
@@ -159,6 +160,21 @@ test('同一张卡的迟到通知不重新暂停，换轮次后清空旧等待',
   assert.equal(next.rows[0].started,true);
 });
 
+// 审批桌面通知可能缺少轮次编号且和会话文件跨批抵达。
+test('上一轮迟到的审批不能暂停新轮次，旧回执也不能清掉同编号的新审批', () => {
+  const tracker = new StatusActivity(), homes = new Set(['a']);
+  const base = { home: 'a', thread: 't' };
+  const card = { ...base, event: 'approval', request: 'same' };
+  tracker.update([{ ...base, turn: 'two', time: 100, start: true }], homes, 100);
+  assert.equal(tracker.update([{ ...card, time: 80 }], homes, 110), null);
+  assert.deepEqual(tracker.update([{ ...card, time: 120 }], homes, 120).rows, []);
+  assert.equal(tracker.update([{ ...card, time: 90, resolved: true }], homes, 130), null);
+  assert.equal(tracker.update([{ ...card, time: 105 }, { ...card, time: 110, resolved: true }], homes, 135), null);
+  assert.equal(tracker.update([{ ...card, time: 140, resolved: true }], homes, 140).rows.length, 1);
+  assert.equal(tracker.update([{ ...card, time: 125, resolved: true }, { ...card, time: 130 }], homes, 150), null);
+});
+
+// 长时间停在等待态时，不以普通任务的静默超时推断审批结果。
 test('超出普通任务静默时限，仍需处理完所有等待卡片', () => {
   const tracker = new StatusActivity(), homes = new Set(['a']);
   const turn = {home:'a',thread:'thread',turn:'one'};

@@ -32,6 +32,13 @@ export class StatusActivity {
   sequence = 0;
   previous = '';
 
+  // 信封可以手动移除或被免打扰隐藏。仅在工作线程内保留仍须匹配的审批编号。
+  *pendingApprovals() {
+    for (const row of this.threads.values()) {
+      for (const wait of row.pending.values()) if (wait.event === 'approval') yield wait;
+    }
+  }
+
   // 按事件时间处理同批的开始、快照、等待和结束。中途开启功能只建立用量基线。
   update(events, homes, now = Date.now()) {
     for (const e of events.sort((a, b) => a.time - b.time)) {
@@ -45,23 +52,30 @@ export class StatusActivity {
       if (e.start || (!row && e.activity && e.turn)) {
         if (row?.turn !== e.turn || !row) {
           row = { id: ++this.sequence, home: e.home, turn: e.turn, since: e.time, last: e.time,
-            started: !!e.start, pending: new Map(), resolved: new Map(), usage: e.start ? { input: 0, cached: 0, output: 0 } : null };
+            startedAt: e.start ? e.time : null, pending: new Map(), resolved: new Map(),
+            usage: e.start ? { input: 0, cached: 0, output: 0 } : null };
           this.threads.set(key, row);
         }
       }
       if (!row || (e.turn && row.turn !== e.turn)) continue;
       if (e.event === 'question' || e.event === 'approval') {
+        // 直接通知可能没有轮次编号。仅在确实读过开工事件时，才可排除上一轮迟到的卡片。
+        if (!e.turn && row.startedAt != null && e.time < row.startedAt) continue;
         // 桌面通知与会话答复来自不同日志，答复可能先到。按轮次、类型和编号去重。
         const request = JSON.stringify([e.event, e.request]);
-        row.started = false;
+        // 即使先收到答复，也能确定本轮已经开工，恢复时不再补播眨眼。
+        row.waited = true;
         if (e.resolved) {
-          row.resolved.set(request, e.time);
-          if (e.event === 'question' || e.time >= row.pending.get(request)) row.pending.delete(request);
+          // 多份回执跨批抵达时只推进已处理时间，避免旧记录重新打开卡片。
+          row.resolved.set(request, Math.max(row.resolved.get(request) ?? e.time, e.time));
+          if (e.event === 'question' || e.time >= row.pending.get(request)?.time) row.pending.delete(request);
         } else {
           // 通知和回复来自不同文件，已答复的卡片可能稍后才被扫描到。
           const resolvedAt = row.resolved.get(request);
           if (resolvedAt != null && (e.event === 'question' || resolvedAt >= e.time)) continue;
-          row.pending.set(request, e.time);
+          // 仅保留匹配需要的标识和时间。重复读取旧通知不能倒退新审批的时间边界。
+          const time = Math.max(row.pending.get(request)?.time ?? e.time, e.time);
+          row.pending.set(request, { home: e.home, thread: e.thread, request: e.request, event: e.event, time });
           row.tool = row.summon = null;
         }
         row.last = Math.max(row.last, e.time);
@@ -95,7 +109,7 @@ export class StatusActivity {
     const rows = [...this.threads.values()].filter(r => !r.pending.size).map(r => ({
       home: r.home, id: r.id, since: r.since, output: r.usage?.output ?? null,
       // 只标记实际读到的主任务开始。中途接入和等待后恢复都不算新任务。
-      started: r.started && now - r.since < 5000,
+      started: r.startedAt != null && !r.waited && now - r.since < 5000,
       tool: r.tool && now - r.tool.time < 5000 ? r.tool : null,
       summon: r.summon && now - r.summon.time < 5000 ? r.summon : null,
     }));

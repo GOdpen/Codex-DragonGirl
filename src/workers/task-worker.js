@@ -21,6 +21,8 @@ const sources = new Map();
 const desktopWaits = new DesktopWaitReader(workerData.startedAt, workerData.waitRoots);
 let interval, timer, scanning = false;
 let activity, enabledTools, ToolActivity, trackTools = false, trackSummon = false;
+// 主进程只知道仍在列表中的审批。扫描时再合并尚未结束的任务等待。
+let visibleApprovals = [];
 
 // 仅在有待确认的创建请求时读取对应的小型回执，不解析普通对话和其它工具输出。
 function activityEvent(line, state, event, home) {
@@ -399,6 +401,10 @@ async function scan() {
     }
     // 先读通知，再查同一批会话的答复和结束边界，已经处理的卡片无需进入展示队列。
     const waits = await desktopWaits.scan(sources).catch(() => []);
+    // 整批扫描使用同一组编号。中途移除信封不能丢掉本批回执，也不能代替真实审批。
+    for (const source of sources.values()) source.approvals.clear();
+    trackApprovals(visibleApprovals);
+    if (activity) trackApprovals(activity.pendingApprovals());
     trackApprovals(waits);
     const batches = await Promise.allSettled([...sources.values()].map(checkSource));
     const events = batches.flatMap((batch) => batch.status === 'fulfilled' ? batch.value : []);
@@ -484,10 +490,7 @@ function configure({ instances, interval: nextInterval, status = false, toolActi
 // 一个 Worker 负责所有实例，核对过程与账本的查询和重建队列独立。
 parentPort.on('message', (message) => {
   if (message.type === 'configure') configure(message);
-  if (message.type === 'approvals') {
-    for (const source of sources.values()) source.approvals.clear();
-    trackApprovals(message.waits);
-  }
+  if (message.type === 'approvals') visibleApprovals = message.waits;
   if (message.type === 'reconcile') reconcileSources();
 });
 setInterval(reconcileSources, RECONCILE_MS).unref();
