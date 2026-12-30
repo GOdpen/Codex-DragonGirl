@@ -1,6 +1,8 @@
 import { EYE_ARTWORK } from '../shared/gaze.js';
 import { SAD_EYES } from '../shared/sad.js';
 import { blinkColumn } from '../shared/blink.js';
+import { normalizeArtStyle } from '../shared/art-styles.js';
+import { texture } from './status-material.js';
 import { lidPose } from './white-sad.js';
 import { eyelidAt, irisVisibilityAt, prayerContour } from './white-blink.js';
 
@@ -70,7 +72,22 @@ export function shadePoint(p, closure, sad, slowClosure = false) {
   return [mix(p.openX,x,closure), mix(p.openY+p.lowerShift*sad,y,closure)];
 }
 
-export function fatigue(c, amount, closure = 0, shapes, sad = 0, slowClosure = false, wink = 0, dx = 0, dy = 0) {
+// 每种材质只调色相和纹理强度，沿用原画的透明度曲线，保留额度与深浅的对应关系。
+const materials = {
+  original: ['#3f295b', '#503460', '#805579', 0],
+  pencil:   ['#654457', '#68465f', '#ac7781', .58],
+  papercut: ['#34273f', '#533754', '#ab7686', .72],
+  wool:     ['#59425a', '#705268', '#a97583', .48],
+  knit:     ['#55324f', '#613e62', '#a07082', .58],
+  enamel:   ['#482850', '#593777', '#c68581', .62],
+};
+const patterns = new Map();
+const region = [300,600,740,360];
+
+// 纹理固定在脸部坐标上。只给阴影已有的像素着色，不让笔触、纤维或反光越过眼睑。
+function drawShade(c, shapes, { closure = 0, sad = 0, slowClosure = false, wink = 0, dx = 0, dy = 0, style }) {
+  const material = normalizeArtStyle(style);
+  const [top, middle, bottom, grain] = materials[material];
   for (const [index,points] of shadeProfile(shapes).entries()) {
     // 单眼眨眼时，另一只眼仍按正常视线移动。
     const single = index === 0 ? wink : 0;
@@ -87,20 +104,52 @@ export function fatigue(c, amount, closure = 0, shapes, sad = 0, slowClosure = f
     c.save();
     // 单眼动作从正视原画采样，另一只眼才需要叠加视线位移。
     if (!single) c.translate(dx,dy);
-    c.globalAlpha *= amount;
     const fill = c.createLinearGradient(0,center-24,0,center+45);
-    fill.addColorStop(0,'#3f295b6a');
-    fill.addColorStop(.4,'#503460b5');
-    fill.addColorStop(1,'#80557900');
+    fill.addColorStop(0,top+'6a');
+    fill.addColorStop(.4,middle+'b5');
+    fill.addColorStop(1,bottom+'00');
     c.fillStyle=fill;
     c.fill(path);
+    // 卡纸的切面和珐琅的釉光沿下眼线弯曲，只在现有阴影内部做明暗变化。
+    if (material === 'papercut' || material === 'enamel') {
+      const paper = material === 'papercut';
+      const band = new Path2D();
+      for (const [x,y] of edge) band.lineTo(x,y+(paper ? 9 : 14));
+      c.globalCompositeOperation = 'source-atop';
+      c.lineWidth = paper ? 12 : 5;
+      c.strokeStyle = paper ? '#3215394a' : '#ffe3b96b';
+      c.stroke(band);
+    }
     c.restore();
   }
+  if (!grain) return;
+  if (!patterns.has(material)) patterns.set(material,c.createPattern(texture(material),'repeat'));
+  c.save();
+  c.globalCompositeOperation = 'source-atop';
+  c.globalAlpha = grain;
+  c.fillStyle = patterns.get(material);
+  c.fillRect(...region);
+  c.restore();
 }
 
 // 只重绘眼区。静态帧和仅额度改变时不再生成轮廓或读取像素。
-export function paintQuotaShade(canvas, shapes, { closure, sad, dx, dy, slowClosure, wink }) {
+export function paintQuotaShade(canvas, shapes, pose) {
   const c = canvas.getContext('2d');
-  c.clearRect(300,600,740,360);
-  fatigue(c,1,closure,shapes,sad,slowClosure,wink,dx,dy);
+  c.clearRect(...region);
+  drawShade(c,shapes,pose);
+}
+
+// 预览画布上已有道具。复用独立的眼区缓冲，防止材质混入放大镜或其他前景图层。
+let preview;
+export function paintQuotaPreview(c, amount, shapes, pose) {
+  const [x,y,w,h] = region;
+  if (!preview) {
+    preview = new OffscreenCanvas(w,h);
+    preview.getContext('2d').translate(-x,-y);
+  }
+  paintQuotaShade(preview,shapes,pose);
+  c.save();
+  c.globalAlpha *= amount;
+  c.drawImage(preview,x,y);
+  c.restore();
 }
