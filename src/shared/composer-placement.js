@@ -56,13 +56,14 @@ export function placeComposerWindow(window, placement, previous) {
   return { requested, bounds, resized: !sameSize(before, bounds), centerOffset: center - (bounds.y + bounds.height / 2) };
 }
 
-// 按视频像素比较同一工具栏的位置，微小的边缘识别误差无需重新放置原生窗口。
-export function nearComposerAnchor(previous, candidate, distance = 3) {
-  if (!previous || !candidate || previous.width !== candidate.width || previous.height !== candidate.height) return false;
-  const tolerance = Math.max(previous.scale, candidate.scale) * distance;
+// 视频切换分辨率时把旧比例折算到新帧，实际位置相同的工具栏仍可互相确认。
+export function nearComposerAnchor(previous, candidate, distance = 2.5) {
+  if (!previous || !candidate) return false;
+  const scale = previous.scale * candidate.width / previous.width;
+  const tolerance = Math.max(scale, candidate.scale) * distance;
   return Math.abs(previous.right - candidate.right) * candidate.width <= tolerance
     && Math.abs(previous.y - candidate.y) * candidate.height <= tolerance
-    && Math.abs(previous.scale - candidate.scale) <= Math.max(0.12, Math.max(previous.scale, candidate.scale) * .1);
+    && Math.abs(scale - candidate.scale) <= Math.max(0.12, Math.max(scale, candidate.scale) * .1);
 }
 
 // 在同一宿主中容忍短暂漏帧，保持已确认的锚点并吸收细小抖动。持续失去定位时仍会收起。
@@ -71,7 +72,9 @@ export function stabilizeComposerAnchor(previous, candidate, hovering, lastConfi
     const retain = previous && lastConfirmedAt > 0 && (now - lastConfirmedAt <= COMPOSER_ANCHOR_GRACE || candidate?.obscured && hovering);
     return retain ? previous : null;
   }
-  if (!nearComposerAnchor(previous, candidate, hovering ? 4 : 2.5)) return candidate;
+  // 新帧必须使用自身的像素比例和可用宽度，不能继承另一分辨率的字号。
+  if (!nearComposerAnchor(previous, candidate, hovering ? 4 : 2.5)
+    || previous.width !== candidate.width || previous.height !== candidate.height) return candidate;
   const tolerance = Math.max(previous.scale, candidate.scale) * 3;
   const left = hovering ? Math.min(previous.left, candidate.left)
     : Math.abs(previous.left - candidate.left) * candidate.width <= tolerance ? previous.left : candidate.left;

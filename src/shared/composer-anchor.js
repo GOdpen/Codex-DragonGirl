@@ -112,7 +112,8 @@ function strongestRing(image, microphone, left, right) {
 function locateRing(image, microphone, previous) {
   const { x, scale } = microphone;
   const left = Math.max(9 * scale, x - 520 * scale), right = Math.round(x - 36 * scale);
-  const prior = [previous, previous?.side].find(anchor => sameMicrophone(anchor, microphone));
+  const prior = sameMicrophone(previous, microphone) ? previous
+    : previous?.split?.sides.find(anchor => sameMicrophone(anchor, microphone));
   if (prior) {
     const expected = prior.right + 11 * prior.microphone.scale;
     const near = strongestRing(image, microphone, Math.max(left, expected - 6 * scale), Math.min(right, expected + 6 * scale));
@@ -203,17 +204,54 @@ function addCandidate(candidates, match) {
   if (candidates.length > 6) candidates.pop();
 }
 
+// 分栏只保留控件位置，不串联历史帧、画面或文字。
+function toolbarPosition({ microphone, right }) {
+  const { x, y, scale } = microphone;
+  return { microphone: { x, y, scale }, right };
+}
+
+// 超时后丢弃可见位置。保留的分栏几何只用于排除侧栏，不能用于显示或悬停续期。
+export function expiredComposerAnchor(previous) {
+  return previous?.split ? { split: previous.split } : null;
+}
+
+// 麦克风或发送按钮被遮挡时，在旧主栏附近重新核验另外一个控件、圆环和模型文字。
+function primaryStillVisible(image, position) {
+  const { x, y, scale } = position.microphone;
+  const microphone = { x, y, scale, background: pixel(image, x + 8 * scale, y - 7 * scale) };
+  if (!microphoneAt(image, x, y, scale) && !hasActionButton(image, microphone)) return false;
+  const expected = position.right + 11 * scale;
+  return !!strongestRing(image, microphone, expected - 6 * scale, expected + 6 * scale);
+}
+
 // 主对话位于子代理左边，只有圆环在最左侧发送按钮之前的工具栏才可能是主栏。
-function primaryComposer(anchors, actionLimit, previous) {
+function primaryComposer(image, anchors, actionLimit, previous) {
   anchors.sort((a, b) => b.microphone.score - a.microphone.score);
   const main = anchors.find(anchor => anchor.right <= actionLimit);
   if (!main) return null;
-  // 主栏被整块遮住时，不能把已知的子代理当成独立对话。旧帧过期后沿用采样端的重新识别逻辑。
-  const priorSide = previous?.side;
-  if (sameMicrophone(priorSide, main.microphone) && Math.abs(priorSide.right - main.right) <= 6 * main.scale) return null;
-  // 只在当前采样端保留右栏几何，不传递给主进程，也不保留图像或更早的帧。
-  const side = anchors.find(anchor => anchor.right > actionLimit);
-  if (side) main.side = { microphone: side.microphone, right: side.right };
+  const split = previous?.split;
+  const side = split?.sides.find(item => sameMicrophone(item, main.microphone));
+  if (side) {
+    // 子代理换模型时圆环会移动，不能据此改认成主栏。明确处在另一个位置的原单栏优先。
+    if (split.single && !sameMicrophone(split.single, main.microphone)) return null;
+    if (primaryStillVisible(image, split.main)) return null;
+    // 右栏恰好占据原单栏时，优先接受可区分的原圆环。完全重合时等遮挡宽限结束再识别。
+    const restored = split.single && Math.abs(split.single.right - main.right) <= 6 * main.scale
+      && Math.abs(side.right - main.right) > 6 * main.scale;
+    if (previous.microphone && !restored) return null;
+  }
+
+  // 同一控件可能在多个比例下命中。保留每个独立右栏的最佳结果，侧栏短暂加载时沿用已知分栏。
+  const sides = [];
+  for (const anchor of anchors) {
+    if (anchor.right > actionLimit && !sides.some(side => sameMicrophone(side, anchor.microphone)))
+      sides.push(toolbarPosition(anchor));
+  }
+  if (sides.length) {
+    const single = split ? split.single
+      : previous?.microphone && !sameMicrophone(previous, main.microphone) ? toolbarPosition(previous) : null;
+    main.split = { single, main: toolbarPosition(main), sides };
+  } else if (split && sameMicrophone(previous, main.microphone)) main.split = split;
   return main;
 }
 
@@ -274,7 +312,8 @@ export function detectComposerAnchor(frame, previous = null, overlay = null) {
     const candidates = [];
     const firstY = Math.max(Math.ceil(10 * scale), Math.floor(height - 105 * scale));
     const lastY = Math.min(height - Math.ceil(11 * scale), Math.floor(height - 10 * scale));
-    const firstX = Math.max(Math.ceil(10 * scale), Math.floor(width * 0.24));
+    // 超宽屏拖窄主对话后，主栏也可能完全落在窗口左侧四分之一内。
+    const firstX = Math.ceil(10 * scale);
     const lastX = width - Math.ceil(10 * scale);
     for (let y = firstY; y <= lastY; y++)
       for (let x = firstX; x <= lastX; x++) {
@@ -301,5 +340,5 @@ export function detectComposerAnchor(frame, previous = null, overlay = null) {
       (sameMicrophone(previous, anchor.microphone) || anchor.microphone.score >= 0.94))) break;
   }
   // 旧位置若已落在新主栏右侧，悬停容错也不能把它继续当作主栏。
-  return primaryComposer(anchors, actionLimit, previous) || (obscured?.right <= actionLimit ? obscured : null);
+  return primaryComposer(image, anchors, actionLimit, previous) || (obscured?.right <= actionLimit ? obscured : null);
 }

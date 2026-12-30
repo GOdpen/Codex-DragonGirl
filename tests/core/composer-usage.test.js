@@ -12,7 +12,7 @@ import { ConversationUsage, findConversationLog, readDesktopThread, threadFromDe
 import { normalizeSettings } from '../../src/core/settings.js';
 import { composerUsageText } from '../../src/shared/presentation.js';
 import { composerPlacement, placeComposerWindow, stabilizeComposerAnchor, COMPOSER_ANCHOR_GRACE, COMPOSER_LEFT_SHIFT, COMPOSER_UP_SHIFT } from '../../src/shared/composer-placement.js';
-import { detectComposerAnchor, normalizedComposerAnchor } from '../../src/shared/composer-anchor.js';
+import { detectComposerAnchor, expiredComposerAnchor, normalizedComposerAnchor } from '../../src/shared/composer-anchor.js';
 import { observeWindowsComposer } from '../../src/workers/windows-composer.js';
 
 const first = '01a2a111-1111-7111-8111-111111111111';
@@ -288,16 +288,20 @@ function toolbar(scale, modelWidth, dark = false, labelShift = 0, hover = false,
   return { width, height, data, ringX };
 }
 
-// 无界面夹具：在同一帧拼合主对话和右侧子代理的完整工具栏，两栏的圆环可分别遮挡。
-function splitToolbar(scale, dark, main = {}, child = {}) {
-  const left = toolbar(scale, 90, dark, 0, false, { micX: 490, ...main });
-  const right = toolbar(scale, 110, dark, 0, false, { y: 82, ...child });
-  const cut = Math.round(560 * scale);
+// 按指定像素列拼接同尺寸的工具栏夹具，保留最左栏的圆环坐标作为预期位置。
+function joinToolbars(left, right, cut) {
   for (let y = 0; y < left.height; y++) {
     const start = (y * left.width + cut) * 4;
     left.data.set(right.data.subarray(start, (y + 1) * left.width * 4), start);
   }
   return left;
+}
+
+// 无界面夹具：在同一帧拼合主对话和右侧子代理的完整工具栏，两栏的圆环可分别遮挡。
+function splitToolbar(scale, dark, main = {}, child = {}) {
+  const left = toolbar(scale, 90, dark, 0, false, { micX: 490, ...main });
+  const right = toolbar(scale, child.modelWidth ?? 110, dark, 0, false, { y: 82, ...child });
+  return joinToolbars(left, right, Math.round(560 * scale));
 }
 
 // 无界面回归：子代理的麦克风更靠上，或恰好占据展开前的位置，都不能抢走主会话的用量。
@@ -325,7 +329,8 @@ test('主栏与子代理交替遮挡时，短时保留主栏位置，超时收�
   assert.ok(previous && previous.right === main.right);
   const { width, height, data } = split;
   const original = normalizedComposerAnchor(previous, width, 680, height);
-  assert.equal(Object.hasOwn(original, 'side'), false, '右栏几何不进入主进程消息');
+  assert.deepEqual(Object.keys(original).sort(), ['dark', 'height', 'left', 'obscured', 'right', 'scale', 'width', 'y'],
+    '主进程只接收当前主栏的归一化几何和显示状态');
   // 用 Windows 兼容采样的灰度格式逐帧遮住不同控件，最后遮住整个主栏。
   const pixels = Uint8Array.from({ length: width * height }, (_, i) => data[i * 4]);
   for (const [start, end] of [[348, 366], [480, 500], [507, 544], [0, 560]]) {
@@ -340,6 +345,65 @@ test('主栏与子代理交替遮挡时，短时保留主栏位置，超时收�
   // 旧帧过期后只剩主栏麦克风和发送按钮时，也不能仅凭完整的子代理工具栏显示用量。
   assert.equal(detectComposerAnchor(splitToolbar(1, false, { hideRing: true })), null);
   assert.equal(detectComposerAnchor(split, previous).right, main.right);
+});
+
+// 无界面回归：主栏在超宽窗口中可能只占左侧很小一段。即使排不下用量也不能跳到右栏。
+test('超宽分栏拖过窗口四分之一时仍以主栏实际空间为准', () => {
+  for (const micX of [270, 235, 195]) {
+    const source = splitToolbar(1, false, { micX });
+    const found = detectComposerAnchor(source);
+    assert.ok(found && Math.abs(found.microphone.x - micX) <= 2, `主栏麦克风在 ${micX} 时选错了输入栏`);
+    const frame = { x: 0, y: 0, width: source.width, height: 680 };
+    const anchor = normalizedComposerAnchor(found, frame.width, frame.height, source.height);
+    assert.equal(!!composerPlacement(frame, anchor), micX !== 195);
+  }
+});
+
+// 无界面回归：同一主栏先后遇到侧栏加载、主栏遮挡和侧栏改名，不得把用量放到子代理。
+test('两栏轮流遮挡和侧栏更换模型时保留分栏身份', () => {
+  const single = toolbar(1, 90, false, 0, false, { micX: 740 });
+  const original = detectComposerAnchor(single);
+  const split = splitToolbar(1, false);
+  const opened = detectComposerAnchor(split, original);
+  const loading = detectComposerAnchor(splitToolbar(1, false, {}, { hideRing: true }), opened);
+  assert.ok(opened && loading && loading.right === opened.right);
+  for (const previous of [loading, opened, expiredComposerAnchor(loading)]) {
+    for (const modelWidth of [110, 180]) {
+      const child = toolbar(1, modelWidth, false, 0, false, { y: 82 });
+      assert.equal(detectComposerAnchor(child, previous), null, '侧栏单独可见时不能变成主栏');
+    }
+    assert.equal(detectComposerAnchor(single, previous).right, original.right, '真正收起后恢复主栏');
+  }
+});
+
+// 无界面回归：右侧两个子代理的匹配分数可能不同，均不能在主栏遮挡时接管定位。
+test('三栏布局中遮住主对话时不跳到中间或最右侧子代理', () => {
+  const single = toolbar(1, 90, false, 0, false, { micX: 720 });
+  const agents = splitToolbar(1, false);
+  const three = joinToolbars(toolbar(1, 90, false, 0, false, { micX: 255 }), agents, 325);
+  const opened = detectComposerAnchor(three, detectComposerAnchor(single));
+  assert.ok(opened && Math.abs(opened.microphone.x - 255) < 2);
+  assert.equal(detectComposerAnchor(agents, opened), null);
+  const right = toolbar(1, 110, false, 0, false, { y: 82 });
+  assert.equal(detectComposerAnchor(right, expiredComposerAnchor(opened)), null);
+  assert.equal(detectComposerAnchor(three, opened).right, opened.right);
+});
+
+// 无界面回归：两栏同模型时原单栏和右栏可能完全重合。旧帧超时不能误认仍有左栏的场景。
+test('同模型同位置的右栏要核对左栏，真正收起后仍可恢复单栏', () => {
+  const single = toolbar(1, 90);
+  const split = splitToolbar(1, false, {}, { y: 87, modelWidth: 90 });
+  const opened = detectComposerAnchor(split, detectComposerAnchor(single));
+  assert.ok(opened && opened.right < split.width / 2);
+  assert.equal(detectComposerAnchor(single, opened), null, '短时遮挡不能立即切换到完全重合的右栏');
+  const expired = expiredComposerAnchor(opened);
+  // 左栏只遮住麦克风，圆环、模型文字和发送按钮仍能证明主栏存在。
+  for (let y = 0; y < split.height; y++)
+    split.data.fill(255, (y * split.width + 480) * 4, (y * split.width + 500) * 4);
+  assert.equal(detectComposerAnchor(split, expired), null);
+  assert.equal(detectComposerAnchor(single, expired).right, detectComposerAnchor(single).right);
+  const longer = toolbar(1, 200);
+  assert.equal(detectComposerAnchor(longer, expired).right, detectComposerAnchor(longer).right);
 });
 
 // 将相同工具栏按 Windows 桥的二进制格式分块发送，核对跨管道边界的尺寸与坐标。
