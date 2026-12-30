@@ -1,3 +1,6 @@
+import { imagePoint } from '../shared/hit-test.js';
+import { PortraitMotion, REST_POSE } from './portrait-motion.js';
+
 // 角色包只能加载主进程生成的内部资源地址，绝不将清单字符串当作代码。
 async function decodeLayer(name) {
   const image = new Image();
@@ -49,22 +52,64 @@ export async function packPortrait({ portrait, layers }) {
 
 // 每个桌宠窗口只保留一个角色动作控制器，换图、拖动和隐藏使旧计时器失效。
 export class PackMotion {
-  // 配置变化只重新安排受影响的动作，普通位置更新不重置眨眼间隔。
-  configure(canvas, model, pressed) {
+  constructor(onPose) {
+    this.onPose = onPose;
+  }
+
+  get pose() {
+    return this.body?.pose ?? REST_POSE;
+  }
+
+  // 单图也能跟随。只在立绘更换时重新标定，布局更新不重置呼吸或眨眼间隔。
+  configure(canvas, model, pressed, gesture) {
     const settings = model.appearance?.settings;
     const role = model.appearance?.pack;
-    const visible = !!role && model.visible !== false && !document.hidden && !pressed;
+    const visible = !!canvas && !!role && model.visible !== false && !document.hidden && !pressed;
     const blink = visible && settings?.blinkEnabled !== false && role.portrait.blink;
     const motion = visible && settings?.motion !== false;
     const enabled = visible && settings?.expressionsEnabled !== false;
-    if (canvas === this.canvas && blink === this.blink && enabled === this.enabled && motion === this.motion) return;
-    this.reset();
-    this.canvas = canvas;
-    this.portrait = role?.portrait;
-    this.blink = blink;
-    this.enabled = enabled;
-    this.motion = motion;
-    this.scheduleBlink();
+    const changed = canvas !== this.canvas;
+    if (changed) {
+      this.body?.reset();
+      this.body = null;
+      if (canvas && role?.portrait.bodyMotion) {
+        const { width, height, portrait } = role;
+        this.body = new PortraitMotion(this.onPose, { width, height, center: portrait.bodyMotion });
+      }
+    }
+    this.body?.configure(model, gesture, motion);
+    this.tracking = visible && settings?.eyeTracking !== false;
+    this.rect = model.rect;
+    this.gesture = gesture;
+    if (changed || blink !== this.blink || enabled !== this.enabled || motion !== this.motion) {
+      this.reset();
+      this.canvas = canvas;
+      this.portrait = canvas ? role?.portrait : null;
+      this.blink = blink;
+      this.enabled = enabled;
+      this.motion = motion;
+      this.scheduleBlink();
+    }
+    this.follow(changed ? null : this.point);
+  }
+
+  // 仅逆转手势和镜像，避免把身体摆动再次带入目标。旧瞳孔层仍以画幅中心为原点。
+  follow(point) {
+    const cursor = this.tracking ? point : null;
+    this.point = cursor;
+    this.body?.follow(cursor);
+    if (!this.portrait?.gaze) return;
+    const local = cursor && imagePoint(cursor, this.rect, this.gesture);
+    if (!local || !Number.isFinite(local.x) || !Number.isFinite(local.y)) {
+      this.canvas.look({ x: 0.5, y: 0.5 });
+      return;
+    }
+    if (this.body) {
+      const { center, width, height } = this.body.artwork;
+      local.x += 0.5 - center.x / width;
+      local.y += 0.5 - center.y / height;
+    }
+    this.canvas.look(local);
   }
 
   // 静态角色不启动动作定时器。
@@ -78,7 +123,7 @@ export class PackMotion {
     if (!this.enabled) return;
     if (name === 'happy' || name === 'sad') {
       const picture = this.portrait[name];
-      if (picture) this.run([{ image: picture, ms: name === 'happy' ? 2000 : 4500 }]);
+      if (picture) this.run([{ image: picture, ms: name === 'happy' ? 2000 : 4500 }], name);
     } else if (this.motion) {
       const action = this.portrait.motions?.find(item => 'pack.' + item.id === name);
       if (action) this.run(action.frames);
@@ -86,18 +131,20 @@ export class PackMotion {
   }
 
   // 每帧解码完成后再计时，旧回调不能切换新角色。
-  async run(frames) {
+  async run(frames, expression) {
     this.reset();
     const ticket = this.ticket;
     for (const frame of frames) {
       await this.canvas.changePose(frame.image);
       if (ticket !== this.ticket) return;
+      if (expression && this.motion) this.body?.setAction(expression);
       await new Promise(resolve => {
         this.wake = resolve;
         this.timer = setTimeout(resolve, frame.ms);
       });
       if (ticket !== this.ticket) return;
     }
+    this.body?.setAction(null);
     this.canvas.changePose();
     this.scheduleBlink();
   }
@@ -105,6 +152,7 @@ export class PackMotion {
   // 动作被打断时释放等待中的计时器和对旧图片的引用。
   reset() {
     this.ticket = Symbol();
+    this.body?.setAction(null);
     clearTimeout(this.timer);
     this.wake?.();
     this.wake = null;

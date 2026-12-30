@@ -36,8 +36,10 @@ export const EYE_ARTWORK = Object.freeze({
 });
 
 // 主进程和界面共用启用条件，关闭开关或导入图片后停止屏幕外的视线消息。
-export function eyeTrackingEnabled(asset = DEFAULT_CHARACTER_ASSET, settings = {}) {
-  return settings.eyeTracking !== false && characterByAsset(asset) !== null;
+export function eyeTrackingEnabled(asset = DEFAULT_CHARACTER_ASSET, settings = {}, pack) {
+  if (settings.eyeTracking === false) return false;
+  if (pack) return !!pack.portrait.gaze || (!!pack.portrait.bodyMotion && settings.motion !== false);
+  return characterByAsset(asset) !== null;
 }
 
 // 逆转角色的翻转、按压和旋转，以双眼中点计算同向视线，避免近距离变成对眼。

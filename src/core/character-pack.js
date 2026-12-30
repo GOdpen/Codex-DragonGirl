@@ -3,6 +3,7 @@ import { PACK_SLOTS } from '../shared/character-packs.js';
 // 格式 3 仅声明角色数据。每个素材引用都需要经过与插件封面相同的文件名检查。
 export function parseCharacterPack(role, { fields, asset, check, validText, keyName, image }) {
   const art = new Set();
+  const bodyCenters = [];
   // 待机、叠加和动作帧必须使用同一原画坐标，头像和选项缩略图例外。
   function picture(file, aligned = true) {
     asset(file, image, 'character.' + String(file));
@@ -10,9 +11,14 @@ export function parseCharacterPack(role, { fields, asset, check, validText, keyN
   }
   // 眼睛和动作只支持有限数据，插件无法指定程序入口或任意图形指令。
   function portrait(value) {
-    fields(value, 'idle happy sad blink gaze motions', 'portrait');
+    fields(value, 'idle happy sad blink gaze motions bodyMotion', 'portrait');
     picture(value.idle);
     for (const key of ['happy', 'sad', 'blink']) if (value[key] !== undefined) picture(value[key]);
+    // 每套立绘单独标定双眼中点，等素材尺寸确定后再检查原图边界。
+    if (value.bodyMotion !== undefined) {
+      fields(value.bodyMotion, 'x y', 'portrait.bodyMotion');
+      bodyCenters.push(value.bodyMotion);
+    }
     if (value.gaze !== undefined) {
       fields(value.gaze, 'pupils x y', 'gaze');
       picture(value.gaze.pupils);
@@ -69,5 +75,5 @@ export function parseCharacterPack(role, { fields, asset, check, validText, keyN
     for (const lines of Object.values(role.dialogue))
       check(Array.isArray(lines) && lines.length > 0 && lines.length <= 100 && lines.every(line => validText(line)), 'dialogue');
   }
-  return art;
+  return { art, bodyCenters };
 }

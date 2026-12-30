@@ -14,6 +14,7 @@
   "character": {
     "portrait": {
       "idle": "assets/idle.png",
+      "bodyMotion": { "x": 72, "y": 60 },
       "happy": "assets/happy.png",
       "sad": "assets/sad.png",
       "blink": "assets/blink.png",
@@ -53,6 +54,7 @@
             "layer": "assets/badge.png",
             "portrait": {
               "idle": "assets/idle.png",
+              "bodyMotion": { "x": 72, "y": 60 },
               "happy": "assets/happy.png",
               "sad": "assets/sad.png",
               "blink": "assets/blink.png",
@@ -93,6 +95,7 @@
             "name": "丁香紫",
             "portrait": {
               "idle": "assets/lavender.png",
+              "bodyMotion": { "x": 72, "y": 60 },
               "gaze": {
                 "pupils": "assets/pupils.png",
                 "x": 4,

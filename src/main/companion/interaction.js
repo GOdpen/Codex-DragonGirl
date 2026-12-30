@@ -127,9 +127,8 @@ export function withInteraction(Base) {
         point ??= screen.getCursorScreenPoint();
         const bounds = window.getBounds();
         const inside = containsPoint(bounds, point);
-        const followEyes = view === 'character' && (this.appearance.pack
-          ? !!this.appearance.pack.portrait.gaze && this.appearance.settings.eyeTracking !== false
-          : eyeTrackingEnabled(this.appearance.asset, this.appearance.settings));
+        const followEyes = view === 'character' &&
+          eyeTrackingEnabled(this.appearance.asset, this.appearance.settings, this.appearance.pack);
         followingEyes ||= followEyes;
         nearby ||= inside;
         if (!inside && !(view === 'character' && this.gesture.active)) this.setInteractive(view, false);

@@ -362,7 +362,8 @@ export function parsePlugin(files, officialId, installed = false, verified = fal
     assets.add(file);
   }
   if (manifest.icon !== undefined) asset(manifest.icon, image, 'icon');
-  const aligned = role && parseCharacterPack(manifest.character, { fields, asset, check, validText, keyName, image });
+  const { art: aligned, bodyCenters } = role
+    ? parseCharacterPack(manifest.character, { fields, asset, check, validText, keyName, image }) : {};
   if (role) manifest.icon ??= manifest.character.portrait.idle;
   fields(spec, interactive ? 'rules commands menu panel' : 'rules commands menu', 'rules.json');
   const { rules, commands = {}, menu = [] } = spec;
@@ -497,7 +498,15 @@ export function parsePlugin(files, officialId, installed = false, verified = fal
       }
     }
   }
-  if (role) return { manifest, spec, files, size, warnings: [], assets: [...assets], defaults: {}, official };
+  if (role) {
+    for (const center of bodyCenters) {
+      for (const [axis, limit] of [['x', size.width], ['y', size.height]]) {
+        const value = center[axis];
+        check(Number.isInteger(value) && value >= 0 && value < limit, 'portrait.bodyMotion.' + axis);
+      }
+    }
+    return { manifest, spec, files, size, warnings: [], assets: [...assets], defaults: {}, official };
+  }
   if (installed) removeLegacyBubbleMedia(manifest, spec, assets);
   return { manifest, spec, files, warnings: templateWarnings(spec, settings), assets: [...assets], defaults: pluginSettings(manifest), official };
 }
