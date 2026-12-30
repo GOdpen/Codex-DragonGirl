@@ -5,9 +5,9 @@ import { DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 export const IDLE_FACES = ['sad', 'heart', 'white-eyes', 'spiral-eyes', 'happy'];
 export const IDLE_ACTIONS = DRAGON_ACTIONS.map(([,name]) => name);
 
-// 闭眼动作先完成，睁眼动作允许任意常规表情。祈祷和打瞌睡独占眼区。
+// 所有循环动作都保留自己的眼神。技能等睁眼工作状态仍可叠加循环表情。
 export function acceptsFace(name,pose,prop) {
-  return IDLE_FACES.includes(name) && !['prayer','sleep','omurice'].includes(prop) && !pose?.closed &&
+  return IDLE_FACES.includes(name) && !IDLE_ACTIONS.includes(prop) && !pose?.closed &&
     !['sleep','wink','stopped'].includes(pose?.name);
 }
 

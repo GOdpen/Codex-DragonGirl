@@ -543,7 +543,7 @@
     "ui.built-in-companions-gently-blink-from-time": "対応するキャラクターが時々まばたきします。",
     "ui.animated-expressions": "表情とアクション",
     "ui.idle-face-cycle": "表情のループ",
-    "ui.idle-face-cycle-help": "目を開けている間は、動作を続けながら表情が変わります。",
+    "ui.idle-face-cycle-help": "目を開けて作業している間は表情が変わります。ループ再生中の動作では、その動作の表情を保ちます。",
     "ui.idle-action-cycle": "動作のループ",
     "ui.idle-action-cycle-help": "初期設定では右クリックメニューの順に再生します。どちらのループにもアニメーションと自然なまばたきが必要です。",
     "ui.show-a-happy-expression-on-click-or": "クリック時やタスク完了時には喜び、タスクが失敗したときは悲しみを表します。",

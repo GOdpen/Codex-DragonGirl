@@ -137,7 +137,7 @@ function sweat(c,t,{shape,gradient,oval},intensity) {
   }
 }
 
-function lens(c,t,{shape,oval,star,ink,cream}) {
+function lens(c,t,{shape,oval,star,ink,hand}) {
   c.translate(491+42*Math.sin(t*7),723+22*Math.cos(t*10));
   c.rotate(.15*Math.sin(t*6));
   shape('M-75 99L-203 264',null,ink,63);
@@ -146,7 +146,11 @@ function lens(c,t,{shape,oval,star,ink,cream}) {
   oval(0,0,138,138,null,'#f4ce87',16);
   shape('M-95 -48 Q-80 -88 -37 -98',null,'#fff',14);
   star(96,88,35,'#fff');
-  oval(-179,240,46,40,cream,ink,8);
+  // 指尖绕过手柄，随镜片一起摆动。
+  c.translate(-175,228);
+  c.rotate(.66);
+  c.scale(-1,1);
+  hand();
 }
 
 // 代码雨只使用固定字符。各列以不同速度下落，亮色头部后方留下逐渐变淡的紫色尾迹。
@@ -240,7 +244,7 @@ function createLaptopPaths() {
 }
 
 // 屏幕朝向龙娘，后盖遮住大部分键盘。右侧露出窄窄一排键帽和敲击的手。
-function laptop(c,t,{shape,gradient,star,ink,cream},flipped) {
+function laptop(c,t,{shape,gradient,star,ink,hand},flipped) {
   const paths = laptopPaths ??= createLaptopPaths();
   c.translate(665,1220);
   shape(paths.deck,'#eee7ff',ink,11);
@@ -249,8 +253,10 @@ function laptop(c,t,{shape,gradient,star,ink,cream},flipped) {
   c.translate(289,-147+11*Math.cos(t*28));
   // 袖口随手一起敲击，收在键盘右沿以内，避免露出一截悬空的手臂。
   shape('M18 -39 Q41 -65 74 -55 Q91 -35 88 -7 Q75 7 44 6Z','#e8e0fc',ink,10);
-  shape('M56 -13 Q41 -62 -16 -47 Q-56 -38 -67 -15 Q-82 19 -52 20 Q-37 38 -11 29 Q50 43 56 -13Z',cream,ink,10);
-  shape('M-53 17L-45 3 M-17 26L-10 9',null,'#c59097',6);
+  c.translate(-4,-9);
+  c.rotate(-.92);
+  c.scale(1,1.12);
+  hand();
   c.restore();
   shape(paths.base,'#b29edc',ink,12);
   shape(paths.ports,null,ink,8);

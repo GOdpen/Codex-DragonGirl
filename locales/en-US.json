@@ -543,7 +543,7 @@
     "ui.built-in-companions-gently-blink-from-time": "Companions that support blinking blink occasionally.",
     "ui.animated-expressions": "Expressions and actions",
     "ui.idle-face-cycle": "Cycle expressions",
-    "ui.idle-face-cycle-help": "Change expressions during actions when her eyes are open. The action keeps playing.",
+    "ui.idle-face-cycle-help": "Expressions can change while she works with her eyes open. Cycled actions keep their own expressions.",
     "ui.idle-action-cycle": "Cycle actions",
     "ui.idle-action-cycle-help": "By default, actions play in the order shown in the right-click menu. Both cycles need animation feedback and natural blinking.",
     "ui.show-a-happy-expression-on-click-or": "Show a happy expression on click or task completion, and a sad expression on task failure.",

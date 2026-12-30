@@ -31,14 +31,14 @@ export function leafPoint(p,u,v){
   // 外角先掀起，靠近书脊和纸张下部的部分滞后，同一张纸随转角弯曲。
   const a=Math.PI*(sweep+Math.sin(Math.PI*sweep)*(.055*u-.10*(1-u)-.17*v));
   const lift=Math.sin(a);
-  return [-(r+8*u*v)*Math.cos(a),top+v*250-(78*u+46*u*(1-u))*lift-10*u*u*Math.sin(Math.PI*p)];
+  return [(r+8*u*v)*Math.cos(a),top+v*250-(78*u+46*u*(1-u))*lift-10*u*u*Math.sin(Math.PI*p)];
 }
 // 书本只占用前景，不修改眼区。
 export function drawBook(c,t,index,brush){
     const {shape,oval,star,gradient}=brush;
     const tau=Math.PI*2, sin=Math.sin,cos=Math.cos,pi=Math.PI;
     const clamp=t=>Math.min(1,Math.max(0,t)),ease=t=>.5-.5*cos(pi*clamp(t));
-    // 原版保留旧配色，其他材质使用角色画笔的轮廓色与肤色。
+    // 原版保留书封旧配色，手部统一使用角色画笔。
     const original=brush.style==='original';
     const ink=original?'#332748':brush.ink,metal='#976249',white='#fff9ea';
     function glow(x,y,r,color,scale=1){
@@ -114,7 +114,7 @@ export function drawBook(c,t,index,brush){
         oval(-12,13,4,4,brass);c.restore();
       }
       c.save();c.translate(194,122);
-      // 从书外侧看，左侧装订的书封面在右，翻页从观众左侧移到右侧。
+      // 画面右侧是封面，书页从右向左翻，封底和书名保持原位。
       if(sign===1){
         c.translate(-7,-1);imprint(titles[index]);
       }else{
@@ -129,11 +129,8 @@ export function drawBook(c,t,index,brush){
       c.restore();c.restore();
     }
     function hold(sign,beat){
-      c.save();c.translate(sign*380,123+beat);c.scale(.89,.89);c.scale(sign,1);
-      // 手腕从封面外沿探出，指尖在书封前方。
-      shape('M12 4 Q39 -20 55 5 Q66 20 50 44 L18 61Z',gradient(-13,60,'#fff9ed','#efcfcd'),ink,9);
-      shape('M31 39 Q18 59 -17 59 Q-51 60 -50 38 Q-70 28 -59 10 Q-65 -13 -34 -23 Q-1 -36 19 -21 Q45 -5 31 39Z',gradient(-21,56,original?'#fffaf0':brush.cream,'#ffecdf'),ink,10);
-      shape('M-59 10 Q-49 1 -29 2 M-50 38 Q-37 29 -21 29',null,'#d49b97',5);
+      c.save();c.translate(sign*380,135+beat);c.scale(.89*sign,.89);
+      brush.hand();
       c.restore();
     }
     function grimoire(t,pulse){

@@ -543,7 +543,7 @@
     "ui.built-in-companions-gently-blink-from-time": "支持眨眼的角色会不定时轻眨双眼。",
     "ui.animated-expressions": "表情与动作",
     "ui.idle-face-cycle": "循环表情",
-    "ui.idle-face-cycle-help": "睁眼时可在动作中切换表情，不打断当前动作。",
+    "ui.idle-face-cycle-help": "睁眼工作时可以切换表情，播放循环动作时保留动作原有的眼神。",
     "ui.idle-action-cycle": "循环动作",
     "ui.idle-action-cycle-help": "默认按右键菜单中的顺序播放。两种循环都需要开启动画反馈和自然眨眼。",
     "ui.show-a-happy-expression-on-click-or": "轻点角色或主任务完成时显示开心表情，主任务失败时显示失败表情。",

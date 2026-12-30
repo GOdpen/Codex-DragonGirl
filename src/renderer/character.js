@@ -1065,10 +1065,11 @@ async function startProp(name, manual) {
     stopPrayer();
     configureEyes();
   }
+  // 等字体或分身加载时若有循环表情开始，接管动作时一并收回。
+  stopIdleFace();
   // 手动点动作会恢复该动作的初始眼神。后续换表情只动脸，绝不倒回道具的时间轴。
   if (manual || name === 'sleep' || name === 'prayer' || name === 'omurice') {
     ++expressionRequest;
-    stopIdleFace();
     if (eyes.expressionStarted !== null) {
       eyes.cancelExpression();
       eyes.paint();

@@ -28,8 +28,11 @@ test('两种循环分开计数，跳过道具不影响表情，随机不推进�
   assert.equal(tick(prop,true),null);
   assert.equal(tick(face),'sad');
   assert.equal(tick(prop),'omurice');
-  assert.equal(tick(face,false,false,n=>acceptsFace(n,null,'omurice')),null);
-  assert.equal(tick(face,false,false,n=>acceptsFace(n,null,'bonk')),'heart');
+  for(const action of IDLE_ACTIONS) {
+    for(const random of [false,true])
+      assert.equal(tick(face,false,random,n=>acceptsFace(n,null,action)),null,action);
+  }
+  assert.equal(tick(face,false,false,n=>acceptsFace(n,{name:'skill'})),'heart');
   t.mock.method(Math,'random',()=>.01);
   assert.equal(tick(prop,false,true),'omurice');
   assert.equal(tick(face,false,true),'sad');
@@ -37,24 +40,30 @@ test('两种循环分开计数，跳过道具不影响表情，随机不推进�
   assert.equal(tick(face),'white-eyes');
 });
 
-test('睁眼时五官和道具可独立播放，闭眼、合掌、符号眼不抢同一部位',()=>{
+test('循环表情可叠加睁眼工作状态，所有循环动作都保留自己的眼神',()=>{
   for(const name of ['think','command','computer','search','summon','skill','idea']) {
     assert.ok(acceptsFace('heart',{name}));
     assert.ok(!acceptsFace('prayer',{name}));
   }
   for(const pose of [{name:'wink'},{name:'think',closed:true},{name:'sleep'},{name:'stopped'}])
     assert.equal(acceptsFace('heart',pose),false);
-  assert.ok(acceptsFace('sad',null,'read'));
-  assert.ok(!acceptsFace('sad',null,'sleep'));
-  assert.ok(!acceptsFace('sad',null,'prayer'));
-  assert.ok(!acceptsFace('prayer',null,'read'));
+  for(const face of IDLE_FACES) {
+    assert.ok(acceptsFace(face,null));
+    assert.ok(acceptsFace(face,{name:'skill'}));
+    for(const action of IDLE_ACTIONS)
+      assert.equal(acceptsFace(face,{name:'skill'},action),false,action);
+  }
 });
 
 test('书名、翻页方向和技能菜单的时长独立',()=>{
   assert.equal(new Set(titles.map(lines=>lines.join(''))).size,20);
   assert.equal(readDuration,Math.max(...Object.values(DURATIONS)));
-  assert.equal(leafPoint(0,1,0)[0],-351);
-  assert.equal(leafPoint(1,1,0)[0],351);
+  assert.equal(leafPoint(0,1,0)[0],351);
+  assert.equal(leafPoint(1,1,0)[0],-351);
+  for(const v of [0,.5,1]) {
+    for(let i=1;i<=20;i++)
+      assert.ok(leafPoint(i/20,1,v)[0] < leafPoint((i-1)/20,1,v)[0]);
+  }
   assert.equal(menuLanguage('zh-HK'),'zh');
   assert.equal(menuLanguage('ja-JP'),'en');
   assert.deepEqual(menuText.en[1],['Coding','Writing','Design','More']);
