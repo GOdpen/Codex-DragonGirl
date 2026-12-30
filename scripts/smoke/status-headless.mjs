@@ -11,7 +11,11 @@ const origin = 'https://dragon.invalid';
 const target = process.env.DRAGONGIRL_STATUS_SCREENSHOTS;
 if (process.env.PWDEBUG) throw Error('仅支持无头验收');
 if (target) await fs.mkdir(target, { recursive: true });
-const browser = await chromium.launch({ headless: true, channel: process.env.DRAGONGIRL_HEADLESS_CHANNEL || undefined });
+// 逐像素比较切换画风前后的帧，避免解码大图时浏览器自动切换绘制后端产生抗锯齿差异。
+const browser = await chromium.launch({ headless: true,
+  channel: process.env.DRAGONGIRL_HEADLESS_CHANNEL || undefined,
+  args: ['--disable-accelerated-2d-canvas'],
+});
 const errors = [];
 try {
   const page = await browser.newPage({ viewport: { width: 960, height: 960 } });
@@ -71,7 +75,7 @@ try {
   const switches = page.locator('#status-dragon > .status-option [role=switch]');
   assert.equal(await basic.count(),3);
   assert.equal(await page.locator('#status-basic :checked').count(),3);
-  assert.equal(await switches.count(),9);
+  assert.equal(await switches.count(),10);
   assert.equal(await page.locator('.status-heading button').count(),0);
   assert.equal(await page.locator('#idle-options').isHidden(),true);
   await page.locator('#idle-action-cycle').check();
@@ -86,7 +90,7 @@ try {
   await basic.first().uncheck();
   assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),0);
   for (const input of await switches.all()) await input.check();
-  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),9);
+  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),10);
   assert.equal(await basic.first().isChecked(),false);
   for (const id of ['maro','kokkoro','kanna']) {
     await page.evaluate(id=>window.selectRole(id),id);
@@ -105,7 +109,7 @@ try {
   await page.locator('#status-toggle').click();
   assert.equal(await page.locator('#idle-action-cycle').isChecked(),true);
   assert.equal(await page.locator('#idle-overrides-status').isChecked(),true);
-  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),9);
+  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),10);
   assert.equal(await circles.isChecked(),true);
   assert.equal(await page.locator('#status-basic :checked').count(),2);
   await basic.first().check();
@@ -149,6 +153,15 @@ try {
   await page.locator('.status-preview[open]').waitFor();
   await page.keyboard.press('Escape');
 
+  // 与桌宠共用召唤图集。预览中也要能看到原画边界上方的法阵。
+  await page.locator('.status-option:has(#statusSummon) button').click();
+  await page.locator('.status-preview[open] .summoning').waitFor();
+  await page.waitForFunction(()=>{
+    const c=document.querySelector('.summoning canvas');
+    return c?.getContext('2d').getImageData(0,0,c.width,75).data.some((v,i)=>i%4===3 && v>190);
+  });
+  await page.keyboard.press('Escape');
+
   // 固定姿势与时间，只比较道具层。即使角色本身已换画风，六份相同道具也不能蒙混过关。
   await page.evaluate(async () => {
     const { ART_STYLES } = await import('../shared/art-styles.js');
@@ -157,6 +170,7 @@ try {
     const canvas = document.createElement('canvas');
     canvas.width=332; canvas.height=295;
     const ctx=canvas.getContext('2d',{willReadFrequently:true});
+    const { summonArt, paintSummon } = await import('./status-summon.js');
     const samples = new Map();
     function record(name,style) {
       if (!samples.has(name)) samples.set(name,new Map());
@@ -186,6 +200,12 @@ try {
       }
       paintCodeRain(canvas,{name:'command',start:0},1250,{portrait});
       record('code-rain',style);
+      // 法阵收起后单独对比分身，排除仅改变法阵颜色或立绘导致的误判。
+      const helpers=await summonArt(style);
+      paintSummon(canvas,helpers,5750);
+      record('summon',style);
+      paintSummon(canvas,helpers,12000);
+      if (ctx.getImageData(0,0,332,295).data.some(v=>v)) throw Error(style+' 召唤结束后有残留');
     }
     for (const [name,frames] of samples)
       if (new Set(frames.values()).size!==ART_STYLES.length) throw Error(name+' 未跟随全部画风');
@@ -198,6 +218,10 @@ try {
       const { ART_STYLES } = await import('../shared/art-styles.js');
       const { previewArt, previewFrame } = await import('./dashboard/status-settings.js');
       const { paintStatus } = await import('./status-art.js');
+      const { summonArt, paintSummon } = await import('./status-summon.js');
+      const stage = document.createElement('canvas');
+      stage.width=280; stage.height=258;
+      const top=stage.getContext('2d',{willReadFrequently:true});
       const small = document.createElement('canvas');
       small.width=240; small.height=213;
       const ctx=small.getContext('2d',{willReadFrequently:true});
@@ -217,6 +241,7 @@ try {
       const moments={sleep:2000,think:6300,idea:DURATIONS.think+800,command:1450,stopped:700,fire:750,sweat:2250,
         circles:2500,computer:1550,search:1500,wink:650};
       for (const [row,style] of ART_STYLES.entries()) {
+        const helpers=await summonArt(style);
         for (const [col,hair] of DRAGON_HAIRSTYLES.entries()) {
           for (const outfit of DRAGON_OUTFITS) {
             const art=await previewArt({whiteArtStyle:style,dragonHairstyleId:hair.id,dragonOutfitId:outfit.id});
@@ -224,6 +249,14 @@ try {
             if ((art.portrait.dataset.artStyle || 'original') !== style || !art.hands || !art.closed) throw Error(id);
             if (!art.clean || art.eyeShapes?.length!==2) throw Error(id+' 缺少连续眼睑');
             count++;
+            // 本体上沿在 35 像素以下。分别核对法阵展开和退场后仅分身盘旋的两个时刻。
+            for (const time of [650,5750]) {
+              paintSummon(stage,helpers,time,{portrait:art.portrait});
+              const y=time===650?0:15;
+              if (!top.getImageData(0,y,280,35-y).data.some((v,i)=>i%4===3&&v>128))
+                throw Error(id+' 召唤上沿缺少内容 '+time);
+              frames++;
+            }
             for (const [name,time] of Object.entries(moments)) {
               const frame=name==='circles'?{darkness:.9}:previewFrame(name==='idea'?'think':name,time);
               paintStatus(small,frame,time,art);
@@ -243,6 +276,7 @@ try {
       return {count,frames};
     });
     assert.equal(coverage.count,360);
+    assert.equal(coverage.frames,360*13);
     console.log('画风、发型及服装覆盖',coverage);
     if (target) await page.locator('#styles').screenshot({path:path.join(target,'styles.png')});
   }
@@ -551,6 +585,55 @@ try {
   await page.clock.runFor(8900);
   assert.equal(await page.locator('#status-art').isHidden(),true);
   const expression = () => page.locator('#character').getAttribute('data-expression');
+  // 全开时，在第三次眨眼即将触发待机前确认创建子代理。召唤必须完整播放，
+  // 同批命令不覆盖召唤，三只分身分别经过真实角色层的前后两侧。
+  await page.goto(origin+'/src/renderer/character.html');
+  await page.waitForFunction(()=>window.ready,null,{polling:50});
+  await page.evaluate(defaults=>{
+    Math.random=()=>0;
+    const m=window.model;
+    m.rect.y=60;
+    m.headroom=60;
+    m.appearance.settings={...defaults,characterId:'dragon',expressionsEnabled:true,
+      motion:true,blinkEnabled:false,idleActionCycle:true,idleOverridesStatus:true,
+      statusSummon:true,statusThink:true,statusCommand:true};
+    m.statusActivity={turns:[{id:1,since:Date.now()-4000,output:1}],level:0};
+    window.layout(m);
+    m.appearance.settings.blinkEnabled=true;
+    window.layout(m);
+  },STATUS_DEFAULTS);
+  await page.clock.runFor(9400);
+  await page.evaluate(()=>{
+    const m=window.model;
+    const signal={time:Date.now(),turn:1};
+    m.statusActivity.tool={...signal,id:2,actions:['command']};
+    window.layout(m);
+  });
+  await page.clock.runFor(460);
+  assert.equal(await page.locator('#code-rain').isVisible(),true);
+  await page.evaluate(()=>{
+    const m=window.model;
+    m.statusActivity.summon={id:3,time:Date.now(),turn:1};
+    window.layout(m);
+  });
+  await page.clock.runFor(500);
+  await page.waitForFunction(()=>document.querySelector('#character').hasAttribute('data-summoning'),null,{polling:50});
+  assert.equal(await page.locator('#code-rain').isHidden(),true);
+  await page.clock.runFor(1960);
+  if (target) await page.locator('#stage').screenshot({path:path.join(target,'summon-stage.png')});
+  await page.clock.runFor(3300);
+  assert.equal(await expression(),null);
+  for(const id of ['summon-art','summon-back']) {
+    const visible=await page.locator('#'+id).evaluate(canvas=>!canvas.hidden &&
+      canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data.some((n,i)=>i%4===3&&n>128));
+    assert.ok(visible,id+' 缺少可见分身');
+  }
+  if (target) await page.locator('#stage').screenshot({path:path.join(target,'summon-rear.png')});
+  await page.clock.runFor(6050);
+  assert.equal(await page.locator('#summon-art').isVisible(),true);
+  await page.clock.runFor(330);
+  assert.equal(await page.locator('#summon-art').isHidden(),true);
+  assert.equal(await page.locator('#summon-back').isHidden(),true);
   // 松绿格纹与白衣对照。任务一直运行，分别让思考在第三次眨眼前结束，或让工具跨过该时刻。
   for (const [outfit,override,thinking] of [
     ['pine-plaid',false,true], ['pine-plaid',true,true],

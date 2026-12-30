@@ -31,6 +31,8 @@ export class StatusActivity {
         if (e.resolved) row.last = e.time;
       }
       if (!e.activity) continue;
+      // 召唤与普通工具独立保存，同一轮扫描里的后续命令不会覆盖创建回执。
+      if (e.summon) row.summon = { id: ++this.sequence, turn: row.id, time: e.time };
       if (e.actions?.length) {
         row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions: e.actions };
       }
@@ -56,6 +58,7 @@ export class StatusActivity {
       // 只标记实际读到的主任务开始。中途接入和等待后恢复都不算新任务。
       started: r.started && now - r.since < 5000,
       tool: r.tool && now - r.tool.time < 5000 ? r.tool : null,
+      summon: r.summon && now - r.summon.time < 5000 ? r.summon : null,
     }));
     const snapshot = { rows, samples: this.samples };
     const key = JSON.stringify(snapshot);
@@ -74,6 +77,7 @@ export function petStatus(snapshot, instance, separate, now = Date.now()) {
     turns: rows.map(({ id, since, output, started }) => ({ id, since, output, started })),
     level: loadLevel(rows.length, samples),
     tool: rows.map(r => r.tool).filter(Boolean).sort((a, b) => b.time - a.time)[0] ?? null,
+    summon: rows.map(r => r.summon).filter(Boolean).sort((a,b)=>b.id-a.id)[0] ?? null,
     quota: statusQuota(instance, now),
   };
 }

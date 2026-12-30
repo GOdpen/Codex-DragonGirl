@@ -28,6 +28,7 @@
 .status-preview::backdrop { background: #15132375; }
 .status-stage { position: relative; width: min(300px, 65vw, 49vh); margin: 18px auto; }
 .status-stage > canvas:first-child { display: block; width: 100%; }
+.status-stage.summoning { width:min(300px,65vw,36vh); }
 .status-stage .eye-layer { position: absolute; pointer-events: none; }
 .status-preview button { margin: 0 6px; }
 .settings-nav {

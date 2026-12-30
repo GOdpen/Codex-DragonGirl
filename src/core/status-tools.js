@@ -1,5 +1,27 @@
 import { parse } from 'acorn';
 
+// 只配对当前主轮次的创建请求与成功回执。缓存不含参数、任务名或代理消息。
+export class SpawnActivity {
+  pending = new Map();
+
+  // 只消费一次同编号回执，缺失轮次或未知结果不能视为创建成功。
+  read(p,turn) {
+    const id = p.call_id;
+    if (turn == null || typeof id !== 'string' || !id || id.length > 256) return false;
+    if (p.type === 'function_call' && p.namespace === 'collaboration' && p.name === 'spawn_agent') {
+      if (this.pending.size >= 32) this.pending.delete(this.pending.keys().next().value);
+      this.pending.set(id,turn);
+    }
+    if (p.type !== 'function_call_output' || this.pending.get(id) !== turn) return false;
+    this.pending.delete(id);
+    try {
+      const result = typeof p.output === 'string' ? JSON.parse(p.output) : p.output;
+      return !result?.error && result?.success !== false && result?.status !== 'failed'
+        && [result?.task_name,result?.agent_id].some(value=>typeof value==='string' && !!value.trim());
+    } catch { return false; }
+  }
+}
+
 // 只保留动作类别。忽略工具参数、字符串中的示例以及未知条件分支。
 function toolAction(name) {
   if (name === 'web__run') return 'search';

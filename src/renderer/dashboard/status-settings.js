@@ -3,6 +3,7 @@ import { EyeTracker } from '../eyes.js';
 import { dragonHairstyle, dragonOutfit, dragonEyeTone } from '../../shared/dragon-gear.js';
 import { loadDragonPortrait, tintedDragonPortrait } from '../dragon-portrait.js';
 import { paintStatus, paintCodeRain } from '../status-art.js';
+import { summonArt, paintSummon } from '../status-summon.js';
 import { DURATIONS } from '../../shared/status-cycle.js';
 import { t } from '../../shared/i18n.js';
 
@@ -89,6 +90,7 @@ function makePreview(getSettings) {
     let art;
     try {
       art = await previewArt(getSettings());
+      if (name==='summon') art.helpers = await summonArt(art.portrait.dataset.artStyle || 'original');
       if (BASIC_EXPRESSIONS.includes(name)) await (prepared ??= eyes.prepareSad());
     } catch {
       if (request !== sequence) return;
@@ -100,6 +102,11 @@ function makePreview(getSettings) {
     }
     if (request !== sequence) return;
     stage.hidden = false;
+    const summoning=name==='summon';
+    canvas.width=summoning?672:600;
+    canvas.height=summoning?618:533;
+    layer.height = canvas.height;
+    stage.classList.toggle('summoning',summoning);
     if (!dialog.open) dialog.showModal();
     // 基础反馈复用桌宠的开心和含泪渲染器。预览不触发真实点击、通知或语音。
     if (BASIC_EXPRESSIONS.includes(name)) {
@@ -119,11 +126,14 @@ function makePreview(getSettings) {
     function draw() {
       const time = Math.min(performance.now() - started, duration - 1);
       const frame = previewFrame(name,time,closed);
-      paintStatus(layer, frame, time, art);
-      if (name === 'command') paintCodeRain(canvas,frame.pose,time,art);
-      else c.clearRect(0,0,canvas.width,canvas.height);
-      c.drawImage(art.portrait,0,0,canvas.width,canvas.height);
-      c.drawImage(layer,0,0);
+      if (summoning) paintSummon(canvas,art.helpers,time,{portrait:art.portrait});
+      else {
+        paintStatus(layer, frame, time, art);
+        if (name === 'command') paintCodeRain(canvas,frame.pose,time,art);
+        else c.clearRect(0,0,canvas.width,canvas.height);
+        c.drawImage(art.portrait,0,0,canvas.width,canvas.height);
+        c.drawImage(layer,0,0);
+      }
       if (time < duration - 1 && dialog.open) timer = requestAnimationFrame(draw);
     }
     draw();

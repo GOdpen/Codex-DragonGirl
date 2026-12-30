@@ -12,7 +12,7 @@ const palettes = {
 
 // 小块无缝纹理按画风生成一次。固定种子让纤维、笔触和亮点跟随道具移动，不在帧间闪烁。
 const tiles = new Map();
-function texture(style) {
+export function texture(style) {
   if (tiles.has(style)) return tiles.get(style);
   const size = 192;
   const tile = new OffscreenCanvas(size,size);

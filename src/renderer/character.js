@@ -1,4 +1,5 @@
 import { paintStatus, paintCodeRain, statusClosure, winkClosure } from './status-art.js';
+import { paintSummon, summonArt, SUMMON_TOP, SUMMON_WIDTH } from './status-summon.js';
 import { paintQuotaShade } from './quota-shade.js';
 import { StatusCycle } from '../shared/status-cycle.js';
 import { statusEnabled, shadeEnabled, quotaDarkness, masksQuotaShade, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
@@ -172,6 +173,45 @@ statusCanvas.id = 'status-art';
 statusCanvas.hidden = true;
 statusCanvas.setAttribute('aria-hidden', 'true');
 character.append(statusCanvas);
+const helpers = document.createElement('canvas');
+helpers.id = 'summon-art';
+helpers.hidden = true;
+helpers.setAttribute('aria-hidden','true');
+character.append(helpers);
+const helpersBack = helpers.cloneNode();
+helpersBack.id = 'summon-back';
+character.prepend(helpersBack);
+let summonRequest, departing;
+
+// 分身独立于原画命中区。异步加载只更新当前请求，换画风或中止后丢弃旧结果。
+function drawSummon(pose,now,width,still,strength) {
+  const style = portraitArtwork.dataset.artStyle || 'original';
+  if (summonRequest?.style !== style || summonRequest.start !== pose.start) {
+    const request = summonRequest = { style, start:pose.start };
+    summonArt(style).then(art=>{ request.art=art; }).catch(()=>console.warn('召唤分身素材暂不可用'));
+  }
+  const room = Math.min(SUMMON_TOP,1000*(layout.headroom ?? layout.rect.y)/layout.rect.width);
+  const height = Math.ceil(width*.72);
+  const span = Math.ceil(width*SUMMON_WIDTH/1000);
+  for (const canvas of [helpers,helpersBack]) {
+    if (canvas.width!==span || canvas.height!==height) {
+      canvas.width=span;
+      canvas.height=height;
+    }
+    canvas.style.top = -room*layout.rect.width/1000+'px';
+    canvas.hidden = !summonRequest.art;
+  }
+  character.toggleAttribute('data-summoning',!helpers.hidden);
+  if (!helpers.hidden) paintSummon(helpers,summonRequest.art,now-pose.start,{
+    back:helpersBack,width:layout.rect.width,room,still,strength,
+  });
+}
+
+function hideSummon() {
+  helpers.hidden = helpersBack.hidden = true;
+  character.removeAttribute('data-summoning');
+  summonRequest = null;
+}
 let statusCycle, statusTimer, statusBusy = false;
 
 // 黑眼圈独立于动作时间轴，深浅只跟额度变化。位置跟随眼睑开合，缩放翻转交给父节点。
@@ -184,8 +224,11 @@ let shadeExpiry, lastShade;
 // 视线刷新和状态画布的帧率不同，阴影始终使用最近一次实际画出的眼睑进度。
 let statusClosed = 0, statusWink = 0;
 // 只在达到所选眨眼次数、待机即将接管时淡出。额度深浅独立，只同步眼睑的位置。
+function idleCanOverride() {
+  return layout.appearance.settings.idleOverridesStatus && !statusCycle?.protectsFeedback;
+}
 function statusStrength() {
-  return idlePauseTimer && layout.appearance.settings.idleOverridesStatus
+  return idlePauseTimer && idleCanOverride()
     ? statusFade(idleDue - performance.now()) : 1;
 }
 
@@ -235,6 +278,8 @@ function syncShade() {
 
 function stopStatus(keepSleep = false) {
   clearTimeout(statusTimer);
+  departing = null;
+  hideSummon();
   codeRain.hidden = true;
   statusCanvas.hidden = true;
   statusBusy = false;
@@ -253,6 +298,8 @@ function syncStatus() {
   }
   const now = Date.now();
   statusCycle ??= new StatusCycle(now);
+  if ((idleAction || idlePauseTimer) && statusCycle.hasNewFeedback(now, data, settings, !!layout.mail))
+    interruptIdleAction(true);
   // 手动菜单、祷文、按压、原任务表情和换装永远先完成。
   const occupied = preparingFace || prayerProgress !== null || eyes.expressionStarted !== null;
   // 同一角色换画风时旧立绘和道具一起保留，解码完成后同帧替换，不重置动作计时。
@@ -272,18 +319,26 @@ function syncStatus() {
     eyes.scheduleBlink();
   }
   const strength = statusStrength(), still = settings.motion === false;
-  statusClosed = statusClosure(frame.pose,now,still)*strength;
+  const summoning = frame.pose?.name==='summon';
+  // 法阵亮起时给前一个道具或思考留出 300 毫秒收尾，眼睑和代码雨一起淡出。
+  if (summoning && previous && previous!==frame.pose && !still) departing=previous;
+  if (!summoning || still || now-frame.pose.start>=300) departing=null;
+  const foreground = summoning ? departing : frame.pose;
+  const weight = departing ? strength*(1-(now-frame.pose.start)/300) : strength;
+  statusClosed = statusClosure(foreground,now,still)*weight;
   statusWink = winkClosure(frame.pose,now,still)*strength;
   followEyelids();
   statusBusy = Boolean(frame.pose || frame.fire != null || frame.sweat != null);
   if (statusBusy && idleAction) interruptIdleAction(true);
   // 停顿期间才出现的状态表情也遵循同一规则，跳过后重新计数。
-  if (statusBusy && idlePauseTimer && !settings.idleOverridesStatus) interruptIdleAction();
+  if (statusBusy && idlePauseTimer && !idleCanOverride()) interruptIdleAction();
   statusCanvas.hidden = !statusBusy;
-  codeRain.hidden = frame.pose?.name !== 'command';
+  codeRain.hidden = foreground?.name !== 'command';
+  if (!summoning && summonRequest) hideSummon();
   if (!statusCanvas.hidden) {
     const width = Math.ceil(layout.rect.width * devicePixelRatio * 2);
     const height = Math.ceil(layout.rect.height * devicePixelRatio * 2);
+    if (summoning) drawSummon(frame.pose,now,width,still,strength);
     if (statusCanvas.width !== width || statusCanvas.height !== height) {
       statusCanvas.width = width;
       statusCanvas.height = height;
@@ -293,12 +348,12 @@ function syncStatus() {
         codeRain.width = width;
         codeRain.height = height;
       }
-      paintCodeRain(codeRain,frame.pose,now,{portrait:portraitArtwork,still,strength});
+      paintCodeRain(codeRain,foreground,now,{portrait:portraitArtwork,still,strength:weight});
     }
-    paintStatus(statusCanvas, frame, now, {
+    paintStatus(statusCanvas, summoning ? {pose:foreground} : frame, now, {
       portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
       clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
-      flipped: flip.value < 0, still, strength,
+      flipped: flip.value < 0, still, strength:weight,
     });
   }
   const delay = statusBusy ? 33 : data.turns.length ? 250
@@ -893,7 +948,7 @@ function onIdleBlink() {
   }
   if (idlePauseTimer) return;
   idleAction = null;
-  const skip = statusBusy && !layout.appearance.settings.idleOverridesStatus;
+  const skip = statusBusy && !idleCanOverride();
   if (!idleCycle.dueOnNextBlink || skip) {
     idleCycle.afterBlink(skip);
     return;
@@ -903,7 +958,7 @@ function onIdleBlink() {
   idlePauseTimer = setTimeout(() => {
     idlePauseTimer = 0;
     if (!canStartIdleAction() || performance.now() > idleDue + 500
-        || (statusBusy && !layout.appearance.settings.idleOverridesStatus)) {
+        || (statusBusy && !idleCanOverride())) {
       idleCycle.resetInterval();
       return;
     }

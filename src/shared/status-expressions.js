@@ -8,7 +8,7 @@ export const STATUS_GROUPS = [
   ['idle', 'sleep'],
   ['rhythm', 'wink', 'think', 'stopped'],
   ['load', 'sweat', 'fire'],
-  ['tools', 'search', 'command', 'computer'],
+  ['tools', 'search', 'command', 'computer', 'summon'],
 ];
 export const STATUS_DEFAULTS = Object.freeze({
   statusCircles: false,
@@ -40,7 +40,9 @@ export function masksQuotaShade(name) {
 // 仅启用待机循环时只数本地眨眼，不需要采集任务状态。
 export function activityMode(settings) {
   if (settings?.expressionsEnabled === false || settings?.characterId !== 'dragon' || settings.characterAsset) return false;
-  if (settings.statusSearch || settings.statusComputer || settings.statusCommand) return 'tools';
+  const tools = settings.statusSearch || settings.statusComputer || settings.statusCommand;
+  if (settings.statusSummon) return tools ? 'tools+summon' : 'summon';
+  if (tools) return 'tools';
   return statusEnabled(settings) ? 'tasks' : false;
 }
 

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { normalizeSettings } from '../../src/core/settings.js';
 import { Monitor } from '../../src/main/monitor.js';
 import { StatusActivity, petStatus } from '../../src/core/status-activity.js';
-import { ToolActivity, predictActions, confirmedAction } from '../../src/core/status-tools.js';
+import { SpawnActivity, ToolActivity, predictActions, confirmedAction } from '../../src/core/status-tools.js';
 import { activityMode, masksQuotaShade, quotaDarkness, shadeEnabled, statusEnabled, statusQuota, loadLevel, STATUS_DEFAULTS } from '../../src/shared/status-expressions.js';
 import { StatusCycle } from '../../src/shared/status-cycle.js';
 import { statusClosure } from '../../src/renderer/status-art.js';
@@ -24,7 +24,7 @@ test('升级后默认关闭，禁用原表情、换角色或自定义图片都�
     assert.equal(normalizeSettings()[key],true);
     assert.equal(normalizeSettings({[key]:false})[key],false);
   }
-  assert.equal(Object.keys(STATUS_DEFAULTS).length,10);
+  assert.equal(Object.keys(STATUS_DEFAULTS).length,11);
   assert.equal(normalizeSettings().statusWink,false);
   assert.ok(statusEnabled(normalizeSettings({ statusSleep:true })));
   assert.equal(statusEnabled(normalizeSettings({ statusSleep:true, expressionsEnabled:false })),false);
@@ -123,6 +123,80 @@ test('主任务开始只眨一次单眼，同批工具在眨眼结束后接手�
   assert.equal(disabled.tick(250,plain,settings).pose,null);
   const fresh = new StatusCycle(0);
   assert.equal(fresh.tick(5200,plain,{...settings,statusThink:false}).pose,null);
+});
+
+test('召唤只接受本轮主任务创建成功的回执，忽略失败、重放、追加任务和等待',()=>{
+  assert.equal(activityMode(normalizeSettings({statusSummon:true})),'summon');
+  assert.equal(activityMode(settings),'tools+summon');
+  const log=new SpawnActivity();
+  const call={type:'function_call',namespace:'collaboration',name:'spawn_agent',call_id:'one'};
+  const done={type:'function_call_output',call_id:'one',output:'{"task_name":"example"}'};
+  for(const name of ['followup_task','list_agents','send_message','wait_agent']) {
+    assert.equal(log.read({...call,name},1),false);
+    assert.equal(log.read(done,1),false);
+  }
+  for(const output of ['bad','{}','{"error":"failed","task_name":"a"}','{"success":false,"task_name":"a"}']){
+    log.read(call,1);
+    assert.equal(log.read({...done,output},1),false);
+  }
+  log.read(call,1);
+  assert.equal(log.read(done,2),false);
+  assert.equal(log.read(done,1),true);
+  assert.equal(log.read(done,1),false);
+});
+
+test('开工后召唤优先于工具、思考和高负载。连续创建合并，手动和中止可打断',()=>{
+  const cycle=new StatusCycle(0,()=>0);
+  const s={...busy,turns:[{id:1,started:true,since:100}],summon:{id:2,time:105,turn:1},
+    tool:{id:3,time:106,turn:1,actions:['command']}};
+  assert.equal(cycle.tick(200,s,settings).pose.name,'wink');
+  assert.ok(cycle.protectsFeedback);
+  const pose=cycle.tick(1800,{...s,summon:null},settings).pose;
+  assert.equal(pose.name,'summon');
+  const batch={...s,summon:{id:4,time:5000,turn:1},tool:{id:5,time:5000,turn:1,actions:['computer']}};
+  assert.deepEqual(cycle.tick(5000,batch,settings),{pose});
+  assert.deepEqual(cycle.tick(13799,busy,settings),{pose});
+  assert.equal(cycle.tick(13800,busy,settings).pose.name,'think');
+  assert.equal(cycle.protectsFeedback,false);
+  const later=new StatusCycle(0,()=>0);
+  assert.equal(later.tick(4000,work,settings).pose.name,'think');
+  assert.equal(later.tick(5000,{...work,tool:batch.tool},settings).pose.name,'computer');
+  assert.equal(later.tick(5100,batch,settings).pose.name,'summon');
+  later.interrupt(5200,batch.tool);
+  assert.notEqual(later.tick(5300,batch,settings).pose?.name,'summon');
+  later.stoppedAt=5400;
+  assert.equal(later.tick(5500,{...batch,summon:{id:6,time:5480,turn:1}},settings).pose.name,'stopped');
+  const off=new StatusCycle(0);
+  assert.equal(off.tick(5100,batch,{...settings,statusSummon:false}).pose.name,'computer');
+  assert.equal(off.tick(5200,batch,settings).pose.name,'computer');
+  assert.equal(new StatusCycle(0).tick(5100,{...batch,turns:[]},settings).pose,null);
+});
+
+test('并行任务结束后，较早的工具快照不为当前动作续时，也不能抢回召唤', () => {
+  const cycle = new StatusCycle(0);
+  const older = { id: 2, turn: 1, time: 100, actions: ['command'] };
+  const newer = { id: 4, turn: 3, time: 200, actions: ['command'] };
+  const both = { ...work, turns: [...work.turns, { id: 3, since: 120 }] };
+  cycle.tick(110, { ...work, tool: older }, settings);
+  assert.equal(cycle.tick(220, { ...both, tool: newer }, settings).pose.end, 6220);
+  assert.equal(cycle.tick(300, { ...both, tool: older }, settings).pose.end, 6220);
+  const summon = { id: 5, turn: 3, time: 400 };
+  assert.equal(cycle.tick(420, { ...both, summon }, settings).pose.name, 'summon');
+  assert.equal(cycle.tick(500, { ...work, tool: older }, settings).pose, null);
+  assert.equal(cycle.tick(600, { ...work, summon: { id: 3, turn: 1, time: 160 } }, settings).pose, null);
+});
+
+test('过期、跨轮、关闭和手动打断后的召唤不抢待机，等待中的开工反馈也不抢待机', () => {
+  const cycle = new StatusCycle(0);
+  const data = { ...work, summon: { id: 5, turn: 1, time: 100 } };
+  assert.ok(cycle.hasNewFeedback(200, data, settings));
+  assert.ok(!cycle.hasNewFeedback(5100, data, settings));
+  assert.ok(!cycle.hasNewFeedback(200, { ...data, turns: [] }, settings));
+  assert.ok(!cycle.hasNewFeedback(200, data, { ...settings, statusSummon: false }));
+  assert.ok(!cycle.hasNewFeedback(200, { turns: [{ started: true, since: 90 }] }, settings, true));
+  cycle.interrupt(250);
+  assert.ok(!cycle.hasNewFeedback(300, data, settings));
+  assert.equal(cycle.tick(300, data, settings).pose, null);
 });
 
 test('静态识别并行、重复及同会话辅助函数，忽略注释、字符串和未知分支', () => {
@@ -317,6 +391,18 @@ test('实际任务线程发出匿名状态快照，关闭时清空，任务结�
   assert.ok(!JSON.stringify(snapshot).includes('secret'));
   const messages=[];
   worker.on('message',m=>messages.push(m));
+  // 同一批次有子代理自己发出的创建和命令，不能由它们触发表情或更改主任务计数。
+  const spawn=line('response_item',{type:'function_call',namespace:'collaboration',name:'spawn_agent',call_id:'secret-call'});
+  const result=line('response_item',{type:'function_call_output',call_id:'secret-call',output:'{"task_name":"secret-child"}'});
+  await fs.writeFile(path.join(dir,'child.jsonl'),line('session_meta',{id:'child',source:{subagent:{thread_spawn:{}}}})
+    +line('event_msg',{type:'task_started',turn_id:'child-turn'})+spawn+result);
+  await fs.appendFile(file,spawn+result+line('response_item',{type:'custom_tool_call',name:'exec',input:'await tools.web__run({})'}));
+  worker.postMessage({type:'reconcile'});
+  while(!messages.some(m=>m.snapshot?.rows[0]?.tool?.actions.includes('search'))) await next();
+  const update=messages.find(m=>m.snapshot?.rows[0]?.tool?.actions.includes('search')).snapshot;
+  assert.equal(update.rows.length,1);
+  assert.equal(update.rows[0].summon.turn,update.rows[0].id);
+  assert.ok(!JSON.stringify(update).includes('secret'));
   worker.postMessage({...conf,status:false});
   await fs.appendFile(file,line('event_msg',{type:'turn_aborted',turn_id:'secret-turn',
     reason:'interrupted',completed_at:Math.floor(Date.now()/1000)})
