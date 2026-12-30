@@ -844,7 +844,36 @@ try {
     assert.ok(await opacity()>200);
     await page.clock.runFor(340);
     const mid = await opacity();
-    await page.clock.runFor(500);
+    if (override && outfit === 'pine-plaid') {
+      // 在淡出完成后拦住第一次盘面解码，验证等待期间工具不会闪回或吞掉最新调用。
+      await page.evaluate(async () => {
+        const { DragonFaces } = await import('./dragon-expressions.js');
+        const proto = DragonFaces.prototype;
+        const { canPlay, prepare } = proto;
+        proto.canPlay = function (name) {
+          return name === 'omurice' ? false : canPlay.call(this,name);
+        };
+        proto.prepare = async function (name) {
+          if (name === 'omurice') {
+            Object.assign(proto,{canPlay,prepare});
+            await new Promise(resolve => { window.releasePlate = resolve; });
+          }
+          return prepare.call(this,name);
+        };
+        Object.assign(window.model.appearance.settings,{statusCooldown:false,statusPaint:true,idleActionRandom:true});
+        window.layout(window.model);
+      });
+      await page.clock.runFor(360);
+      await page.evaluate(() => {
+        if (!window.releasePlate) throw Error('未进入盘面加载阶段');
+        window.model.statusActivity.tool={id:3,turn:1,time:Date.now(),actions:['paint']};
+        window.layout(window.model);
+      });
+      await page.clock.runFor(80);
+      assert.equal(await opacity(),0,'解码中不应重新显示工作道具');
+      await page.evaluate(() => window.releasePlate());
+      await page.clock.runFor(60);
+    } else await page.clock.runFor(500);
     if (override) {
       assert.ok(mid>5 && mid<245,'状态表情应在待机接管前逐渐淡出');
       assert.equal(await opacity(),0);
@@ -858,6 +887,11 @@ try {
     assert.equal(await expression(),override?'omurice':'sad','蛋包饭保留眯眼，睁眼工作动作可叠加哭泣');
     assert.equal(await page.locator('#dragon-prop').isVisible(),override);
     assert.equal(await page.locator('#status-art').isVisible(),!override);
+    if (override && outfit==='pine-plaid') {
+      await page.clock.runFor(3400);
+      assert.equal(await page.locator('#dragon-prop').isHidden(),true);
+      assert.ok(await opacity()>200,'蛋包饭结束后应接回最新的生图调用');
+    }
     if (override && outfit==='white') {
       // 由循环端上蛋包饭，再通过真实菜单事件换表情，检查打开菜单本身不会收走盘子。
       await page.evaluate(()=>{

@@ -73,6 +73,7 @@ let expressionRequest = 0;
 let preparingFace = null;
 let idleFace = null;
 const IDLE_PAUSE_MS = 900;
+const IDLE_GRACE_MS = 500;
 let idlePauseTimer = 0;
 let idleDue = 0;
 let decodedPortrait;
@@ -1065,7 +1066,7 @@ async function prepareBonk(style) {
 }
 
 // 先解码再接管，换角色、点击或另选动作都会使旧请求失效。
-async function startProp(name, manual) {
+async function startProp(name, manual, handoff) {
   if (!canPreviewDragonFace() || layout.appearance.pack) return;
   const sequence = ++propRequest;
   const art = name === 'bonk' ? await prepareBonk(portraitArtwork.dataset.artStyle) : null;
@@ -1073,6 +1074,7 @@ async function startProp(name, manual) {
   if (name === 'read') await prepareReadingFonts();
   else if (name === 'omurice' && !dragonFaces.canPlay(name) && !await dragonFaces.prepare(name)) return;
   if (sequence !== propRequest || !canPreviewDragonFace() || layout.appearance.pack) return;
+  if (!manual && (!pendingProp || idlePauseTimer !== handoff || performance.now() > idleDue + IDLE_GRACE_MS)) return;
   if (!manual && (!idleCycleEnabled() || !layout.appearance.settings.idleActionCycle ||
     statusCycle?.protectsFeedback || (statusBusy && !idleCanOverride()) || props.manual)) return;
   stopProp();
@@ -1112,6 +1114,19 @@ function actionCanPlay() {
   return layout.appearance.settings.idleActionCycle && !props.name && (!statusBusy || idleCanOverride());
 }
 
+// 第一次解码盘面、字体或小龙时仍保持淡出。沿用本轮允许的延迟，超时后不再抢回画面。
+async function startIdleProp(name) {
+  const handoff = idlePauseTimer = setTimeout(release, Math.max(0, idleDue + IDLE_GRACE_MS - performance.now()));
+  function release() {
+    if (idlePauseTimer !== handoff) return;
+    clearTimeout(handoff);
+    idlePauseTimer = 0;
+    pendingProp = false;
+  }
+  try { await startProp(name, false, handoff); }
+  finally { release(); }
+}
+
 function onIdleBlink() {
   if (!idleCycleEnabled() || assetLoading || preparingFace || prayerProgress !== null ||
     eyes.expressionStarted !== null || dragonMotion.pokeStarted !== null || idlePauseTimer) return;
@@ -1127,7 +1142,7 @@ function onIdleBlink() {
   idleDue = performance.now() + IDLE_PAUSE_MS;
   idlePauseTimer = setTimeout(() => {
     idlePauseTimer = 0;
-    if (!idleCycleEnabled() || assetLoading || performance.now() > idleDue + 500 ||
+    if (!idleCycleEnabled() || assetLoading || performance.now() > idleDue + IDLE_GRACE_MS ||
         preparingFace || prayerProgress !== null || eyes.expressionStarted !== null || eyes.blinkStarted !== null) {
       if (faceDue) faceCycle.resetInterval();
       if (pendingProp) idleCycle.resetInterval();
@@ -1138,7 +1153,7 @@ function onIdleBlink() {
     const face = faceDue && faceCycle.afterBlink(!s.idleFaceCycle,s.idleFaceRandom,
       name => !props.closure && !props.impact && statusCycle?.stoppedAt == null &&
         acceptsFace(name,statusCycle?.pose,action || props.name));
-    if (action) void startProp(action,false);
+    if (action) void startIdleProp(action);
     if (face) {
       idleFace = face;
       void showExpression({name:face,source:'idle'},true);
