@@ -14,6 +14,23 @@ import { companionSize, loadCompanionPortrait } from './companion-art.js';
 const ASSET_ORIGIN = 'dragon://app/';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+// 格式 3 角色包和内置角色共用调色盘入口，保留各自的选项和保存指令。
+const STYLE_PALETTE = DRAGON_GEAR.find(slot => slot.id === 'white-art');
+
+// 识别宿主画风卡和插件的标准画风槽，普通部件继续使用自己的缩略图。
+function isStyleSlot(slot) {
+  return slot?.id === 'white-art' || slot?.id === 'style';
+}
+
+// 同一角色定义中，名称和素材随选项编号固定。前置条件只会改变可用编号和排列顺序。
+function samePackChoices(before, after) {
+  return before?.length === after?.length && before?.every((slot, index) => {
+    const next = after[index];
+    return slot.id === next.id && slot.choices.length === next.choices.length &&
+      slot.choices.every((choice, i) => choice.id === next.choices[i].id);
+  });
+}
+
 // 连线落在各款发型都露出的部件上，发型连线指向刘海。
 const GEAR_TARGETS = {
   horns: [385, 235],
@@ -180,7 +197,8 @@ export class CompanionConfigView {
     // 所有角色的画风入口都位于左列正中，保留各自的连线坐标。
     if (original) gear.splice(1, 0, { ...artStyleSlot(character.id), target: original.artTarget });
     for (const [index, slot] of gear.entries()) {
-      const { tile, visual, image } = gearView('dragon-slot', 'button', slot.icon ? slot : slot.choices[0], slot.label);
+      const icon = isStyleSlot(slot) ? STYLE_PALETTE : slot.icon ? slot : slot.choices[0];
+      const { tile, visual, image } = gearView('dragon-slot', 'button', icon, slot.label);
       tile.dataset.slot = slot.id;
       tile.setAttribute('aria-controls', this.options.id);
       tile.setAttribute('aria-expanded', 'false');
@@ -188,7 +206,7 @@ export class CompanionConfigView {
         this.showSlot(this.activeSlot === slot ? null : slot);
         this.updateGear();
         // 先标出当前画风，再计算滚动范围，避免初次展开时选中底色短暂闪烁。
-        if (this.activeSlot?.id === 'white-art')
+        if (isStyleSlot(this.activeSlot))
           this.picker.scrollIntoView({ block: 'nearest', container: 'nearest', behavior: 'instant' });
       });
       // 龙娘的瞳孔附加自选色标记，各款发型和服饰直接显示对应缩略图。
@@ -233,7 +251,7 @@ export class CompanionConfigView {
     this.draftColor = null;
     this.picker.hidden = !slot;
     this.picker.toggleAttribute('data-outfits', slot?.setting === 'dragonOutfitId');
-    this.picker.toggleAttribute('data-art-styles', slot?.id === 'white-art');
+    this.picker.toggleAttribute('data-art-styles', isStyleSlot(slot));
     this.picker.removeAttribute('data-paged');
     this.options.replaceChildren();
     this.previewSheet = undefined;
@@ -380,9 +398,12 @@ export class CompanionConfigView {
     const gear = settings.packGear?.[character.id];
     const key = character.pack ? JSON.stringify(gear ?? {}) : null;
     if (this.character !== character || this.packKey !== key) {
+      const previous = this.packSelection;
       this.packKey = key;
       this.packSelection = character.pack ? packOutfit(character, gear) : null;
-      this.renderCharacter(character);
+      // 换画风不重建相同的选项，保持展开、键盘焦点和上一帧立绘。条件部件变化时仍重建。
+      if (this.character !== character || !samePackChoices(previous?.slots, this.packSelection?.slots))
+        this.renderCharacter(character);
     }
     for (const [id, button] of this.characterButtons) {
       const pressed = String(id === character.id && !settings.characterAsset);
@@ -396,7 +417,14 @@ export class CompanionConfigView {
     const { id, image } = this.character;
     if (this.character.pack) {
       const { slots, selected, portrait, layers } = this.packSelection;
-      for (const slot of slots) this.updateChoice(slot.id, slot.choices.find(item => item.id === selected[slot.id]));
+      for (const slot of slots) {
+        const choice = slot.choices.find(item => item.id === selected[slot.id]);
+        if (isStyleSlot(slot)) {
+          const tile = this.slots.get(slot.id).tile;
+          if (tile.title !== choice.name) tile.title = choice.name;
+          this.updateSelection(slot.id, choice.id);
+        } else this.updateChoice(slot.id, choice);
+      }
       this.queuePreview({ image: portrait.idle, pack: { portrait, layers }, artStyle: this.packKey });
       return;
     }
@@ -511,6 +539,8 @@ export class CompanionConfigView {
         const context = this.portrait.getContext('2d');
         context.clearRect(0, 0, this.portrait.width, this.portrait.height);
         context.drawImage(picture, 0, 0);
+        // 样式标签和当前图片在同一帧提交，切换期间不提前标记尚未解码的画风。
+        if (this.packSelection.selected.style) this.portrait.dataset.artStyle = this.packSelection.selected.style;
       } else if (hairstyle) {
         const portrait = await loadDragonPortrait(asset, outfit, artStyle, { preview: true, tone });
         if (this.preview !== preview) return;

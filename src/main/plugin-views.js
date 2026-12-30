@@ -160,7 +160,7 @@ export class PluginViews {
       }
       const legacy = { file, instance: directory === item?.folder, digest: pluginDigest(bytes) };
       // 独立更新的其他版本由各自入口迁移，不能对未经核对的插件假定相同的棋盘格式。
-      if (!['1.0.9', '1.0.10', '1.0.11', '1.1.0'].includes(pkg.entry.version)) {
+      if (!['1.0.9', '1.0.10', '1.0.11', '1.1.0', '1.1.1'].includes(pkg.entry.version)) {
         try { return { save: JSON.parse(bytes), legacy }; }
         catch { throw Error(t('plugins.boardReadFailed')); }
       }
