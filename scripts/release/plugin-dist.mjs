@@ -69,12 +69,17 @@ export async function buildFiles(folder) {
       'src/renderer/audio.js', 'src/shared/audio-library.js', 'src/shared/official-audio.js',
       'src/renderer/dashboard-theme.css', 'src/renderer/dashboard/controls.css', 'assets/characters/dragon-gear/horns.webp'])
       files.set('view/' + file, await fs.readFile(path.join(root, file)));
-    // 语言表只导出游戏使用的词条，无需将整个管理页目录放进包中。
-    for (const locale of (await fs.readdir(path.join(root, 'locales'))).filter(name => name.endsWith('.json')).sort()) {
-      const lang = JSON.parse(await fs.readFile(path.join(root, 'locales', locale)));
-      const messages = Object.fromEntries(Object.entries(lang.messages).filter(([key]) =>
-        key.startsWith('match3.') || key.startsWith('plugins.') || key.startsWith('ui.') || key.startsWith('audio.')));
-      files.set('view/locales/' + locale, Buffer.from(JSON.stringify({ messages })));
+    // 1.1.1 已签名的语言文件包含宿主设置词条。固定使用官方目录 f2bb7dd 的原文，避免同版包随宿主变化。
+    if (manifest.version === '1.1.1') {
+      await collect(files, path.join(root, 'scripts/release/match3-1.1.1'), 'view/locales/', /^[a-z]{2}-[A-Z]{2}\.json$/);
+    } else {
+      // 新版继续从当前语言表提取游戏及共享控件的译文。
+      for (const locale of (await fs.readdir(path.join(root, 'locales'))).filter(name => name.endsWith('.json')).sort()) {
+        const lang = JSON.parse(await fs.readFile(path.join(root, 'locales', locale)));
+        const messages = Object.fromEntries(Object.entries(lang.messages).filter(([key]) =>
+          key.startsWith('match3.') || key.startsWith('plugins.') || key.startsWith('ui.') || key.startsWith('audio.')));
+        files.set('view/locales/' + locale, Buffer.from(JSON.stringify({ messages })));
+      }
     }
   } else if (await fs.stat(path.join(plugin, 'view')).then(stat => stat.isDirectory(), () => false)) {
     kind = 'view';

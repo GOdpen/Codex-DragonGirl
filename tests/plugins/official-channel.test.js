@@ -6,7 +6,7 @@ import os from 'node:os';
 import fs from 'node:fs/promises';
 import { buildFiles, envelope, signedPackage } from '../../scripts/release/plugin-dist.mjs';
 import { verifyChannelConfig } from '../../scripts/release/release-payload.mjs';
-import { OfficialChannel } from '../../src/core/official-channel.js';
+import { OfficialChannel, pluginDigest } from '../../src/core/official-channel.js';
 import { PluginManager } from '../../src/main/plugins.js';
 import { languageFor } from '../../src/core/locales.js';
 import { useLanguage } from '../../src/shared/i18n.js';
@@ -15,6 +15,19 @@ const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const key = publicKey.export({ format: 'pem', type: 'spki' });
 const hostVersion = '1.10.6';
 const baseURL = 'https://plugins.example.invalid/channel/';
+
+// 无界面检查使用已验签的 1.1.1 六份语言文件原文摘要，与操作系统的 ZIP 压缩实现无关。
+test('宿主修改待机说明不能改写已发布的消消乐 1.1.1 语言包', async () => {
+  const { manifest, files } = await buildFiles('match3');
+  const names = [...files.keys()].filter(file => file.startsWith('view/locales/')).sort();
+  assert.ok(names.includes('view/locales/zh-CN.json'));
+  // 后续新版本允许更新译文。同一版本不能随宿主的无关设置改变内容。
+  if (manifest.version === '1.1.1') {
+    assert.equal(names.length, 6);
+    const payload = Buffer.concat(names.map(name => files.get(name)));
+    assert.equal(pluginDigest(payload), '2d506603d7a526aaa050abf3848849da2f9a9db7f18fee2be18c6f73faee41ed');
+  }
+});
 
 // 用不同的实际签名版本验证远程目录、网络解包、来源校验和版本比较。
 async function publish(folder, version, minimum) {
