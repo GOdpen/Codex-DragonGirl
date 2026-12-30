@@ -14,6 +14,13 @@ const DRAGON_PREVIEWS = {
 };
 export const DRAGON_FACE_EXPRESSIONS = Object.entries(DRAGON_PREVIEWS).map(([name, { label }]) => [label, name]);
 
+// 原生菜单与循环动作使用同一列表，避免新动作只出现在一个入口。
+export const DRAGON_ACTIONS = [['expression.omurice','omurice'],['expression.read','read'],['status.sleep','sleep'],['companion.pray','prayer'],['expression.bonk','bonk']];
+
+// 小龙撞上后借用「呆住」的眼形和恢复时间，不额外添加一套眼睛。
+export const BONK_HIT = 7600;
+export const BONK_DURATION = BONK_HIT + DRAGON_PREVIEWS['white-eyes'].duration;
+
 // 菜单和渲染器共用表情名称，未知名称不会触发龙娘动作。
 export function isDragonFace(name) {
   return Object.hasOwn(DRAGON_PREVIEWS, name);

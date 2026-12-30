@@ -26,7 +26,7 @@ test('升级后默认关闭，禁用原表情、换角色或自定义图片都�
   }
   assert.equal(Object.keys(STATUS_DEFAULTS).length,10);
   assert.equal(normalizeSettings().statusWink,false);
-  assert.ok(statusEnabled(normalizeSettings({ statusSleep:true })));
+  assert.equal(statusEnabled(normalizeSettings({ statusSleep:true })),false);
   assert.equal(statusEnabled(normalizeSettings({ statusSleep:true, expressionsEnabled:false })),false);
   assert.ok(statusEnabled(settings));
   for (const change of [{characterId:'kanna'},{characterAsset:'custom.png'},{expressionsEnabled:false}])
@@ -49,6 +49,23 @@ test('关闭完成或失败表情不取消任务通知和原音效类型', t => 
   }
   assert.deepEqual(records,[['complete','complete','happy'],['error','error','sad'],
     ['complete','complete',null],['error','error',null]]);
+});
+
+test('其他角色与自定义图片不继承龙娘的完成、失败或中止设置',t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout']});
+  const m = new Monitor(os.tmpdir(), {testMode:true});
+  m.instances=[{id:'test',name:'测试'}];
+  const records=[];
+  m.on('notice',n=>records.push(n.expression));
+  for(const id of ['maro','kanna','kokkoro','example.pixel-bot','custom']){
+    m.settings={...normalizeSettings(),characterId:id==='custom'?'dragon':id,
+      characterAsset:id==='custom'?'custom.png':'',statusSuccess:false,statusFailure:false,statusStopped:true};
+    for(const status of ['complete','error','cancelled']){
+      m.receiveTaskEvents([{home:'test',thread:id,turn:status+id,source:'主任务',status,interrupted:status==='cancelled'}]);
+      t.mock.timers.tick(2000);
+    }
+    assert.deepEqual(records.splice(0),['happy','sad',null],id);
+  }
 });
 
 test('各套餐只读取 Codex 周额度，失效与缺项不当作耗尽', () => {
@@ -330,19 +347,12 @@ test('完成记录按开始时间归组，只给没有候选的调用补播一�
   assert.deepEqual(tools.read(end(1200),7000),[]);
 });
 
-test('睡眠可被任务、信封、手动打断，开关关闭后不补播', () => {
-  const s=new StatusCycle(0);
-  assert.equal(s.tick(599999,empty,settings).pose,null);
-  assert.equal(s.tick(600000,empty,settings).pose.name,'sleep');
-  assert.equal(s.tick(600100,empty,settings,true).pose,null);
-  assert.equal(s.tick(1200100,empty,settings).pose.name,'sleep');
-  assert.notEqual(s.tick(1200200,work,settings).pose?.name,'sleep');
-  s.interrupt(1200300);
-  assert.equal(s.tick(1800300,empty,{...settings,statusSleep:false}).pose,null);
-  const rest=new StatusCycle(0);
-  rest.tick(600000,empty,settings);
-  assert.equal(rest.tick(611999,empty,settings).pose.name,'sleep');
-  assert.equal(rest.tick(612000,empty,settings).pose,null);
+test('移除十分钟瞌睡计时，原开关不会激活任务线程或在空闲时自行播放', () => {
+  const cycle=new StatusCycle(0);
+  const legacy=normalizeSettings({statusSleep:true});
+  assert.equal(activityMode(legacy),false);
+  for(const time of [599999,600000,1200000,86400000])
+    assert.equal(cycle.tick(time,empty,settings).pose,null);
 });
 
 test('思考开始时只选一次姿势，下一轮可以切换睁眼与闭眼', () => {
@@ -460,7 +470,7 @@ test('黑眼圈独立于临时表情，额度过期、恢复或无数据不显�
   assert.equal(activityMode(normalizeSettings({statusComputer:true})),'tools');
 });
 
-test('动作候选去重抽取，关闭的分项不参与，手动接管后不重放', () => {
+test('同批动作按优先级选择，关闭的分项不参与，手动接管后不重放', () => {
   const s=new StatusCycle(0,()=>.6);
   const task={...work,tool:{time:100,id:1,actions:['command','command','search']}};
   assert.equal(s.tick(100,task,settings).pose.name,'search');
@@ -478,7 +488,7 @@ test('抱电脑十秒，命令行和搜索六秒。同类新调用续时，重�
     assert.equal(cycle.tick(0,first,flags).pose.end,duration);
     assert.equal(cycle.tick(2000,first,flags).pose.end,duration);
     const time = duration-1000;
-    const next = {...work,tool:{id:2,time,actions:['search',name]}};
+    const next = {...work,tool:{id:2,time,actions:['command',name]}};
     const renewed = cycle.tick(time,next,flags).pose;
     assert.equal(renewed.name,name);
     assert.equal(renewed.start,0);
@@ -534,7 +544,7 @@ test('只关闭命令表情也会把新的工具选择发给任务线程', async
   await monitor.saveSettings(saved,{refreshUsage:false});
   const configs = messages.filter(m => m.type === 'configure');
   assert.equal(configs.length,1);
-  assert.deepEqual(configs[0].toolActions,['search','computer']);
+  assert.deepEqual(configs[0].toolActions,['search','computer','skill']);
 });
 
 test('实际任务线程发出匿名状态快照，关闭时清空，任务结果照常派发', async t => {

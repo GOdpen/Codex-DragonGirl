@@ -1,4 +1,4 @@
-import { activityMode, enabledToolActions, statusEnabled } from '../shared/status-expressions.js';
+import { basicReaction, activityMode, enabledToolActions, statusEnabled } from '../shared/status-expressions.js';
 import { defaultText, t } from '../shared/i18n.js';
 import { EventEmitter } from 'node:events';
 import { Worker } from 'node:worker_threads';
@@ -845,8 +845,8 @@ export class Monitor extends EventEmitter {
       this.notify(instance, main ? {
         dialogueKind: task.status === 'complete' ? 'complete' : task.status === 'cancelled' ? 'cancelled' : 'error',
         event: task.status === 'error' ? 'error' : 'complete',
-        expression: task.status === 'complete' ? (this.settings.statusSuccess === false ? null : 'happy')
-          : task.status === 'error' ? (this.settings.statusFailure === false ? null : 'sad')
+        expression: task.status === 'complete' ? (basicReaction(this.settings,'success') ? 'happy' : null)
+          : task.status === 'error' ? (basicReaction(this.settings,'failure') ? 'sad' : null)
           : task.interrupted && statusEnabled(this.settings) && this.settings.statusStopped ? 'stopped' : null,
         turnUsage: task.status === 'complete' ? task.turnUsage : null,
         ...(task.status === 'complete' && task.relay ? { relay: task.relay } : {}),

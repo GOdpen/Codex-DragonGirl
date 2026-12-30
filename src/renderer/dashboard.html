@@ -644,6 +644,31 @@
                     <div id="idle-settings">
                       <div class="status-option">
                         <div class="setting-copy">
+                          <label for="idle-face-cycle" data-i18n="ui.idle-face-cycle"></label>
+                          <p id="idle-face-cycle-help" data-i18n="ui.idle-face-cycle-help"></p>
+                        </div>
+                        <input id="idle-face-cycle" name="idleFaceCycle" type="checkbox"
+                          class="switch" role="switch" aria-describedby="idle-face-cycle-help" />
+                      </div>
+                      <div id="idle-face-options" hidden>
+                        <div class="status-option">
+                          <label class="setting-copy setting-label" for="idle-face-frequency" data-i18n="status.frequency"></label>
+                          <div class="setting-control">
+                            <select id="idle-face-frequency" name="idleFaceBlinks">
+                              <option value="3" selected data-i18n="status.blinks3"></option>
+                              <option value="4" data-i18n="status.blinks4"></option>
+                              <option value="5" data-i18n="status.blinks5"></option>
+                              <option value="6" data-i18n="status.blinks6"></option>
+                            </select>
+                          </div>
+                        </div>
+                        <div class="status-option">
+                          <label class="setting-copy setting-label" for="idle-face-random" data-i18n="status.random"></label>
+                          <input id="idle-face-random" name="idleFaceRandom" type="checkbox" class="switch" role="switch" />
+                        </div>
+                      </div>
+                      <div class="status-option">
+                        <div class="setting-copy">
                           <label for="idle-action-cycle" data-i18n="ui.idle-action-cycle"></label>
                           <p id="idle-action-cycle-help" data-i18n="ui.idle-action-cycle-help"></p>
                         </div>
@@ -661,6 +686,10 @@
                               <option value="6" data-i18n="status.blinks6"></option>
                             </select>
                           </div>
+                        </div>
+                        <div class="status-option">
+                          <label class="setting-copy setting-label" for="idle-action-random" data-i18n="status.random"></label>
+                          <input id="idle-action-random" name="idleActionRandom" type="checkbox" class="switch" role="switch" />
                         </div>
                         <div class="status-option">
                           <div class="setting-copy">

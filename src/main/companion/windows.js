@@ -189,6 +189,11 @@ export class CompanionWindows {
       const c = locate(event, 'character');
       if (c?.validPoint(point)) c.endGesture(point);
     });
+    // 仅手动阅读期间保护气泡。渲染进程异常退出时也会自动过期。
+    ipcMain.on('dg:reading', (event, active) => {
+      const pet = locate(event, 'character');
+      if (pet) pet.readingUntil = active === true ? Date.now() + 12000 : 0;
+    });
     ipcMain.on('dg:gesture-cancel', (event) => locate(event, 'character')?.cancelGesture());
     ipcMain.on('dg:menu', (event, point) => {
       const c = locate(event, 'character');

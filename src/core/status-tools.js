@@ -1,3 +1,4 @@
+import { skillSignal } from './skill-activity.js';
 import { parse } from 'acorn';
 
 // 只配对当前主轮次的创建请求与成功回执。缓存不含参数、任务名或代理消息。
@@ -44,7 +45,10 @@ export function predictActions(source, helpers = new Map(), nested = false) {
     visited.add(node);
     if (node.type === 'Identifier') invoke(locals.get(node.name));
     else if (node.type === 'MemberExpression' && named(node.object, 'tools')) {
-      const action = toolAction(property(node));
+      const name = property(node);
+      const action = toolAction(name);
+      // 已知连接器可在调用时识别。保留普通 MCP 通道，让禁用技能时仍可退回。
+      if (/^mcp__codex_apps__(github|gmail)[_.]/.test(name)) actions.add('skill');
       if (action) actions.add(action);
     } else if (node.type === 'CallExpression' && named(node.callee, 'eval')) {
       const arg = node.arguments[0];
@@ -116,21 +120,35 @@ export class ToolActivity {
     if (event.type === 'response_item') {
       if (p.type === 'function_call' && p.namespace === 'mcp__cua_repl')
         return p.name === 'js' && (!enabled || enabled.has('computer')) ? ['computer'] : [];
+      if (p.type === 'function_call' && p.namespace?.startsWith?.('mcp__')) {
+        const item = { ...p, type:'McpToolCall', server:p.namespace.slice(5), tool:p.name };
+        return this.confirm(item,enabled);
+      }
       if (p.type !== 'custom_tool_call' || p.name !== 'exec') return [];
       // 未开启的候选不占用本次调用的展示机会，后续可以补播真正启用的动作。
       const actions = predictActions(p.input, this.helpers).filter(action => !enabled || enabled.has(action));
-      this.calls.push({ time, played: !!actions.length });
+      this.calls.push({ time, played: actions });
       if (this.calls.length > 32) this.calls.shift();
       return actions;
     }
     if (p.type !== 'item_completed' || p.item?.server === 'cua_repl') return [];
-    const action = confirmedAction(p.item);
-    if (!action || (enabled && !enabled.has(action))) return [];
+    const actions = this.confirm(p.item,enabled);
+    if (!actions.length) return [];
     const call = this.calls.findLast(c => c.time <= (p.started_at_ms ?? time));
+    if (time - (call?.time ?? p.started_at_ms ?? time) > 5000) return [];
     if (call) {
-      if (call.played || time - call.time > 5000) return [];
-      call.played = true;
-    } else if (time - (p.started_at_ms ?? time) > 5000) return [];
-    return [action];
+      // 允许成功读取技能、确认插件的回执将普通命令升级一次；不抢浏览器和网页搜索。
+      if (call.played.length && !(actions.includes('skill') && call.played.every(a => a === 'command'))) return [];
+      call.played = actions;
+    }
+    return actions;
+  }
+
+  // 调用参数不离开工作线程。技能和命令行分别过滤，避免上层关闭技能后丢失原动作。
+  confirm(item,enabled) {
+    const base = confirmedAction(item);
+    if (!base) return [];
+    const actions = base === 'command' && skillSignal(item) ? ['skill',base] : [base];
+    return actions.filter(name => !enabled || enabled.has(name));
   }
 }

@@ -1,4 +1,5 @@
-import { BASIC_EXPRESSIONS, STATUS_GROUPS, statusKey } from '../../shared/status-expressions.js';
+import { dragonSettings, BASIC_EXPRESSIONS, STATUS_GROUPS, statusKey } from '../../shared/status-expressions.js';
+import { prepareReadingFonts } from '../reading-fonts.js';
 import { EyeTracker } from '../eyes.js';
 import { dragonHairstyle, dragonOutfit, dragonEyeTone } from '../../shared/dragon-gear.js';
 import { loadDragonPortrait, tintedDragonPortrait } from '../dragon-portrait.js';
@@ -90,6 +91,7 @@ function makePreview(getSettings) {
     let art;
     try {
       art = await previewArt(getSettings());
+      if (name==='skill') await prepareReadingFonts();
       if (name==='summon') art.helpers = await summonArt(art.portrait.dataset.artStyle || 'original');
       if (BASIC_EXPRESSIONS.includes(name)) await (prepared ??= eyes.prepareSad());
     } catch {
@@ -148,6 +150,7 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
   const list = form.querySelector('#status-options');
   const toggle = form.querySelector('#status-toggle');
   const master = form.elements.expressionsEnabled;
+  const help = form.querySelector('#status-help');
   const circles = form.querySelector('#quota-circles-row');
   const extras = element('fieldset');
   extras.id = 'status-dragon';
@@ -181,21 +184,23 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
   function sync(expanded = !list.hidden) {
     const settings = getSettings();
     const role = form.elements.characterId?.value || settings.characterId;
-    const dragon = role === 'dragon' && !settings.characterAsset;
-    // 其他角色保留原生开心和失败反馈，不展示龙娘的预览与标定。切回后沿用原选择。
-    extras.hidden = extras.disabled = !dragon;
-    circles.hidden = form.elements.statusCircles.disabled = !dragon;
-    for (const button of list.querySelectorAll('#status-basic button')) button.hidden = !dragon;
+    const dragon = dragonSettings({characterId:role,characterAsset:settings.characterAsset});
+    // 切走龙娘后保留原项目的总开关。收起并禁用全部龙娘分项，切回时保持选择。
     if (!dragon) preview.cancel();
-    toggle.disabled = Boolean(settings.characterAsset) || !['dragon','maro','kanna','kokkoro'].includes(role);
-    if (toggle.disabled) expanded = false;
-    list.disabled = !master.checked;
+    circles.hidden = form.elements.statusCircles.disabled = !dragon;
+    toggle.disabled = !dragon;
+    help.dataset.i18n = dragon ? 'status.help' : 'status.character-help';
+    help.textContent = t(help.dataset.i18n);
+    if (!dragon) expanded = false;
+    list.disabled = !dragon || !master.checked;
     list.hidden = !expanded;
+    form.querySelector('#idle-face-options').hidden = !form.elements.idleFaceCycle.checked;
     form.querySelector('#idle-options').hidden = !form.elements.idleActionCycle.checked;
     toggle.setAttribute('aria-expanded',String(expanded));
   }
   toggle.onclick = () => sync(list.hidden);
   master.addEventListener('change', () => sync());
+  form.elements.idleFaceCycle.addEventListener('change', () => sync());
   form.elements.idleActionCycle.addEventListener('change', () => sync());
   return sync;
 }

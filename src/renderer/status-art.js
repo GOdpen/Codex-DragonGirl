@@ -1,3 +1,5 @@
+import { drawMenu } from './skill-menu.js';
+import { locale } from '../shared/i18n.js';
 import { statusBrush } from './status-material.js';
 import { DURATIONS } from '../shared/status-cycle.js';
 import { EYE_ARTWORK } from '../shared/gaze.js';
@@ -9,7 +11,7 @@ const clamp = n => Math.max(0, Math.min(1, n));
 
 // 将运动速度与停留时长分开。气泡、转圈和敲键等沿用原节奏，汗珠按整段时间分批滑落。
 const MOTION_MS = { sleep:8000, wink:DURATIONS.wink, think:3000, idea:2000, stopped:2300,
-  search:3000, command:3000, computer:4000, sweat:DURATIONS.sweat };
+  skill:1000, search:3000, command:3000, computer:4000, sweat:DURATIONS.sweat };
 
 // 道具续时只推迟淡出，运动相位仍从最初的起点连续计算。静态预览保留完整姿势。
 function opacity(name, start, now, pose, still) {
@@ -45,7 +47,7 @@ function wink(c,t,{star,ink,light,style}) {
 
 // 半闭时使用与祈祷相同的眼睑变形，避免两张眼睛交叉淡化。闭合后直接复用静态贴图。
 const eyeTransitions = new WeakMap();
-function drawClosure(c,art,fraction) {
+export function drawClosure(c,art,fraction) {
   if (art.portrait?.whiteBlinkShape && fraction < 1) {
     if (!eyeTransitions.has(art.portrait))
       eyeTransitions.set(art.portrait,createPrayerBlink(art.portrait,EYE_ARTWORK.eyes,.66));
@@ -241,13 +243,12 @@ function createLaptopPaths() {
 function laptop(c,t,{shape,gradient,star,ink,cream},flipped) {
   const paths = laptopPaths ??= createLaptopPaths();
   c.translate(665,1220);
-  shape('M238 -142 Q346 -219 408 -188 Q467 -156 478 -14 L334 0Z',
-    gradient(-195,-40,'#fffaff','#c4b3ea'),ink,10);
   shape(paths.deck,'#eee7ff',ink,11);
   shape(paths.keys,'#746691',null);
   c.save();
   c.translate(289,-147+11*Math.cos(t*28));
-  shape('M20 -38 Q63 -80 107 -54 L123 8 Q104 24 43 9Z','#e8e0fc',ink,11);
+  // 袖口随手一起敲击，收在键盘右沿以内，避免露出一截悬空的手臂。
+  shape('M18 -39 Q41 -65 74 -55 Q91 -35 88 -7 Q75 7 44 6Z','#e8e0fc',ink,10);
   shape('M56 -13 Q41 -62 -16 -47 Q-56 -38 -67 -15 Q-82 19 -52 20 Q-37 38 -11 29 Q50 43 56 -13Z',cream,ink,10);
   shape('M-53 17L-45 3 M-17 26L-10 9',null,'#c59097',6);
   c.restore();
@@ -326,7 +327,11 @@ export function paintStatus(canvas, frame, now, art = {}) {
     }
     if (name === 'command' && art.hands) c.drawImage(art.hands,0,0,1330,1182);
     const brush = statusBrush(c,art.portrait);
-    if (name === 'sweat') sweat(c,t,brush,frame.sweatIntensity ?? 1);
+    if (name === 'skill') {
+      // 菜单和书名永远正向显示；角色翻转时仍固定在画面右上角。
+      if (art.flipped) { c.translate(1330,0); c.scale(-1,1); }
+      drawMenu(c,art.still ? 3.5 : t,brush,locale);
+    } else if (name === 'sweat') sweat(c,t,brush,frame.sweatIntensity ?? 1);
     else draw[name](c,t,brush,art.flipped);
     c.restore();
   }

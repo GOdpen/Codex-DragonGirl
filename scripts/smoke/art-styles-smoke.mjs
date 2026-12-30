@@ -255,6 +255,7 @@ async function verifyActions(actor, style, hair, outfit) {
     await previewAction(id, 'prayer');
     await pet.locator('#prayer-portrait[data-composite]').waitFor();
     assert.match(await pet.locator('#prayer-hands img').getAttribute('src'), new RegExp('/' + style + '/prayer-hands.webp$'));
+    await pet.locator('#prayer-hands').waitFor({state:'hidden'});
     // 动态眼神直接取样当前发型，蛋包饭另外依赖同一材质的道具。
     for (const name of ['heart', 'white-eyes', 'spiral-eyes', 'omurice']) {
       await previewAction(id, name);

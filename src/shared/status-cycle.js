@@ -6,15 +6,21 @@ const CLOSED_EYE_CHANCE = .25;
 // 桌宠和设置预览共用播放时长（毫秒），不改变任务触发门槛和抽取概率。
 export const DURATIONS = Object.freeze({
   sleep: 12000, wink: 1600, think: 8000, idea: 4000, stopped: 4000, sweat: 5000,
-  search: 6000, command: 6000, computer: 10000, summon: 12000,
+  search: 6000, command: 6000, computer: 10000, summon: 12000, skill: 8000,
 });
+
+// 同批事件按专属程度挑选。只有优先级更高的候选可以替换正在播放的工具。
+const TOOL_ORDER = ['computer','search','skill','command'];
+export function selectTool(actions,enabled,cooling) {
+  return TOOL_ORDER.find(name => actions.includes(name) && enabled(name) && !(name === 'skill' && cooling));
+}
 
 // 每个角色独立计时。一次调用只消耗一次，关闭开关、隐藏或手动接管后均不追播。
 export class StatusCycle {
   constructor(now, random = Math.random) {
     this.random = random;
     this.lastTool = this.lastSummon = 0;
-    this.nextSweat = this.nextThink = this.nextTool = 0;
+    this.nextSkill = this.nextSweat = this.nextThink = this.nextTool = 0;
     this.interrupt(now);
     this.lastStart = -Infinity;
     this.dismissedAt = -Infinity;
@@ -26,12 +32,10 @@ export class StatusCycle {
   }
 
   // 区分主动操作与自动待机，后者不取消即将到达的主任务反馈。
-  interrupt(now, tool, keepSleep = false) {
-    if (!keepSleep) this.lastStart = this.dismissedAt = now;
+  interrupt(now, tool, automatic = false) {
+    if (!automatic) this.lastStart = this.dismissedAt = now;
     this.pendingSummon = null;
     this.pose = this.idea = this.sweat = this.stoppedAt = null;
-    // 自动待机动作不属于用户交互，不应反复推迟打瞌睡。
-    if (!keepSleep) this.nextSleep = now + 600000;
     this.consumeTool(tool);
   }
 
@@ -98,7 +102,6 @@ export class StatusCycle {
     this.stoppedAt = null;
     const active = turns.length > 0;
 
-    if (active || waiting) this.nextSleep = now + 600000;
     if (!active) {
       this.idea = null;
       this.nextThink = 0;
@@ -106,7 +109,7 @@ export class StatusCycle {
     const pose = this.pose;
     if (pose) {
       const turn = turns.find(t => t.id === pose.turn);
-      if (!on(pose.name) || (pose.name === 'sleep' ? active || waiting : !turn)) this.pose = null;
+      if (!on(pose.name) || !turn) this.pose = null;
       else if (now >= (pose.end ?? pose.start + DURATIONS[pose.name])) {
         if (pose.name === 'think') this.idea = { ...turn, until: now + 15000 };
         this.pose = null;
@@ -138,15 +141,14 @@ export class StatusCycle {
     }
     if (tool && tool.id > this.lastTool && this.pose?.name !== 'wink') {
       this.consumeTool(tool);
-      const options = [...new Set(tool.actions.filter(on))];
-      // 同批调用含当前道具时优先续时。保留动作起点，仅把结束时间推到最后一次调用之后。
       const current = this.pose;
-      const renew = current && options.includes(current.name);
-      const name = renew ? current.name : options[Math.floor(options.length * this.random())];
+      const name = selectTool(tool.actions,on,now < this.nextSkill);
+      const renew = name && current?.name === name;
+      const promote = current && TOOL_ORDER.indexOf(name) >= 0 && TOOL_ORDER.indexOf(name) < TOOL_ORDER.indexOf(current.name);
       const turn = tool.turn ?? turns[0]?.id;
       // 具体工具可直接接替思考与灵感，工具之间仍保留冷却，避免多个调用频繁切换。
       const thinking = current?.name === 'think' || current?.name === 'idea';
-      if (name && turns.some(t => t.id === turn) && (renew || thinking || now >= this.nextTool) && now - tool.time < 5000) {
+      if (name && turns.some(t => t.id === turn) && (renew || promote || thinking || !current && now >= this.nextTool) && now - tool.time < 5000) {
         const end = now + DURATIONS[name];
         const next = { name, start: renew ? current.start : now, turn, end };
         if (name === 'command') next.closed = renew ? current.closed : this.random() < CLOSED_EYE_CHANCE;
@@ -156,7 +158,9 @@ export class StatusCycle {
         }
         this.pose = next;
         this.idea = null;
-        this.nextTool = end + 5000;
+        // 技能菜单只播一轮，结束后冷却三十秒；普通命令无需等技能冷却结束。
+        if (name === 'skill') this.nextSkill = end + 30000;
+        this.nextTool = name === 'skill' ? end : end + 5000;
       }
     }
     // 转圈后的同一轮首次新增输出才抽取灯泡，输入变化、其他轮次和审批均不触发。
@@ -168,10 +172,6 @@ export class StatusCycle {
         this.idea = null;
         if (this.random() < .3) this.pose = { name: 'idea', start: now, turn: turn.id };
       }
-    }
-    if (!this.pose && !active && !waiting && now >= this.nextSleep && on('sleep')) {
-      this.pose = { name: 'sleep', start: now };
-      this.nextSleep = now + 120000 + 120000 * this.random();
     }
     if (!this.pose && active && on('think') && now >= this.nextThink && now - turns[0].since >= 3000) {
       this.pose = { name: 'think', start: now, turn: turns[0].id, closed: this.random() < CLOSED_EYE_CHANCE };

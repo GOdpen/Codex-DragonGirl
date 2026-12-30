@@ -38,10 +38,11 @@ async function verify(expected, round) {
     assert.deepEqual(settings.value, {
       ...expected.settings,
       statusTap: true, statusSuccess: true, statusFailure: true,
+      idleFaceCycle: false, idleFaceBlinks: 3, idleFaceRandom: false, idleActionRandom: false,
       idleActionBlinks: 3, idleOverridesStatus: false,
-      statusSleep: false, statusWink: false, statusThink: false, statusStopped: false,
+      statusWink: false, statusThink: false, statusStopped: false,
       statusSweat: false, statusCircles: false,
-      statusSearch: false, statusCommand: false, statusComputer: false, statusSummon: false,
+      statusSkill: false, statusSearch: false, statusCommand: false, statusComputer: false, statusSummon: false,
     });
     assert.deepEqual(await state.load(), expected.state);
     assert.deepEqual(ledger.db.prepare('SELECT * FROM events').all(), expected.events);

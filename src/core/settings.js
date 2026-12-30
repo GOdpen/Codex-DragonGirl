@@ -73,6 +73,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   ...BASIC_DEFAULTS,
   ...STATUS_DEFAULTS,
   expressionsEnabled: true,
+  idleFaceCycle: false,
+  idleFaceRandom: false,
+  idleFaceBlinks: DEFAULT_IDLE_BLINKS,
+  idleActionRandom: false,
   idleActionCycle: false,
   idleActionBlinks: DEFAULT_IDLE_BLINKS,
   idleOverridesStatus: false,
@@ -130,6 +134,7 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
     ...Object.keys(BASIC_DEFAULTS),
     ...Object.keys(STATUS_DEFAULTS),
     'expressionsEnabled',
+    'idleFaceCycle', 'idleFaceRandom', 'idleActionRandom',
     'idleActionCycle',
     'idleOverridesStatus',
     'launchAtLogin',
@@ -139,6 +144,13 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
   // 兼容下拉框的字符串值。无效值和已取消的频率沿用原版三次眨眼。
   if (IDLE_FREQUENCIES.some(n => v.idleActionBlinks === n || v.idleActionBlinks === String(n)))
     d.idleActionBlinks = Number(v.idleActionBlinks);
+  // 原单循环包含表情和动作。只有没有新字段的旧配置才继承原开关与频率。
+  if (!Object.hasOwn(v,'idleFaceCycle')) {
+    d.idleFaceCycle = d.idleActionCycle;
+    d.idleFaceBlinks = d.idleActionBlinks;
+  }
+  if (IDLE_FREQUENCIES.some(n => v.idleFaceBlinks === n || v.idleFaceBlinks === String(n)))
+    d.idleFaceBlinks = Number(v.idleFaceBlinks);
   d.dashboardTheme = normalizeDashboardTheme(v.dashboardTheme);
   // 旧版登录自启只迁移到原来的行为，不替用户开启新的 Codex 联动。
   d.startupMode = ['manual', 'login', 'codex'].includes(v.startupMode)

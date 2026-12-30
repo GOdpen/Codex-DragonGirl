@@ -254,6 +254,9 @@ async function verifyLayout() {
     // 展开待机子项后检查其默认值和控件对齐，随后撤回草稿。
     const statusToggle = page.locator('#status-toggle');
     if (await statusToggle.getAttribute('aria-expanded') === 'false') await statusToggle.click();
+    await page.locator('#idle-face-cycle').check();
+    assert.equal(await page.locator('#idle-face-frequency').inputValue(),'3');
+    assert.equal(await page.locator('#idle-face-random').isChecked(),false);
     await page.locator('#idle-action-cycle').check();
     await page.locator('#idle-options').waitFor({state:'visible'});
     assert.equal(await page.locator('#idle-overrides-status').isChecked(), false);
@@ -280,6 +283,7 @@ async function verifyLayout() {
       '设置控件列没有对齐',
     );
     assert.equal(geometry.overflow, false, '页面出现横向溢出');
+    await page.locator('#idle-face-cycle').uncheck();
     await page.locator('#idle-action-cycle').uncheck();
     await statusToggle.click();
     await choose('select[name="mode"]', 'follow');

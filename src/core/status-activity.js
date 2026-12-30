@@ -9,6 +9,7 @@ export class StatusActivity {
 
   // 按事件时间处理同批的开始、快照、等待和结束。中途开启功能只建立用量基线。
   update(events, homes, now = Date.now()) {
+    const beforeBatch = this.sequence;
     for (const e of events.sort((a, b) => a.time - b.time)) {
       if (!e.thread || (e.source && e.source !== '主任务')) continue;
       const key = JSON.stringify([e.home, e.thread]);
@@ -43,8 +44,11 @@ export class StatusActivity {
       // 待答期间照常更新用量基线，但不让并行工具解除等待或在恢复时补播。
       if (!row.pending.size) {
         if (e.summon) row.summon = { id: ++this.sequence, turn: row.id, time: e.time };
-        if (e.actions?.length) {
-          row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions: e.actions };
+        if (e.actions?.length && now - e.time < 5000) {
+          // 同一主轮次在一次扫描中可能有多条工具记录。合并本批候选，交给桌宠按开关和冷却选择。
+          const actions = row.tool?.id > beforeBatch
+            ? [...new Set([...row.tool.actions, ...e.actions])] : e.actions;
+          row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions };
         }
       }
       if (e.usage) {

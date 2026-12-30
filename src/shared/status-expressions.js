@@ -5,24 +5,31 @@ export const DEFAULT_IDLE_BLINKS = 3;
 export const statusKey = name => 'status' + name[0].toUpperCase() + name.slice(1);
 export const BASIC_DEFAULTS = Object.freeze(Object.fromEntries(BASIC_EXPRESSIONS.map(name => [statusKey(name), true])));
 export const STATUS_GROUPS = [
-  ['idle', 'sleep'],
+  ['idle'],
   ['rhythm', 'wink', 'think', 'stopped'],
   ['load', 'sweat'],
-  ['tools', 'search', 'command', 'computer', 'summon'],
+  ['tools', 'search', 'command', 'skill', 'computer', 'summon'],
 ];
 export const STATUS_DEFAULTS = Object.freeze({
   statusCircles: false,
   ...Object.fromEntries(STATUS_GROUPS.flatMap(([, ...names]) => names.map(name => [statusKey(name), false]))),
 });
 
+// 只有内置龙娘共享这套事件分项。其他角色继续接收原来的点击与任务回调。
+export function dragonSettings(settings) {
+  return settings?.characterId === 'dragon' && !settings.characterAsset;
+}
+export function basicReaction(settings, name) {
+  return !dragonSettings(settings) || settings[statusKey(name)] !== false;
+}
+
 // 额度只使用已有的账户快照，不依赖动画、眨眼和任务日志开关。
 export function shadeEnabled(settings) {
-  return settings?.statusCircles === true && settings.characterId === 'dragon' && !settings.characterAsset;
+  return settings?.statusCircles === true && dragonSettings(settings);
 }
 const actionKeys = Object.keys(STATUS_DEFAULTS).filter(key => key !== 'statusCircles');
 export function statusEnabled(settings) {
-  return settings?.expressionsEnabled !== false && settings?.characterId === 'dragon'
-    && !settings.characterAsset && actionKeys.some(key => settings[key] === true);
+  return settings?.expressionsEnabled !== false && dragonSettings(settings) && actionKeys.some(key => settings[key] === true);
 }
 
 // 黑眼圈是独立的常驻图层，不进入动作时间轴。50% 以下线性加深。
@@ -49,12 +56,12 @@ export function coversNaturalBlink(pose) {
 
 // 仅向任务线程传递已启用的工具类别，召唤回执单独跟踪。
 export function enabledToolActions(settings) {
-  return ['search', 'command', 'computer'].filter(name => settings?.[statusKey(name)]);
+  return ['search', 'command', 'computer', 'skill'].filter(name => settings?.[statusKey(name)]);
 }
 
 // 仅启用待机循环时只数本地眨眼，不需要采集任务状态。
 export function activityMode(settings) {
-  if (settings?.expressionsEnabled === false || settings?.characterId !== 'dragon' || settings.characterAsset) return false;
+  if (settings?.expressionsEnabled === false || !dragonSettings(settings)) return false;
   const tools = enabledToolActions(settings).length > 0;
   if (settings.statusSummon) return tools ? 'tools+summon' : 'summon';
   if (tools) return 'tools';

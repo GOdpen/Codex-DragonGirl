@@ -58,6 +58,7 @@ contextBridge.exposeInMainWorld(
     pluginAction: (choice) => ipcRenderer.send('dg:plugin-action',choice),
     onPluginAudio: listener => subscribe('dg:plugin-audio',listener),
     onSound: (listener) => subscribe('dg:sound', listener),
+    reading: (active) => ipcRenderer.send('dg:reading', active),
     onExpression: (listener) => subscribe('dg:expression', listener),
     onAudioReady: (listener) => subscribe('dg:audio-ready', listener),
     bootstrap: () => ipcRenderer.invoke('dg:bootstrap'),

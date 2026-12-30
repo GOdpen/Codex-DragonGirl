@@ -306,11 +306,12 @@ function drawHelper(c, sheet, i) {
   c.drawImage(sheet, left, 0, right - left, sheet.height, -353, -362, right - left, 724);
 }
 // 远处先画、近处后画。转向发生在本体之外，不用额外的裁剪蒙版。
-function drawAgent(c, a, e) {
+export function drawAgent(c, a, e) {
   const { x, y, facing, i, s } = e;
   c.save();
   c.globalAlpha *= e.alpha;
   c.translate(x, y);
+  if (e.tilt) c.rotate(e.tilt);
   c.scale(facing * s * (0.48 + 0.52 * ease(Math.abs(e.depth) * 4)), s);
   c.shadowColor = ['#47365ca8', '#844d7899', '#493554aa', '#684373cc', '#764775cc', '#82511fa6'][a.i];
   c.shadowBlur = c.canvas.width * 0.005;
