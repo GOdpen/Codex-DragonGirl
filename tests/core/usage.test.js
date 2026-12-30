@@ -11,7 +11,7 @@ import { discoverHomes } from '../../src/core/instances.js';
 import { normalizeSettings, isQuiet } from '../../src/core/settings.js';
 import { dayKey, midnight, nextDay, quotaResetTime } from '../../src/shared/time.js';
 import { quotaAvailableWindows, quotaDisplayWindows, tokenDisplayParts } from '../../src/shared/presentation.js';
-import { readAccount } from '../../src/core/rpc.js';
+import { readAccount, readAccountActivity } from '../../src/core/rpc.js';
 import { readRecentQuota } from '../../src/core/log-snapshot.js';
 
 // 测试事件保留真实协议关键字段，不依赖任何用户历史内容。
@@ -687,6 +687,34 @@ test('RPC 只使用指定 home，并且只查询账户和额度', async (t) => {
   assert.deepEqual((await fs.readFile(executable + '.calls', 'utf8')).trim().split('\n'), [
     'initialize', 'account/read', 'account/rateLimits/read',
   ]);
+});
+
+// 每次启动都需隔离插件同步，不能靠改写用户配置或降低轮询频率来避免重复克隆。
+test('不复用会话时普通额度、详细额度和每日活动也只在查询进程中关闭插件', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-rpc-plugins-'));
+  t.after(() => fs.rm(home, { recursive: true, force: true }));
+  const config = path.join(home, 'config.toml');
+  const original = '[features]\nplugins = true\n';
+  await fs.writeFile(config, original);
+  const script = path.join(home, 'fixture.cjs');
+  await fs.writeFile(script, `
+const fs = require('node:fs');
+fs.appendFileSync(__filename + '.args', JSON.stringify(process.argv.slice(2)) + '\\n');
+// 只响应只读查询，记录每一次独立启动的完整参数。
+require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method } = JSON.parse(line);
+  if (!id) return;
+  const result = method === 'account/rateLimits/read' ? { accountId: 'fixture' } : {};
+  console.log(JSON.stringify({ id, result }));
+});`);
+  const options = { executable: process.execPath, prefixArgs: [script], timeout: 5000 };
+  assert.equal((await readAccount(home, options)).quota.accountId, 'fixture');
+  assert.equal((await readAccount(home, { ...options, details: true })).quota.accountId, 'fixture');
+  assert.equal((await readAccountActivity(home, options)).accountId, 'fixture');
+  const calls = (await fs.readFile(script + '.args', 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(calls.length, 3);
+  for (const args of calls) assert.deepEqual(args, ['app-server', '--stdio', '-c', 'features.plugins=false']);
+  assert.equal(await fs.readFile(config, 'utf8'), original);
 });
 
 // 区分额度接口未开放与真正的认证失败，同时避免对明确不可用的接口重复请求。
