@@ -127,6 +127,10 @@ export class CompanionConfigView {
 
   // 角色包安装、停用和卸载后替换头像列表，丢弃已经失效的预览。
   setCharacters(characters) {
+    // 切换语言也会更新整份列表。只恢复原本在头像上的焦点，不能抢走其他页面的输入。
+    const document = this.root.ownerDocument;
+    const active = document.activeElement;
+    const focusedId = [...this.characterButtons].find(([, button]) => button === active)?.[0];
     this.characters = characters;
     this.characterButtons.clear();
     this.chooser.replaceChildren();
@@ -152,6 +156,7 @@ export class CompanionConfigView {
       this.chooser.append(button);
     }
     if (this.settings) this.update(this.settings);
+    if (focusedId) this.restoreFocus(this.characterButtons.get(focusedId));
   }
 
   // 打开页面时呈现已选角色，并收起上次展开的部件。
@@ -168,6 +173,10 @@ export class CompanionConfigView {
   // 同一角色的资源更新也需要刷新立绘，但只有换角色才重置展开状态。
   syncCharacter(character, translate) {
     const switched = this.character?.id !== character.id;
+    // 角色被停用时旧部件会一同移除，焦点应交还给回退角色的头像。
+    const active = this.root.ownerDocument.activeElement;
+    const lostGear = switched && active && (this.options.contains(active) ||
+      [...this.slots.values()].some(card => card.tile === active));
     if (switched) this.showSlot(null);
     if (this.character !== character) this.preview = null;
     this.character = character;
@@ -196,6 +205,7 @@ export class CompanionConfigView {
     // 所有角色的画风入口都位于左列正中，保留各自的连线坐标。
     if (original) gear.splice(1, 0, { ...artStyleSlot(character.id), target: original.artTarget });
     this.syncSlots(gear, switched || resized, translate);
+    if (lostGear) this.restoreFocus();
   }
 
   // 只有分类顺序、类型或连线布局改变时才重建两列卡片。
@@ -236,7 +246,7 @@ export class CompanionConfigView {
 
   // 选项或分类已移除时，回到仍可操作的上一级按钮。
   restoreFocus(tile) {
-    (tile ?? this.characterButtons.get(this.character.id))?.focus({ preventScroll: true });
+    (tile ?? this.characterButtons.get(this.character?.id))?.focus({ preventScroll: true });
   }
 
   // 仅在布局变化时重建分类卡。画风保留调色盘，点击时按编号读取最新分类。
@@ -509,12 +519,13 @@ export class CompanionConfigView {
     // 导入自定义图时关闭内置角色正在展开的画风卡。
     const hidden = Boolean(this.settings.characterAsset);
     if (artTile.hidden !== hidden) {
+      // 隐藏按钮后浏览器会清空当前焦点，须在隐藏前记住它是否位于画风分类或其选项。
+      const active = this.root.ownerDocument.activeElement;
+      const styleOpen = this.activeSlot?.id === 'white-art';
+      const lostStyle = hidden && (artTile === active || (styleOpen && this.options.contains(active)));
       artTile.hidden = hidden;
-      if (hidden && this.activeSlot?.id === 'white-art') {
-        const focused = this.options.contains(this.root.ownerDocument.activeElement);
-        this.showSlot(null);
-        if (focused) this.restoreFocus();
-      }
+      if (hidden && styleOpen) this.showSlot(null);
+      if (lostStyle) this.restoreFocus();
       this.updateGearLinks();
     }
     const name = t('white-art.' + artStyle);
