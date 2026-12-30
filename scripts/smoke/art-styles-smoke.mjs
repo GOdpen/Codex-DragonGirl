@@ -254,7 +254,12 @@ async function verifyActions(actor, style, hair, outfit) {
   if (id === 'dragon') {
     await previewAction(id, 'prayer');
     await pet.locator('#prayer-portrait[data-composite]').waitFor();
-    assert.match(await pet.locator('#prayer-hands img').getAttribute('src'), new RegExp('/' + style + '/prayer-hands.webp$'));
+    const hands = pet.locator('#prayer-hands canvas');
+    assert.match(await hands.getAttribute('data-source'), new RegExp('/' + style + '/prayer-hands.webp$'));
+    assert.ok(await hands.evaluate(canvas => {
+      const c = canvas.getContext('2d');
+      return [630,668,705].every(x => c.getImageData(x,1070,1,1).data[3] > 200);
+    }), '两侧手掌和中缝应当连续');
     await pet.locator('#prayer-hands').waitFor({state:'hidden'});
     // 动态眼神直接取样当前发型，蛋包饭另外依赖同一材质的道具。
     for (const name of ['heart', 'white-eyes', 'spiral-eyes', 'omurice']) {

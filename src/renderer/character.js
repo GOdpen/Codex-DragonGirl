@@ -1,4 +1,5 @@
 import { paintStatus, paintCodeRain, statusClosure, winkClosure } from './status-art.js';
+import { prayerHandLayer } from './status-material.js';
 import { paintSummon, summonArt, SUMMON_TOP, SUMMON_WIDTH } from './status-summon.js';
 import { paintQuotaShade } from './quota-shade.js';
 import { StatusCycle } from '../shared/status-cycle.js';
@@ -685,10 +686,8 @@ function selectDragonActions(assets, material) {
   dragonFaces.reset();
   dragonFaces = material === 'original' ? originalFaces : new DragonFaces(faceCanvas, assets);
   prayerEyes = assets.eyelids;
-  const { hands } = assets;
-  hands.alt = '';
-  hands.draggable = false;
-  prayerHands.replaceChildren(hands);
+  prayerHands.replaceChildren();
+  if (assets.ready) prayerHands.append(prayerHandLayer(assets.hands, material));
   prayerReady = assets.ready;
   prayerRow = prayerTone = undefined;
   activeDragonStyle = material;

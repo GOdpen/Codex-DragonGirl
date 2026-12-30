@@ -4,6 +4,7 @@ import { EyeTracker } from '../eyes.js';
 import { dragonHairstyle, dragonOutfit, dragonEyeTone } from '../../shared/dragon-gear.js';
 import { loadDragonPortrait, tintedDragonPortrait } from '../dragon-portrait.js';
 import { paintStatus, paintCodeRain } from '../status-art.js';
+import { prayerHandLayer } from '../status-material.js';
 import { summonArt, paintSummon } from '../status-summon.js';
 import { DURATIONS } from '../../shared/status-cycle.js';
 import { t } from '../../shared/i18n.js';
@@ -39,7 +40,8 @@ export async function previewArt(settings = {}) {
   const portrait = tintedDragonPortrait(image,tone);
   const [eyes, hands, eyeAtlas] = image.actions ? [] : await originalActions();
   return { portrait, asset, closed:image.whiteBlink ?? eyes, clean:image.whiteBlinkClean,
-    hands:image.actions?.hands ?? hands, eyeShapes:image.whiteBlinkShape, eyeAtlas,
+    hands:prayerHandLayer(image.actions?.hands ?? hands, image.dataset.artStyle),
+    eyeShapes:image.whiteBlinkShape, eyeAtlas,
     atlas:!image.whiteBlink, eyeRow:hair.shortForelock ? 1 : 0 };
 }
 

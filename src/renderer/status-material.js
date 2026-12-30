@@ -189,3 +189,38 @@ export function statusBrush(c, portrait) {
   brushes.set(c,brush);
   return brush;
 }
+
+// 祈祷、祈祷式编程和敲命令共用合掌图层。只在素材切换时合成，沿用原袖口和抬手位置。
+const prayerLayers = new WeakMap();
+export function prayerHandLayer(source, style) {
+  const cached = prayerLayers.get(source);
+  if (cached) return cached;
+  const layer = document.createElement('canvas');
+  layer.width = source.naturalWidth;
+  layer.height = source.naturalHeight;
+  layer.dataset.source = source.src;
+  const c = layer.getContext('2d');
+  const { shape, ink, cream } = statusBrush(c, { dataset: { artStyle: style } });
+  const cuff = 1108;
+  c.drawImage(source,0,cuff,layer.width,layer.height-cuff,0,cuff,layer.width,layer.height-cuff);
+  c.save();
+  c.lineCap = c.lineJoin = 'round';
+  // 限制羊毛等材质的外描边，避免盖住袖口。
+  c.beginPath();
+  c.rect(0,0,layer.width,1132);
+  c.clip();
+  // 中缝对齐原画，指尖依次降低，拇指收向掌心。
+  c.translate(667.5,980);
+  for (const side of [-1,1]) {
+    c.save();
+    c.scale(side,1);
+    shape('M0 11 Q1 -2 12 0 Q23 1 23 20 Q37 16 41 42 Q55 40 58 66 '+
+      'Q71 69 72 98 Q76 117 61 130 Q45 145 14 144 Q2 143 0 127Z',cream,ink,6);
+    shape('M23 22 Q24 35 23 47 M41 44 Q43 55 42 65 M58 68 Q59 76 58 83 '+
+      'M6 72 Q18 66 21 81 Q23 90 30 96',null,'#c38b84',4.5);
+    c.restore();
+  }
+  c.restore();
+  prayerLayers.set(source,layer);
+  return layer;
+}
