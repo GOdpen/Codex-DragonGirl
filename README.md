@@ -177,6 +177,8 @@ In System Settings → Statistics → Ledger time zone, follow the system or sea
 
 The folder holds `preferences.json`, `settings.json`, `usage.sqlite`, quota snapshots, and local character and sound files. Imported WAV clips and names live in `sound-library/`. Copy that folder with `settings.json` to migrate clips and event assignments. The index stores statistical fields. It excludes conversation text, answers, and tool output. Releases contain no personal account, conversation, or database files.
 
+Quota and official usage checks run with plugins disabled in DragonGirl’s own Codex CLI processes. Each account folder has a separate connection. DragonGirl keeps up to two connections open between refreshes and runs at most four read-only query processes at a time. It closes connections on inactivity, when you hide the folder, or when you quit. Your Codex plugin settings stay unchanged.
+
 DragonGirl leaves original session logs intact. The official CLI can refresh its own login cache. Keep your user data folder through upgrades. Deleting it clears DragonGirl's settings and ledger.
 
 </details>
