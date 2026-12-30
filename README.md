@@ -136,13 +136,13 @@ On Windows, following targets Codex and ChatGPT desktop windows run by the same 
 
 ### Auto-resume after a usage limit
 
-In **System Settings → Behavior**, enable **Resume after usage limits reset**, select a ChatGPT instance, add each local chat you want to monitor and save. This is off by default. An empty selection sends nothing. Keep DragonGirl running and the original chat open in Codex.
+In **System Settings → Behavior**, enable **Resume after usage limits reset** and save. This is off by default. Keep DragonGirl running and the original chat open in Codex. Each new usage-limit event identifies its own instance and main chat. Subagents, hidden instances and interruptions from before activation are excluded.
 
-Only turns that fail explicitly due to a usage limit after you save qualify. Once a live account check confirms usage is available, DragonGirl waits 30 seconds by default, checks again and queues one “Continue” message in the same chat. You can edit the message, delay and consecutive limit. Each chat defaults to one consecutive resume, adjustable from 1 to 10. Starting a new turn yourself resets the count.
+Once a live account check confirms usage is available, DragonGirl waits 30 seconds by default, checks again and queues one “Continue” message in the same chat. Each chat defaults to one consecutive resume. Starting a new turn yourself resets the count. Open **Advanced settings** to edit the message, delay or limit (1–10).
 
 Changes to the account, folder or chat, pending messages, and unavailable quota or queue information block submission. Each failed turn gets at most one attempt, even if the reply is lost. This requires a CLI with experimental queue support. Manual input can still arrive between the last check and submission. Switching the feature off and saving stops monitoring without interrupting tasks. Already queued messages may run when you reopen the chat. Review or remove them in Codex.
 
-Auto-resume uses a separate CLI connection. Chat IDs, binding fingerprints, activation times and custom text stay in local settings. Settings imports and exports clear the authorization, selection and custom message. Attempt records in `auto-resume/` prevent retries across restarts.
+DragonGirl opens a separate CLI connection to verify the original chat only after a usage-limit event. Pending task IDs and identity fingerprints stay in the local snapshot. Settings imports and exports clear the authorization and custom message. Attempt records in `auto-resume/` prevent retries across restarts.
 
 ### Account tests
 

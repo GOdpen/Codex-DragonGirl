@@ -1,7 +1,6 @@
 import { BASIC_DEFAULTS, STATUS_DEFAULTS, IDLE_FREQUENCIES, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 import { normalizeLocale } from './locales.js';
-import { homeId } from './instances.js';
-import { RESUME_DEFAULTS, normalizeResume, stampResumeTargets } from '../shared/auto-resume.js';
+import { RESUME_DEFAULTS, normalizeResume } from '../shared/auto-resume.js';
 import { normalizeTimeZone, resolveTimeZone, SYSTEM_TIMEZONE } from '../shared/time.js';
 import { DEFAULT_BUBBLE_TEMPLATE, SYSTEM_LOCALE } from '../shared/i18n.js';
 import { DEFAULT_EVENT_SOUNDS, eventAudioId } from '../shared/audio-library.js';
@@ -222,11 +221,6 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
   d.hiddenHomes = (Array.isArray(v.hiddenHomes) ? v.hiddenHomes : []).filter(
     (x) => typeof x === 'string',
   );
-  // 隐藏一个目录同时撤销其续接范围，恢复显示时需重新选择。
-  if (d.autoResumeTargets.length && d.hiddenHomes.length) {
-    const hidden = new Set(d.hiddenHomes.map(homeId));
-    d.autoResumeTargets = d.autoResumeTargets.filter(row => !hidden.has(row.homeId));
-  }
   d.aliases = Object.fromEntries(
     Object.entries(dictionary(v.aliases))
       .filter(([k, val]) => path.isAbsolute(k) && typeof val === 'string')
@@ -317,7 +311,8 @@ export class SettingsStore {
       .then(async () => {
         const next = typeof value === 'function'
           ? normalizeSettings(value(structuredClone(this.value)), this.capabilities) : snapshot;
-        stampResumeTargets(next, this.value, Date.now());
+        // 从用户首次保存开启时开始计时，编辑高级选项不会清除已经在等待的任务。
+        if (next.autoResumeEnabled) next.autoResumeSince = this.value.autoResumeSince || Date.now();
         await fs.mkdir(path.dirname(this.file), { recursive: true });
         await fs.writeFile(this.file + '.tmp', JSON.stringify(next, null, 2), { mode: 0o600 });
         await fs.rename(this.file + '.tmp', this.file);

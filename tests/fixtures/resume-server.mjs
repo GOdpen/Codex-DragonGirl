@@ -20,8 +20,8 @@ function handle(method, params, fixture) {
   if (!experimental) return;
   if (method === 'thread/list') {
     if (!params.currentAccountOnly || !params.useStateDbOnly || params.archived) return;
-    return { data: [row, { ...row, parentThreadId: row.id }, { ...row, source: 'exec' },
-      { ...row, modelProvider: 'other' }, { ...row, ephemeral: true }] };
+    if (params.includedThreadIds?.length !== 1 || params.includedThreadIds[0] !== row.id) return;
+    return { data: [row] };
   }
   if (params.threadId !== row.id) return;
   if (method === 'thread/turns/list') return { data: [turn] };

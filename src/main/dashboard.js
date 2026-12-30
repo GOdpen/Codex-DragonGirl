@@ -844,7 +844,6 @@ export class Dashboard {
     const handler = commands.get(command);
     if (handler) return handler(this, command, value);
     if (command === 'default-settings') return normalizeSettings(undefined, this.monitor.capabilities);
-    if (command === 'resume-choices') return this.monitor.resumeChoices(value);
     if (command === 'interface-language') return languageFor(locale);
     if (command === 'startup-status') return this.startup?.snapshot() || { message: '' };
     if (command === 'normalize-settings') return normalizeSettings(value, this.monitor.capabilities);

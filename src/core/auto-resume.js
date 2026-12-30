@@ -37,151 +37,204 @@ async function reserve(directory, target, turn, value) {
   }
 }
 
-// 只跟随用户勾选的对话。到账的实时额度读数触发检查，缓存、日志和重置时间都不触发。
+// 开关生效后只追踪真实主任务的限额中断。没有触限事件时，不列举会话也不创建额外 CLI。
 export class AutoResume {
   jobs = new Map();
+  identities = new Map();
 
-  // 连接由监控器按已发现实例提供，状态只用于设置页显示。
+  // 实例来自监控器，网页既不能指定目标也不能直接发送消息。
   constructor(directory, connect, publish) {
     this.directory = path.join(directory, 'auto-resume');
     this.connect = connect;
     this.publish = publish;
   }
 
-  // 保存、隐藏实例或退出时立即使旧定时器和正在返回的查询失效。
+  // 删除或隐藏实例、关闭开关会撤销等待。编辑高级选项时保留中断编号，重新核对后才发送。
   configure(settings, instances) {
-    const targets = settings?.autoResumeEnabled ? settings.autoResumeTargets : [];
+    const since = settings?.autoResumeEnabled ? settings.autoResumeSince : 0;
     const homes = new Set(instances.map(i => i.id));
-    const active = new Set();
-    for (const target of targets) {
-      if (!target.since || !homes.has(target.homeId)) continue;
-      active.add(target.scope);
-      const old = this.jobs.get(target.scope);
-      const { autoResumeDelay: delay, autoResumeLimit: limit, autoResumeMessage: message } = settings;
-      if (old && old.delay === delay && old.limit === limit && old.message === message && old.target.since === target.since)
-        continue;
-      if (old) this.cancel(old);
-      this.jobs.set(target.scope, { target, delay, limit, message, status: 'watching', revision: 0 });
+    const changed = since !== this.since || settings?.autoResumeDelay !== this.delay ||
+      settings?.autoResumeLimit !== this.limit || settings?.autoResumeMessage !== this.message;
+    for (const [key, job] of this.jobs) {
+      if (changed || !homes.has(job.target.homeId)) this.cancel(job);
+      if (!since || since !== this.since || !homes.has(job.target.homeId)) this.jobs.delete(key);
+      else if (changed) job.status = 'waiting';
     }
-    for (const [scope, job] of this.jobs) {
-      if (active.has(scope)) continue;
-      this.cancel(job);
-      this.jobs.delete(scope);
+    if (since !== this.since) this.last = null;
+    for (const id of this.identities.keys()) if (!since || !homes.has(id)) this.identities.delete(id);
+    this.homes = homes;
+    this.since = since;
+    this.delay = settings?.autoResumeDelay;
+    this.limit = settings?.autoResumeLimit;
+    this.message = settings?.autoResumeMessage;
+  }
+
+  // 一条对话只保留最后的中断。新一轮开始或明确完成后，旧任务立即失效。
+  track(tasks, starts = []) {
+    if (!this.since) return;
+    const events = [...starts, ...tasks].sort((a, b) => a.time - b.time);
+    for (const event of events) {
+      const { home, thread, turn, time } = event;
+      if (event.source !== '主任务' || !this.homes.has(home) || !isResumeId(thread) || !isResumeId(turn) ||
+          !Number.isSafeInteger(time) || time <= this.since) continue;
+      const key = home + ':' + thread;
+      const old = this.jobs.get(key);
+      if (old && old.target.time > time) continue;
+      if (old && (old.target.turnId !== turn || event.status === 'complete' || event.status === 'cancelled'))
+        this.finish(old, 'skipped');
+      if (event.status !== 'error' || event.usageLimited !== true || this.jobs.has(key)) continue;
+      const target = { homeId: home, threadId: thread, turnId: turn, time, account: event.account || '' };
+      this.jobs.set(key, { key, target, identity: this.identities.get(home), revision: 0, status: 'waiting' });
+      this.publish();
     }
   }
 
-  // 禁用不会向 Codex 发出中断，也不会取消用户自己提交的消息。
+  // 随本地快照只保留等待中的轮次和身份摘要。关闭再开启会产生新的授权时间。
+  pending() {
+    return [...this.jobs.values()].map(({ target, identity }) => ({ ...target, identity, since: this.since }));
+  }
+
+  // 恢复时仍须通过实时身份、原轮次和空队列检查，不重放任何已提交的消息。
+  restore(records) {
+    if (!this.since || !Array.isArray(records)) return;
+    for (const row of records) {
+      if (row?.since !== this.since || !this.homes.has(row.homeId) || !isResumeId(row.threadId) ||
+          !isResumeId(row.turnId) || !Number.isSafeInteger(row.time) || row.time <= this.since) continue;
+      const { homeId, threadId, turnId, time, account, scope, identity } = row;
+      const key = homeId + ':' + threadId;
+      if (this.jobs.has(key)) continue;
+      this.jobs.set(key, { key, target: { homeId, threadId, turnId, time, account, scope },
+        identity, revision: 0, status: 'waiting' });
+    }
+  }
+
+  // 停止后不干预 Codex 正在执行或已经接收的工作。
   cancel(job) {
     clearTimeout(job.timer);
     job.timer = null;
     job.revision++;
   }
 
-  // 只提供状态与次数，不公开身份、消息编号或路径。
-  snapshot() {
-    return Object.fromEntries([...this.jobs].map(([key, { status, count }]) => [key, { status, count }]));
+  // 退出时保留未处理的轮次供监控器保存，同时使全部在途请求失效。
+  stop() {
+    for (const job of this.jobs.values()) this.cancel(job);
   }
 
-  // 旧的异步结果不能覆盖新设置或另一轮的状态。
-  status(job, status, count = 0) {
-    if (this.jobs.get(job.target.scope) !== job || (job.status === status && job.count === count)) return;
-    job.status = status;
-    job.count = count;
+  // 管理页只显示当前进度，不暴露账号、线程编号或用户输入。
+  snapshot() {
+    const current = this.jobs.values().next().value;
+    return current ? { status: current.status, pending: this.jobs.size } : this.last;
+  }
+
+  // 完成或跳过后从待办中移除，不反复读取已处理对话。
+  finish(job, status, count = 0) {
+    if (this.jobs.get(job.key) !== job) return;
+    this.cancel(job);
+    this.jobs.delete(job.key);
+    this.last = { status, count };
     this.publish();
   }
 
-  // 每个对话最多一个计时器。失效的读数撤销倒计时，连续刷新不能把截止时间一直向后推。
+  // 一个实例的额度不能唤醒另一实例的对话。用真实账号摘要绑定，刷新失败时暂停倒计时。
   async observe(instance, reading) {
+    if (!this.since || !this.homes.has(instance.id)) return;
     const identity = resumeIdentity(reading), ready = resumeAllowed(reading?.quota);
+    if (identity) this.identities.set(instance.id, identity);
     const checks = [];
     for (const job of this.jobs.values()) {
-      if (job.target.homeId !== instance.id || job.status === 'changed') continue;
-      const changed = (reading?.account?.type && reading.account.type !== 'chatgpt') ||
-        (identity && job.identity && job.identity !== identity);
-      if (!identity || changed) {
+      if (job.target.homeId !== instance.id) continue;
+      if ((reading?.account?.type && reading.account.type !== 'chatgpt') ||
+          (identity && job.identity && job.identity !== identity) ||
+          (identity && job.target.account && job.target.account !== digest(reading.quota.accountId))) {
+        this.finish(job, 'changed');
+        continue;
+      }
+      if (!identity) {
         this.cancel(job);
-        this.status(job, changed ? 'changed' : 'unavailable');
+        job.status = 'unavailable';
         continue;
       }
       job.identity = identity;
       if (!ready && (job.timer || job.checking)) this.cancel(job);
-      if (!job.timer && !job.checking) checks.push(this.check(job, identity, ready));
+      if (!job.timer && !job.checking) checks.push(this.check(job, ready, false));
     }
     await Promise.all(checks);
   }
 
-  // 延时到期后重新取账号和额度。同一会话有手动输入、排队、归档或身份变化就放弃这次续接。
-  async check(job, identity, ready, expectedTurn) {
-    const { target, revision } = job;
-    // 只要暂停、移除或更改设置，已经在途的检查就不能再次提交。
-    const current = () => revision === job.revision && this.jobs.get(target.scope) === job;
+  // 先核实错误及任务归属。延时到期后必须重新取得服务端的实时额度与最新轮次。
+  async check(job, ready, submit) {
+    const { target, revision, identity } = job;
+    // 旧响应不能影响同一对话的新任务。
+    const current = () => revision === job.revision && this.jobs.get(job.key) === job;
     job.checking = true;
     let claimed = false;
     try {
       await this.connect(target.homeId, async client => {
         if (!current()) return;
-        if (expectedTurn) {
+        if (submit) {
           const fresh = await client.account();
           if (!current()) return;
-          if (fresh.identity !== identity) return this.status(job, 'changed');
+          if (fresh.identity !== identity) return this.finish(job, 'changed');
           ready = fresh.ready;
         }
         const state = await client.inspect(target, identity);
         if (!current()) return;
-        if (!state) return this.status(job, 'changed');
-        const { turn, previous, idle } = state;
-        if (!turn || turn.completedAt * 1000 <= target.since || (expectedTurn && turn.id !== expectedTurn))
-          return this.status(job, 'watching');
-
-        // 即使用户重启程序或改了上限，本轮已经提交或明确跳过就不再处理。
+        if (!state) return this.finish(job, 'changed');
+        const { turn, previous, idle, scope } = state;
+        if (turn?.id !== target.turnId || !scope || turn.completedAt < Math.floor(this.since / 1000))
+          return this.finish(job, 'skipped');
+        target.scope = scope;
         const seen = await receipt(this.directory, target, turn.id);
         if (!current()) return;
-        if (seen) {
-          if (job.lastTurn !== turn.id) this.status(job, seen.skipped ? 'skipped' : 'attempted', seen.count);
-          return;
-        }
-        // 只有紧邻的上一轮确由龙娘续接且首条编号匹配时才累加。用户自己开的新任务从零计。
+        if (seen) return this.finish(job, seen.skipped ? 'skipped' : 'attempted', seen.count);
+        // 连续次数仅跟随上一轮入队的消息。用户亲自开启新轮次时从零重新计数。
         const last = await receipt(this.directory, target, previous);
         const clientId = last?.clientId ? await client.firstClientId(target.threadId, turn.id) : null;
         if (!current()) return;
         const count = last?.clientId && last.clientId === clientId ? last.count : 0;
-        if (count >= job.limit) return this.status(job, 'limit', count);
+        if (count >= this.limit) return this.finish(job, 'limit', count);
         if (!idle || (last?.clientId && !clientId) || !(await client.empty(target.threadId))) {
           if (!current()) return;
           await reserve(this.directory, target, turn.id, { skipped: true });
-          if (current()) this.status(job, 'skipped');
+          if (current()) this.finish(job, 'skipped');
           return;
         }
         if (!current()) return;
-        if (!ready) return this.status(job, 'waiting', count);
-        if (!expectedTurn) {
-          this.status(job, 'delay', count);
+        if (!ready) {
+          job.status = 'waiting';
+          return;
+        }
+        if (!submit) {
+          job.status = 'delay';
           job.timer = setTimeout(() => {
             job.timer = null;
-            if (current()) void this.check(job, identity, true, turn.id);
-          }, job.delay * 1000);
+            if (current()) void this.check(job, true, true);
+          }, this.delay * 1000);
           job.timer.unref();
           return;
         }
-        // 独占登记后只读复查，再立刻入队。不调用 turn/start，避免把输入直接追加到另一轮。
+        // 先独占登记，最后再次确认同一失败轮次和空队列，绝不直接启动或中断轮次。
         const attempt = { clientId: randomUUID(), count: count + 1 };
-        if (!await reserve(this.directory, target, turn.id, attempt) || !current()) return;
+        const reserved = await reserve(this.directory, target, turn.id, attempt);
+        if (!current()) return;
+        if (!reserved) return this.finish(job, 'attempted');
         claimed = true;
-        job.lastTurn = turn.id;
         const final = await client.inspect(target, identity);
         if (!current()) return;
         if (final?.turn?.id !== turn.id || !final.idle || !await client.empty(target.threadId)) {
-          if (current()) this.status(job, 'skipped');
+          if (current()) this.finish(job, 'skipped');
           return;
         }
         if (!current()) return;
-        await client.enqueue(target.threadId, attempt.clientId, job.message);
-        if (current()) this.status(job, 'queued', attempt.count);
+        await client.enqueue(target.threadId, attempt.clientId, this.message);
+        if (current()) this.finish(job, 'queued', attempt.count);
       });
     } catch {
-      if (current()) this.status(job, claimed ? 'attempted' : 'unavailable');
+      if (current() && claimed) this.finish(job, 'attempted');
+      else if (current()) job.status = 'unavailable';
     } finally {
       job.checking = false;
+      if (current()) this.publish();
     }
   }
 }

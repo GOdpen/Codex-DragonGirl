@@ -38,7 +38,7 @@ async function verify(expected, round) {
     assert.deepEqual(settings.value, {
       ...expected.settings,
       // 老版本从未授予发送权限，首次迁移和重启都不自动选择目标。
-      autoResumeEnabled: false, autoResumeLimit: 1, autoResumeDelay: 30, autoResumeMessage: '继续', autoResumeTargets: [],
+      autoResumeEnabled: false, autoResumeLimit: 1, autoResumeDelay: 30, autoResumeMessage: '继续', autoResumeSince: 0,
       statusTap: true, statusSuccess: true, statusFailure: true,
       idleActionBlinks: 3, idleOverridesStatus: false,
       statusSleep: false, statusWink: false, statusThink: false, statusStopped: false,

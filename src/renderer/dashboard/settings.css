@@ -64,12 +64,30 @@
   font-weight: 600;
 }
 #resume-options { margin: 0; padding: 0; border: 0; min-width: 0; }
-.resume-picker { gap: 10px; }
-.resume-picker > button { flex-shrink: 0; }
-#resume-targets .setting-copy { overflow-wrap: anywhere; }
-#resume-targets .setting-row { min-height: 64px; padding-block: 12px; border-bottom: 1px solid var(--border-subtle); }
-#resume-targets .setting-label { color: var(--accent); }
-#resume-targets:empty { display: none; }
+#resume-status { color: var(--accent); }
+#resume-advanced summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-top: 20px;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+#resume-advanced summary::before { content: '›'; font-size: 18px; line-height: 1; }
+#resume-advanced[open] summary::before { transform: rotate(90deg); }
+#resume-summary {
+  margin-inline-start: auto;
+  min-width: 0;
+  max-width: 60%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text-muted);
+  font-weight: 400;
+  font-size: 12px;
+}
 [data-settings-pane="behavior"] .setting-row:has(+ #resume-options[hidden]) { border-bottom: 0; padding-bottom: 0; }
 .settings-panel > .panel-heading {
   margin-bottom: 4px;

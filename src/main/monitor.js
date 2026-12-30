@@ -67,7 +67,7 @@ export class Monitor extends EventEmitter {
     this.nativeDesktop = this.capabilities.nativeDesktop;
     this.accountReader = accountReader;
     this.accountSessions = new AccountSessions();
-    // 只有显式选择对话后才监测。实验队列协议与常规只读额度连接分开握手。
+    // 只有主任务上报限额中断后才查询原对话。实验队列与常规只读额度连接分开握手。
     this.resumeSessions = new AccountSessions();
     this.autoResume = new AutoResume(directory, (homeId, work) => this.resumeClient(homeId, work), () => this.publish());
     // 官方日用量按需读取，独立于后台额度轮询和落盘的账户快照。
@@ -112,6 +112,7 @@ export class Monitor extends EventEmitter {
     if (this.stopped) return;
     // 以采集器实际读入的设置同步启动语言。
     this.emit('locale', this.settings.locale);
+    let waitingResumes;
     try {
       const data = await fs.readFile(path.join(this.directory, 'snapshots.json'), 'utf8');
       const saved = JSON.parse(data);
@@ -145,6 +146,7 @@ export class Monitor extends EventEmitter {
         this.readings.set(id, reading);
       }
       this.alerts = new AlertTracker(saved.alerts || []);
+      waitingResumes = saved.waitingResumes;
       this.savedCacheData = data;
     } catch {}
     if (this.stopped) return;
@@ -157,6 +159,7 @@ export class Monitor extends EventEmitter {
     if (!this.testMode) this.startNative();
     await this.discover();
     if (this.stopped) return;
+    this.autoResume.restore(waitingResumes);
     this.discoveryTimer = setInterval(() => this.discover().catch(() => {}), 5000);
     this.scanTimer = setInterval(() => {
       if (!this.scanning) this.worker.postMessage({ type: 'scan' });
@@ -492,14 +495,6 @@ export class Monitor extends EventEmitter {
     return withResumeClient(instance, { ...this.accountOptions(runtime), sessions: this.resumeSessions }, work);
   }
 
-  // 只把可选对话的标题及绑定标识传给管理页，界面没有任意 RPC 或立即发送入口。
-  async resumeChoices(homeId) {
-    try {
-      return await this.resumeClient(homeId, client => client.choices());
-    } catch {
-      throw Error(t('resume.unavailable'));
-    }
-  }
   // 同一官方账户只发起一轮按日查询；只允许使用已经发现的目录，结果不写入账户缓存。
   async readDailyActivity({ id, identity } = {}) {
     const instance = this.instances.find(item => item.id === id);
@@ -615,7 +610,7 @@ export class Monitor extends EventEmitter {
       if (controller.signal.aborted || !this.instances.some((i) => i.id === instance.id) || this.stopped) return;
       const quota = normalizeQuota(response.quota);
       // 必须使用刚收到的原始授权，不能从历史缓存或会话额度推断可用性。
-      if (this.autoResume.jobs.size) void this.autoResume.observe(instance, response);
+      if (this.settings.autoResumeEnabled) void this.autoResume.observe(instance, response);
       const quotaUnavailable = response.quotaUnavailable === true;
       if (quota?.accountId) quota.accountId = digest(quota.accountId);
       // 切换到 Key 或网关时即使接口报错，也不能把上一个订阅账户的额度和标识沿用下来。
@@ -662,7 +657,7 @@ export class Monitor extends EventEmitter {
       if (controller.signal.aborted) return;
       if (!this.stopped && this.instances.some((candidate) => candidate.id === instance.id)) {
         const cliUnavailable = error?.code === CLI_UNAVAILABLE;
-        if (this.autoResume.jobs.size) void this.autoResume.observe(instance, null);
+        if (this.settings.autoResumeEnabled) void this.autoResume.observe(instance, null);
         const diagnostic = rpcError(error);
         // 登录校验失败后无法确认归属，禁止保留旧套餐或重新从会话中补回读数。
         const lostLogin = diagnostic === defaultText('diagnostic.login');
@@ -690,6 +685,7 @@ export class Monitor extends EventEmitter {
     const file = path.join(this.directory, 'snapshots.json'),
       data = JSON.stringify({
         readings: Object.fromEntries(this.readings),
+        waitingResumes: this.autoResume.pending(),
         alerts: [...this.alerts.seen].slice(-3000),
       });
     this.cacheQueue = (this.cacheQueue || Promise.resolve())
@@ -844,6 +840,8 @@ export class Monitor extends EventEmitter {
   // 计费观测先于免打扰和提醒去重；同一批的子代理通知排在主任务之后。
   receiveTaskEvents(tasks, starts = [], waits = []) {
     if (this.stopped) return;
+    // 实际限额事件自带目标，免打扰与通知去重不影响续接。用户新输入立即撤销旧任务的等待。
+    if (this.settings.autoResumeEnabled) this.autoResume.track(tasks, starts);
     const known = new Set(this.instances.map(({ id }) => id));
     const terminals = new Map();
     for (const task of tasks) {
@@ -1021,9 +1019,8 @@ export class Monitor extends EventEmitter {
     this.settings = saved;
     if (this.stopped) return this.settings;
     this.autoResume.configure(saved, this.instances.filter(i => !saved.hiddenHomes.includes(i.home)));
-    // 未保存的草稿不会影响监测。停用或取消勾选后，释放对应后台连接。
-    for (const instance of this.instances) {
-      if (!saved.autoResumeTargets.some(row => row.homeId === instance.id)) this.resumeSessions.remove(instance.home);
+    if (!saved.autoResumeEnabled) {
+      for (const home of this.resumeSessions.entries.keys()) this.resumeSessions.remove(home);
     }
     this.apiUsage?.setTimezone(this.timezone);
     // 语言保存后立即通知界面，避免原生菜单等待限频的采集快照。
@@ -1087,7 +1084,7 @@ export class Monitor extends EventEmitter {
   // 退出停止调度、结束自身查询和原生桥，并刷新数据库检查点。
   async stop() {
     this.stopped = true;
-    this.autoResume.configure(null, []);
+    this.autoResume.stop();
     this.resumeSessions.stop();
     for (const timer of [
       this.discoveryTimer,

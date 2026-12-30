@@ -443,8 +443,7 @@ function receive(next, refreshInstances = false) {
     plugins?.updatePageSound();
   if (systemChanged) updateSystemZone();
   if (draft && (refreshInstances || instancesChanged)) renderInstanceSettings();
-  if (draft && (refreshInstances || instancesChanged)) autoResume.sync();
-  else autoResume?.renderTargets();
+  autoResume?.renderStatus();
   applySnowSettings(state.settings);
   renderMonitorStatus();
   renderComposerStatus();
@@ -808,10 +807,7 @@ async function start() {
   applyDashboardTheme(state.settings.dashboardTheme, state.systemDarkMode);
   dashboardVisible ??= state.dashboardVisible;
   useLanguage(state.language);
-  autoResume = bindAutoResume({
-    getState: () => state, getDraft: () => draft, call, updateSelect, markDirty,
-    visible: () => activeTab === 'settings' && activeSettingsTab === 'behavior',
-  });
+  autoResume = bindAutoResume(() => state);
   syncStatusSettings = bindStatusSettings($('#settings-form'), () => ({
     ...(replaceSettings && draft ? draft : state.settings),
     characterAsset: draft?.characterAsset ?? state.settings.characterAsset,
@@ -998,7 +994,7 @@ async function start() {
     });
   $('#settings-form').addEventListener('input', (event) => {
     // API 实例选择仅用来打开独立配置弹窗，不属于系统设置草稿。
-    if (['settings-api-instance', 'resume-home', 'resume-thread'].includes(event.target.id)) return;
+    if (event.target.id === 'settings-api-instance') return;
     markDirty();
     // 即时预览主题，仍由现有表单保存来持久化偏好。
     if (event.target.name === 'dashboardTheme') applyDashboardTheme(event.target.value);
