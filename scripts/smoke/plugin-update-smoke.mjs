@@ -116,6 +116,31 @@ async function verifyGameControls() {
   assert.ok(['light', 'dark'].includes(layout.theme));
 }
 
+// 仅在独立桌面通过真实的 dg-module 协议读签名包。两个道具分时写入离线缓冲，不接扬声器。
+async function verifyGameAudio() {
+  const output = await app.evaluate(() => {
+    const { wc } = globalThis.__dragonGirlApp.dashboard.moduleHost.active;
+    return wc.executeJavaScript(`(async () => {
+      const { SoundEngine } = await import('./src/renderer/audio.js');
+      const { MATCH3_EFFECTS } = await import('./plugins/match3/shared/match3-audio.js');
+      const context = new OfflineAudioContext(2, 44100 * 4, 44100);
+      const sound = new SoundEngine({ pluginEffects: MATCH3_EFFECTS, createContext: () => context });
+      const ready = await sound.configure({ soundEnabled: true, volume: .35 });
+      const breath = await sound.playEffect('match3', 'breath');
+      const blessing = await sound.playEffect('match3', 'blessing', 1000);
+      const mix = await context.startRendering();
+      // 龙息不超过一秒，后面三秒只能来自祝福，左右声道分别验证。
+      const audible = [0, 1].every(index => {
+        const samples = mix.getChannelData(index);
+        return samples.subarray(0, 44100).some(v => Math.abs(v) > .01) &&
+          samples.subarray(44100).some(v => Math.abs(v) > .01);
+      });
+      return { ready, audible, clips: [breath?.id, blessing?.id] };
+    })()`);
+  });
+  assert.deepEqual(output, { ready: true, audible: true, clips: ['match3-breath', 'match3-blessing'] });
+}
+
 // 调试器会改变隐藏页面的渲染调度。直接启动 Electron，等实际安装记录更新后再核对存档。
 async function verifyUnattendedUpdate(env, previous) {
   // Ubuntu 托管机上的 npm 开发壳没有系统安装的沙箱助手。仅此临时镜像沿用 Playwright 的 Linux
@@ -189,6 +214,7 @@ try {
   assert.equal(first.build, '1');
   await verifyGoal(2500);
   await verifyGameControls();
+  await verifyGameAudio();
   assert.deepEqual((await inspect()).save, original, '取消重玩改变了已保存的棋局');
   await publish(2);
   await command('check');
