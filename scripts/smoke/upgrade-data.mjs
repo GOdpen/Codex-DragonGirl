@@ -40,8 +40,8 @@ async function verify(expected, round) {
       statusTap: true, statusSuccess: true, statusFailure: true,
       idleActionBlinks: 3, idleOverridesStatus: false,
       statusSleep: false, statusWink: false, statusThink: false, statusStopped: false,
-      statusSweat: false, statusFire: false, statusCircles: false,
-      statusSearch: false, statusCommand: false, statusComputer: false,
+      statusSweat: false, statusCircles: false,
+      statusSearch: false, statusCommand: false, statusComputer: false, statusSummon: false,
     });
     assert.deepEqual(await state.load(), expected.state);
     assert.deepEqual(ledger.db.prepare('SELECT * FROM events').all(), expected.events);

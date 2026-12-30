@@ -1,7 +1,8 @@
 import { paintStatus, paintCodeRain, statusClosure, winkClosure } from './status-art.js';
+import { paintSummon, summonArt, SUMMON_TOP, SUMMON_WIDTH } from './status-summon.js';
 import { paintQuotaShade, SHADE_RECT } from './quota-shade.js';
 import { StatusCycle } from '../shared/status-cycle.js';
-import { statusEnabled, shadeEnabled, quotaDarkness, masksQuotaShade, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
+import { statusEnabled, shadeEnabled, quotaDarkness, masksQuotaShade, coversNaturalBlink, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 import { requestMotionFrame, cancelMotionFrame } from './motion-frame.js';
 import { t, useLanguage } from '../shared/i18n.js';
 import { translateDocument } from './i18n-dom.js';
@@ -172,6 +173,56 @@ statusCanvas.id = 'status-art';
 statusCanvas.hidden = true;
 statusCanvas.setAttribute('aria-hidden', 'true');
 character.append(statusCanvas);
+const helpers = document.createElement('canvas');
+helpers.id = 'summon-art';
+helpers.hidden = true;
+helpers.setAttribute('aria-hidden','true');
+character.append(helpers);
+const helpersBack = helpers.cloneNode();
+helpersBack.id = 'summon-back';
+character.prepend(helpersBack);
+let summonRequest, departing;
+
+// 分身独立于原画命中区。异步加载只更新当前请求，换画风或中止后丢弃旧结果。
+function drawSummon(pose,now,width,still,strength) {
+  const style = portraitArtwork.dataset.artStyle || 'original';
+  if (summonRequest?.style !== style || summonRequest.start !== pose.start) {
+    const request = summonRequest = { style, start:pose.start };
+    summonArt(style).then(art => { if (summonRequest === request) request.art = art; }).catch(()=>console.warn('召唤分身素材暂不可用'));
+  }
+  // 素材未就绪时不分配大画布。静态分身只在可用空间或画幅改变时重画。
+  if (!summonRequest.art) {
+    helpers.hidden = helpersBack.hidden = true;
+    character.removeAttribute('data-summoning');
+    return;
+  }
+  const room = Math.min(SUMMON_TOP, 1000 * (layout.headroom ?? layout.rect.y) / layout.rect.width);
+  const key = still ? [width, room, layout.rect.width, strength].join(':') : null;
+  if (key && summonRequest.staticFrame === key) return;
+  summonRequest.staticFrame = key;
+  const height = Math.ceil(width*.72);
+  const span = Math.ceil(width*SUMMON_WIDTH/1000);
+  for (const canvas of [helpers,helpersBack]) {
+    if (canvas.width!==span || canvas.height!==height) {
+      canvas.width=span;
+      canvas.height=height;
+    }
+    canvas.style.top = -room*layout.rect.width/1000+'px';
+    canvas.hidden = false;
+  }
+  character.toggleAttribute('data-summoning', true);
+  paintSummon(helpers,summonRequest.art,now-pose.start,{
+    back:helpersBack,width:layout.rect.width,room,still,strength,
+  });
+}
+
+// 召唤结束或隐藏角色时释放前后两层像素缓冲和未完成的请求引用。
+function hideSummon() {
+  releaseLayer(helpers);
+  releaseLayer(helpersBack);
+  character.removeAttribute('data-summoning');
+  summonRequest = null;
+}
 let statusCycle, statusTimer, lastStaticFrame, statusBusy = false;
 
 // 黑眼圈独立于动作时间轴，深浅只跟额度变化。位置跟随眼睑开合，缩放翻转交给父节点。
@@ -204,8 +255,12 @@ function releaseShade() {
 // 视线刷新和状态画布的帧率不同，阴影始终使用最近一次实际画出的眼睑进度。
 let statusClosed = 0, statusWink = 0;
 // 只在达到所选眨眼次数、待机即将接管时淡出。额度深浅独立，只同步眼睑的位置。
+function idleCanOverride() {
+  return layout.appearance.settings.idleOverridesStatus && !statusCycle?.protectsFeedback;
+}
+// 只有即将让位给待机动作时才降低状态层的不透明度。
 function statusStrength() {
-  return idlePauseTimer && layout.appearance.settings.idleOverridesStatus
+  return idlePauseTimer && idleCanOverride()
     ? statusFade(idleDue - performance.now()) : 1;
 }
 
@@ -263,11 +318,14 @@ function syncShade() {
 // 手动接管和角色隐藏时停止当前动作，保留额度的独立显示。
 function stopStatus(keepSleep = false) {
   clearTimeout(statusTimer);
+  departing = null;
+  hideSummon();
   releaseLayer(codeRain);
   releaseLayer(statusCanvas);
   lastStaticFrame = null;
   statusBusy = false;
   statusClosed = statusWink = 0;
+  eyes.setBlinkBlocked(false);
   statusCycle?.interrupt(Date.now(), layout?.statusActivity?.tool,keepSleep);
   followEyelids();
 }
@@ -283,6 +341,8 @@ function syncStatus() {
   }
   const now = Date.now();
   statusCycle ??= new StatusCycle(now);
+  if ((idleAction || idlePauseTimer) && statusCycle.hasNewFeedback(now, data, settings, !!layout.mail))
+    interruptIdleAction(true);
   // 手动菜单、祷文、按压、原任务表情和换装永远先完成。
   const occupied = preparingFace || prayerProgress !== null || eyes.expressionStarted !== null;
   // 同一角色换画风时旧立绘和道具一起保留，解码完成后同帧替换，不重置动作计时。
@@ -294,23 +354,30 @@ function syncStatus() {
   }
   const previous = statusCycle.pose;
   const frame = statusCycle.tick(now, data, settings, !!layout.mail);
-  if (frame.pose?.name === 'wink' && previous !== frame.pose) {
-    // 避开恰好重叠的自然眨眼，让另一只眼保持睁开。
-    const blinking = eyes.blink > 0;
-    eyes.cancelBlink();
-    if (blinking) eyes.paint();
-    eyes.scheduleBlink();
-  }
   const strength = statusStrength(), still = settings.motion === false;
-  statusClosed = statusClosure(frame.pose,now,still)*strength;
+  const summoning = frame.pose?.name==='summon';
+  // 法阵亮起时给前一个道具或思考留出 300 毫秒收尾，眼睑和代码雨一起淡出。
+  if (summoning && previous && previous!==frame.pose && !still) departing=previous;
+  if (!summoning || still || now-frame.pose.start>=300) departing=null;
+  const foreground = summoning ? departing : frame.pose;
+  // 召唤接替闭眼动作时，等前景淡出再恢复本体眨眼。
+  eyes.setBlinkBlocked(coversNaturalBlink(foreground));
+  const weight = departing ? strength*(1-(now-frame.pose.start)/300) : strength;
+  statusClosed = statusClosure(foreground,now,still)*weight;
   statusWink = winkClosure(frame.pose,now,still)*strength;
   followEyelids();
-  statusBusy = Boolean(frame.pose || frame.fire != null || frame.sweat != null);
+  statusBusy = Boolean(frame.pose || frame.sweat != null);
   if (statusBusy && idleAction) interruptIdleAction(true);
   // 停顿期间才出现的状态表情也遵循同一规则，跳过后重新计数。
-  if (statusBusy && idlePauseTimer && !settings.idleOverridesStatus) interruptIdleAction();
-  if (statusBusy) drawStatusLayers(frame, now, still, strength);
-  else {
+  if (statusBusy && idlePauseTimer && !idleCanOverride()) interruptIdleAction();
+  // 分身在独立的前后层绘制。人物前景只负责原道具的淡出和可叠加的汗珠。
+  if (summoning) drawSummon(frame.pose, now, statusWidth(), still, strength);
+  else if (summonRequest) hideSummon();
+  if (foreground || frame.sweat != null) {
+    frame.pose = foreground;
+    if (still && frame.sweat != null) frame.sweatIntensity = statusCycle.sweatPeak;
+    drawStatusLayers(frame, now, still, strength, weight);
+  } else {
     releaseLayer(codeRain);
     releaseLayer(statusCanvas);
     lastStaticFrame = null;
@@ -322,14 +389,18 @@ function syncStatus() {
 }
 
 // 每个逻辑像素至少保留两份采样。高分屏按实际物理尺寸绘制，最多使用立绘原生分辨率。
-function drawStatusLayers(frame, now, still, strength) {
+function statusWidth() {
+  return Math.min(EYE_ARTWORK.width, Math.ceil(layout.rect.width * Math.max(2, devicePixelRatio)));
+}
+
+// 代码雨和前景一起淡出，汗珠维持原强度。未换装、翻转或改变层次时复用静止画面。
+function drawStatusLayers(frame, now, still, strength, poseStrength) {
   const scale = Math.max(2, devicePixelRatio);
-  const width = Math.min(EYE_ARTWORK.width, Math.ceil(layout.rect.width * scale));
+  const width = statusWidth();
   const height = Math.min(EYE_ARTWORK.height, Math.ceil(layout.rect.height * scale));
   const flipped = flip.value < 0;
   const command = frame.pose?.name === 'command';
-  // 静态动作仍按原时长结束。未换装、翻转、缩放或叠加汗珠和火眼时不重复画相同像素。
-  const key = still ? [frame.pose?.name, frame.pose?.closed, frame.sweat != null, frame.fire != null,
+  const key = still ? [frame.pose?.name, frame.pose?.closed, frame.sweat != null, frame.sweatIntensity,
     portraitArtwork, flipped, width, height, strength] : null;
   if (key && lastStaticFrame && key.every((value, i) => value === lastStaticFrame[i])) return;
   lastStaticFrame = key;
@@ -342,11 +413,11 @@ function drawStatusLayers(frame, now, still, strength) {
     if (canvas.width !== width) canvas.width = width;
     if (canvas.height !== height) canvas.height = height;
   }
-  if (command) paintCodeRain(codeRain, frame.pose, now, { portrait: portraitArtwork, still, strength });
+  if (command) paintCodeRain(codeRain, frame.pose, now, { portrait: portraitArtwork, still, strength: poseStrength });
   paintStatus(statusCanvas, frame, now, {
     portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
     clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
-    flipped, still, strength,
+    flipped, still, strength, poseStrength,
   });
 }
 
@@ -937,7 +1008,7 @@ function onIdleBlink() {
   }
   if (idlePauseTimer) return;
   idleAction = null;
-  const skip = statusBusy && !layout.appearance.settings.idleOverridesStatus;
+  const skip = statusBusy && !idleCanOverride();
   if (!idleCycle.dueOnNextBlink || skip) {
     idleCycle.afterBlink(skip);
     return;
@@ -947,7 +1018,7 @@ function onIdleBlink() {
   idlePauseTimer = setTimeout(() => {
     idlePauseTimer = 0;
     if (!canStartIdleAction() || performance.now() > idleDue + 500
-        || (statusBusy && !layout.appearance.settings.idleOverridesStatus)) {
+        || (statusBusy && !idleCanOverride())) {
       idleCycle.resetInterval();
       return;
     }

@@ -117,7 +117,7 @@ export class Companion extends CompanionBase {
         15000,
       );
     });
-    this.createWindow('character', stageBounds(this.character));
+    this.createWindow('character', this.characterBounds());
     this.createWindow('bubble', placeBubble(this.character, this.display.workArea).bounds);
     await Promise.all(
       [...this.windows.entries()].map(([view, window]) =>
@@ -191,15 +191,23 @@ export class Companion extends CompanionBase {
     return changed;
   }
 
+  // 只在切换功能或调整布局时预留空间，播放期间不移动窗口。
+  characterBounds() {
+    const settings = this.appearance.settings;
+    return stageBounds(this.character, isDragonAsset(this.appearance.asset) &&
+      settings?.expressionsEnabled !== false && settings?.statusSummon === true);
+  }
+
   // 用系统实际窗口位置换算角色局部坐标，避免 macOS 收回透明边距后把角色一起顶离边缘。
   characterModel() {
     const window = this.windows.get('character');
-    const bounds = window && !window.isDestroyed() ? window.getBounds() : stageBounds(this.character);
+    const bounds = window && !window.isDestroyed() ? window.getBounds() : this.characterBounds();
     const area = this.display.workArea;
     const left = Math.max(area.x, bounds.x), top = Math.max(area.y, bounds.y);
     return {
       // 角色页只拿计数与可用范围。原生窗口的透明边缘在贴屏时可能被系统裁掉。
       statusActivity: this.statusActivity,
+      headroom: Math.max(0,this.character.y-top),
       mail: this.waits.length ? {
         count: this.waits.length, open: this.waitListOpen,
         visible: { x: left - bounds.x, y: top - bounds.y,
@@ -239,7 +247,7 @@ export class Companion extends CompanionBase {
     // 菜单期间的后台状态更新不重复改动人物窗口；用户主动改大小或恢复位置时仍正常应用。
     const menuKeepsGeometry = this.contextMenu && this.menuCharacter
       && RECT_KEYS.every((key) => this.character[key] === this.menuCharacter[key]);
-    if (!menuKeepsGeometry) window.setBounds(stageBounds(this.character), false);
+    if (!menuKeepsGeometry) window.setBounds(this.characterBounds(), false);
     this.sendCharacterLayout();
     if (this.bubbleVisible) this.positionBubble();
     if (this.pluginBubbleVisible) this.positionPluginBubble();

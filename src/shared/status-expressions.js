@@ -10,8 +10,8 @@ const TOOL_ACTIONS = ['search', 'command', 'computer'];
 export const STATUS_GROUPS = [
   ['idle', 'sleep'],
   ['rhythm', 'wink', 'think', 'stopped'],
-  ['load', 'sweat', 'fire'],
-  ['tools', ...TOOL_ACTIONS],
+  ['load', 'sweat'],
+  ['tools', ...TOOL_ACTIONS, 'summon'],
 ];
 export const STATUS_DEFAULTS = Object.freeze({
   statusCircles: false,
@@ -51,15 +51,28 @@ export function masksQuotaShade(name) {
   return MASK_SHADE.has(name);
 }
 
-// 只传递勾选的动作名，用户切换工具分项时即使仍在工具模式也要刷新。
+// 动作自带闭眼过程。绘制眼睑和自然眨眼共用同一判断。
+export function closesEyes(pose) {
+  return pose?.closed === true || pose?.name === 'sleep';
+}
+
+// 单眼眨眼和替换双眼的动作也占用眼区，避免遮挡期间计入自然眨眼。
+export function coversNaturalBlink(pose) {
+  return closesEyes(pose) || pose?.name === 'wink' || pose?.name === 'stopped';
+}
+
+// 仅向任务线程传递已启用的工具类别，召唤回执单独跟踪。
 export function enabledToolActions(settings) {
-  return activityMode(settings) === 'tools' ? TOOL_ACTIONS.filter(name => settings[statusKey(name)]) : [];
+  if (settings?.expressionsEnabled === false || settings?.characterId !== 'dragon' || settings.characterAsset) return [];
+  return TOOL_ACTIONS.filter(name => settings[statusKey(name)]);
 }
 
 // 仅启用待机循环时只数本地眨眼，不需要采集任务状态。
 export function activityMode(settings) {
   if (settings?.expressionsEnabled === false || settings?.characterId !== 'dragon' || settings.characterAsset) return false;
-  if (TOOL_ACTIONS.some(name => settings[statusKey(name)])) return 'tools';
+  const tools = enabledToolActions(settings).length > 0;
+  if (settings.statusSummon) return tools ? 'tools+summon' : 'summon';
+  if (tools) return 'tools';
   return statusEnabled(settings) ? 'tasks' : false;
 }
 
@@ -76,7 +89,7 @@ export function statusQuota(instance, now = Date.now()) {
 }
 
 // 两秒一次的日志检查也可能一次收到数条快照。按每次新增用量累积，扣除缓存。
-// 每笔给高负载判定最多贡献 12000，避免单次大上下文直接触发火眼。
+// 每笔给高负载判定最多贡献 12000，避免单次大上下文直接触发大量汗珠。
 export function loadLevel(count, samples) {
   if (!count) return 0;
   if (count >= 4 || samples.reduce((sum, s) => sum + Math.min(s.amount, 12000), 0) >= 20000) return 2;

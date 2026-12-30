@@ -1,4 +1,4 @@
-import { StatusActivity } from '../core/status-activity.js';
+import { StatusActivity, SpawnActivity } from '../core/status-activity.js';
 import { createReadStream, watch } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -20,20 +20,30 @@ const sources = new Map();
 // 多实例共用桌面通知日志，测试工作线程只能查看传入的隔离目录。
 const desktopWaits = new DesktopWaitReader(workerData.startedAt, workerData.waitRoots);
 let interval, timer, scanning = false;
-let activity, trackTools = false, enabledTools, ToolActivity;
+let activity, enabledTools, ToolActivity, trackTools = false, trackSummon = false;
 
-// 只在用户启用后检查工具调用，不解析工具返回值和普通对话。
+// 仅在有待确认的创建请求时读取对应的小型回执，不解析普通对话和其它工具输出。
 function activityEvent(line, state, event, home) {
   if (!state.thread || state.source !== '主任务' || !state.turn || state.turnFinished) return;
   if (!event) {
-    if (!trackTools || !ToolActivity || !line || line.length > 1024 * 1024 ||
-        !['"custom_tool_call"', '"function_call"', '"item_completed"'].some(mark => line.includes(mark))) return;
+    if (!line || line.length > 1024 * 1024) return;
+    const spawn = trackSummon && (line.includes('"spawn_agent"') && line.includes('"function_call"')
+      || (line.length < 8192 && line.includes('"function_call_output"') && state.spawn?.pending.size
+        && [...state.spawn.pending.keys()].some(id => line.includes(id))));
+    if (!spawn && !(trackTools && ToolActivity && ['"custom_tool_call"', '"function_call"', '"item_completed"']
+      .some(mark => line.includes(mark)))) return;
     try { event = JSON.parse(line.toString('utf8')); } catch { return; }
   }
   const time = Date.parse(event.timestamp), p = event.payload;
   if (!p || !(time > workerData.startedAt) || isInheritedEvent(event, state, time)
     || (p.thread_id && p.thread_id !== state.thread) || (p.turn_id && p.turn_id !== state.turn)) return;
   const record = { home, thread: state.thread, turn: state.turn, time, activity: true };
+  if (trackSummon && event.type === 'response_item' && (p.name === 'spawn_agent' || p.type === 'function_call_output')) {
+    // 普通工具回执不创建缓存，也不会被当作子代理创建成功。
+    if (p.type === 'function_call_output' && !state.spawn?.pending.has(p.call_id)) return;
+    if ((state.spawn ??= new SpawnActivity()).read(p, state.turn)) return { ...record, summon: true };
+    return;
+  }
   if (event.type === 'token_usage_record' || p.type === 'token_count') {
     const usage = completedTurnUsage(state);
     if (usage) return { ...record, usage };
@@ -94,6 +104,7 @@ function completedTurnUsage(state) {
 
 // 只有读到开始边界才把之前的会话累计作为基线；日志从中间接入时仍可使用本轮原生快照。
 function beginTurnUsage(state, previousTurn, atStart) {
+  delete state.spawn;
   const firstTurn = !previousTurn && state.fromBeginning && !state.parent && state.boundary === null;
   state.turnBaseline = atStart ? state.total ?? (firstTurn ? EMPTY_USAGE : null) : null;
   state.collectTurnRequests = atStart || state.fromBeginning;
@@ -421,16 +432,23 @@ function reconcileSources() {
 }
 
 // 重配时只增删变化的实例，间隔调整不会重置已有会话的读取位置。
-function configure({ instances, interval: nextInterval, status = false, tools = null }) {
+function configure({ instances, interval: nextInterval, status = false, toolActions }) {
   if (status && !activity) activity = new StatusActivity();
-  const tracking = status === 'tools' || status === true;
-  if (trackTools && !tracking) {
+  const tools = status === 'tools' || status === 'tools+summon' || status === true;
+  const summon = status === 'summon' || status === 'tools+summon' || status === true;
+  if (trackSummon && !summon) {
+    for (const source of sources.values())
+      for (const file of source.files.values()) if (file.state) delete file.state.spawn;
+    for (const row of activity.threads.values()) delete row.summon;
+  }
+  trackSummon = summon;
+  if (trackTools && !tools) {
     for (const source of sources.values())
       for (const file of source.files.values()) if (file.state) delete file.state.statusTools;
     for (const row of activity.threads.values()) delete row.tool;
   }
-  trackTools = tracking;
-  enabledTools = tools && new Set(tools);
+  trackTools = tools;
+  enabledTools = tools && toolActions ? new Set(toolActions) : undefined;
   if (!status && activity) {
     activity = null;
     parentPort.postMessage({ type: 'status-activity', snapshot: null });

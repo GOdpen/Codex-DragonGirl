@@ -204,7 +204,10 @@ test('任务线程关联桌面通知和真实格式答复，不能泄漏正文�
   const { root, file, home, sources } = await fixture(t);
   const monitor = new Monitor(root, { testMode: true });
   monitor.instances = sources;
-  monitor.settings = normalizeSettings({ taskCheckSeconds: 60 });
+  monitor.settings = normalizeSettings({ taskCheckSeconds: 60, statusThink: true });
+  // 两张提问卡和一张授权卡共用一轮，状态快照应与信封同步，全部解除才恢复。
+  const activeCounts = [];
+  monitor.on('status-activity', snapshot => activeCounts.push(snapshot?.rows.length));
   const now = Date.now();
   monitor.taskStartedAt = now - 2000;
   const session = path.join(home, 'sessions', 'demo.jsonl');
@@ -220,6 +223,7 @@ test('任务线程关联桌面通知和真实格式答复，不能泄漏正文�
   monitor.startTaskWorker();
   try {
     await opened;
+    assert.deepEqual(activeCounts, [0]);
     assert.deepEqual([...monitor.pendingWaits.values()].map(wait => wait.name), ['整理项目', '整理项目', '整理项目']);
     assert.equal(monitor.mainTaskNotices.length, 0);
     const closed = once(monitor, 'waits-changed', { signal });
@@ -230,12 +234,14 @@ test('任务线程关联桌面通知和真实格式答复，不能泄漏正文�
     await fs.appendFile(session, [completed('unrelated'), answer(Date.now()), answer(Date.now(), 'call_b')].join('\n') + '\n');
     monitor.reconcileTaskLogs();
     await closed;
+    assert.deepEqual(activeCounts, [0]);
     assert.deepEqual([...monitor.pendingWaits.values()].map(wait => wait.event), ['approval']);
     assert.doesNotMatch(JSON.stringify(await scanned), /不可转发|unrelated/);
     const approved = once(monitor, 'waits-changed', { signal });
     await fs.appendFile(session, completed('42') + '\n');
     monitor.reconcileTaskLogs();
     await approved;
+    assert.deepEqual(activeCounts, [0, 1]);
     assert.equal(monitor.pendingWaits.size, 0);
     assert.equal(monitor.mainTaskNotices.length, 0);
   } finally {

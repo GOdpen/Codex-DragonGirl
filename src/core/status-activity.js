@@ -1,6 +1,30 @@
 import { WAIT_MAX_AGE } from './desktop-waits.js';
 import { loadLevel, statusQuota } from '../shared/status-expressions.js';
 
+// 只配对当前主轮次的创建请求与成功回执。缓存不含参数、任务名或代理消息。
+export class SpawnActivity {
+  pending = new Map();
+
+  // 只消费一次同编号回执，缺失轮次或未知结果不能视为创建成功。
+  read(p, turn) {
+    const id = p.call_id;
+    if (turn == null || typeof id !== 'string' || !id || id.length > 256) return false;
+    if (p.type === 'function_call' && p.namespace === 'collaboration' && p.name === 'spawn_agent') {
+      if (this.pending.size >= 32) this.pending.delete(this.pending.keys().next().value);
+      this.pending.set(id, turn);
+    }
+    if (p.type !== 'function_call_output' || this.pending.get(id) !== turn) return false;
+    this.pending.delete(id);
+    try {
+      // 拒绝超大的回执，避免解析非创建结果的日志内容。
+      if (typeof p.output === 'string' && p.output.length > 8192) return false;
+      const result = typeof p.output === 'string' ? JSON.parse(p.output) : p.output;
+      return !result?.error && result?.success !== false && result?.status !== 'failed'
+        && [result?.task_name, result?.agent_id].some(value => typeof value==='string' && !!value.trim());
+    } catch { return false; }
+  }
+}
+
 // 任务线程私有。对外的短编号只在本次运行有效，不发送线程、轮次、路径或调用参数。
 export class StatusActivity {
   threads = new Map();
@@ -27,9 +51,9 @@ export class StatusActivity {
       }
       if (!row || (e.turn && row.turn !== e.turn)) continue;
       if (e.event === 'question' || e.event === 'approval') {
-        row.started = false;
-        // 审批和提问可使用相同编号。只解除对应卡片，重复通知和迟到的旧审批不取消其他等待。
+        // 桌面通知与会话答复来自不同日志，答复可能先到。按轮次、类型和编号去重。
         const request = JSON.stringify([e.event, e.request]);
+        row.started = false;
         if (e.resolved) {
           row.resolved.set(request, e.time);
           if (e.event === 'question' || e.time >= row.pending.get(request)) row.pending.delete(request);
@@ -38,13 +62,17 @@ export class StatusActivity {
           const resolvedAt = row.resolved.get(request);
           if (resolvedAt != null && (e.event === 'question' || resolvedAt >= e.time)) continue;
           row.pending.set(request, e.time);
-          row.tool = null;
+          row.tool = row.summon = null;
         }
         row.last = Math.max(row.last, e.time);
       }
       if (!e.activity) continue;
-      if (!row.pending.size && e.actions?.length) {
-        row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions: e.actions };
+      // 待答期间照常更新用量基线，但不让并行工具解除等待或在恢复时补播。
+      if (!row.pending.size) {
+        if (e.summon) row.summon = { id: ++this.sequence, turn: row.id, time: e.time };
+        if (e.actions?.length) {
+          row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions: e.actions };
+        }
       }
       if (e.usage) {
         const old = row.usage, { input, cached, output } = e.usage;
@@ -56,11 +84,11 @@ export class StatusActivity {
         }
         row.usage = e.usage;
       }
-      row.last = e.time;
+      row.last = Math.max(row.last, e.time);
     }
-    // 崩溃或截断时可能缺失结束记录，静默超时后停止显示，后续新活动可重新接入。
+    // 等待中的轮次不能按普通空闲任务清理。旧答复只需覆盖桌面通知可能重放的时间段。
     for (const [key, row] of this.threads) {
-      if (!homes.has(row.home) || now - row.last > 10 * 60000) this.threads.delete(key);
+      if (!homes.has(row.home) || (!row.pending.size && now - row.last > 10 * 60000)) this.threads.delete(key);
       for (const [key, time] of row.resolved) if (now - time > WAIT_MAX_AGE) row.resolved.delete(key);
     }
     this.samples = this.samples.filter(s => homes.has(s.home) && now - s.time < 60000);
@@ -69,6 +97,7 @@ export class StatusActivity {
       // 只标记实际读到的主任务开始。中途接入和等待后恢复都不算新任务。
       started: r.started && now - r.since < 5000,
       tool: r.tool && now - r.tool.time < 5000 ? r.tool : null,
+      summon: r.summon && now - r.summon.time < 5000 ? r.summon : null,
     }));
     const snapshot = { rows, samples: this.samples };
     const key = JSON.stringify(snapshot);
@@ -88,6 +117,7 @@ export function petStatus(snapshot, instance, separate, now = Date.now()) {
     turns: rows.map(({ id, since, output, started }) => ({ id, since, output, started })),
     level: loadLevel(rows.length, samples),
     tool: rows.map(r => r.tool).filter(Boolean).sort((a, b) => b.time - a.time)[0] ?? null,
+    summon: rows.map(r => r.summon).filter(Boolean).sort((a, b) => b.id - a.id)[0] ?? null,
     quota: statusQuota(instance, now),
   };
 }

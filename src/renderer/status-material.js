@@ -13,7 +13,7 @@ const palettes = {
 // 小块无缝纹理按画风生成一次。固定种子让纤维、笔触和亮点跟随道具移动，不在帧间闪烁。
 const tiles = new Map();
 // 按材质缓存可重复铺设的纹理画布。
-function texture(style) {
+export function texture(style) {
   if (tiles.has(style)) return tiles.get(style);
   const size = 192;
   const tile = new OffscreenCanvas(size,size);
@@ -72,7 +72,7 @@ export function statusBrush(c, portrait) {
   const [ink,cream,text,code,light] = palettes[style];
   const pattern = style==='original' ? null : c.createPattern(texture(style),'repeat');
 
-  // 金属高光沿边框连续变化，不替换镜片、火焰和灯泡本身的颜色。
+  // 金属高光沿边框连续变化，保留镜片、汗珠和灯泡本身的颜色。
   function gradient(y,bottom,...colors) {
     const g = c.createLinearGradient(0,y,0,bottom);
     colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));

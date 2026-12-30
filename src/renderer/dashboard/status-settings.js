@@ -3,6 +3,7 @@ import { EyeTracker } from '../eyes.js';
 import { dragonHairstyle, dragonOutfit, dragonEyeTone } from '../../shared/dragon-gear.js';
 import { loadDragonPortrait, tintedDragonPortrait } from '../dragon-portrait.js';
 import { paintStatus, paintCodeRain } from '../status-art.js';
+import { summonArt, paintSummon } from '../status-summon.js';
 import { DURATIONS } from '../../shared/status-cycle.js';
 import { t } from '../../shared/i18n.js';
 
@@ -44,11 +45,11 @@ export async function previewArt(settings = {}) {
 }
 
 // 设置预览使用独立时间轴，不向任务线程发送伪造的状态。
-export function previewFrame(name, time, closedThink = true) {
+export function previewFrame(name, time, closed = true) {
   const start = 0;
-  if (name === 'sweat' || name === 'fire') return { [name]: start };
+  if (name === 'sweat') return { sweat:start, sweatIntensity:Math.min(1,time/2200) };
   if (name === 'think' && time >= DURATIONS.think) return { pose: { name:'idea', start:DURATIONS.think } };
-  return { pose: { name, start, closed: name === 'think' && closedThink } };
+  return { pose: { name, start, closed: closed && (name === 'think' || name === 'command') } };
 }
 
 // 整个设置页共用一个预览窗口，关闭或切换角色时作废未完成的解码请求。
@@ -78,19 +79,20 @@ function makePreview(getSettings) {
   }
   close.onclick = cancel;
   dialog.oncancel = cancel;
-  // 重播交替展示两种思考姿势。每段动画保持同一种姿势，桌宠仍按任务独立抽取。
-  let closedThink = true;
-  replay.onclick = () => show(selected, !closedThink);
+  // 思考和敲命令重播时交替展示两种姿势，不影响桌宠本身的随机选择。
+  let previewClosed = true;
+  replay.onclick = () => show(selected, !previewClosed);
   // 只有最后一次请求可以显示素材或错误信息，旧请求不能覆盖新的角色。
   async function show(name, closed = true) {
     const request = ++sequence;
     selected = name;
-    closedThink = closed;
+    previewClosed = closed;
     title.textContent = t('status.' + name);
     cancelAnimationFrame(timer);
     let art;
     try {
       art = await previewArt(getSettings());
+      if (name==='summon') art.helpers = await summonArt(art.portrait.dataset.artStyle || 'original');
       if (BASIC_EXPRESSIONS.includes(name)) await (prepared ??= eyes.prepareSad());
     } catch {
       if (request !== sequence) return;
@@ -102,6 +104,11 @@ function makePreview(getSettings) {
     }
     if (request !== sequence) return;
     stage.hidden = false;
+    const summoning=name==='summon';
+    canvas.width=summoning?672:600;
+    canvas.height=summoning?618:533;
+    layer.height = canvas.height;
+    stage.classList.toggle('summoning',summoning);
     if (!dialog.open) dialog.showModal();
     // 基础反馈复用桌宠的开心和含泪渲染器。预览不触发真实点击、通知或语音。
     if (BASIC_EXPRESSIONS.includes(name)) {
@@ -122,11 +129,14 @@ function makePreview(getSettings) {
     function draw() {
       const time = Math.min(performance.now() - started, duration - 1);
       const frame = previewFrame(name,time,closed);
-      paintStatus(layer, frame, time, art);
-      if (name === 'command') paintCodeRain(canvas,frame.pose,time,art);
-      else c.clearRect(0,0,canvas.width,canvas.height);
-      c.drawImage(art.portrait,0,0,canvas.width,canvas.height);
-      c.drawImage(layer,0,0);
+      if (summoning) paintSummon(canvas,art.helpers,time,{portrait:art.portrait});
+      else {
+        paintStatus(layer, frame, time, art);
+        if (name === 'command') paintCodeRain(canvas,frame.pose,time,art);
+        else c.clearRect(0,0,canvas.width,canvas.height);
+        c.drawImage(art.portrait,0,0,canvas.width,canvas.height);
+        c.drawImage(layer,0,0);
+      }
       if (time < duration - 1 && dialog.open) timer = requestAnimationFrame(draw);
     }
     draw();

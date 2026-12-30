@@ -58,6 +58,19 @@ test('单条、多条与多实例待办框贴近信封，左右两侧的可见�
   }
 });
 
+test('开启召唤只扩展舞台上沿，保持角色屏幕锚点、横向命中和底边不变', () => {
+  for (const width of [130, 260, 390]) {
+    const rect = { x: 53, y: 104, width, height: Math.round(width * 1182 / 1330) };
+    const normal = stageBounds(rect);
+    const summon = stageBounds(rect, true);
+    assert.equal(summon.x, normal.x);
+    assert.equal(summon.width, normal.width);
+    assert.equal(summon.y + summon.height, normal.y + normal.height);
+    assert.ok(rect.y - summon.y >= width * .141);
+    assert.deepEqual(stageBounds(rect, false), normal);
+  }
+});
+
 // 用不对称帽檐检查实际遮挡和翻转，避免把数字本身镜像。
 test('信封只在头饰靠近时向外避让', () => {
   const rect = { x:32, y:32, width:160, height:160 };
