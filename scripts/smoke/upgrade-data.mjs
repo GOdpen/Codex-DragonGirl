@@ -37,6 +37,8 @@ async function verify(expected, round) {
     // 逐项保留旧版偏好。新增设置单独列出预期值，避免套用新版默认值掩盖意外开启。
     assert.deepEqual(settings.value, {
       ...expected.settings,
+      // 老版本从未授予发送权限，首次迁移和重启都不自动选择目标。
+      autoResumeEnabled: false, autoResumeLimit: 1, autoResumeDelay: 30, autoResumeMessage: '继续', autoResumeTargets: [],
       statusTap: true, statusSuccess: true, statusFailure: true,
       idleActionBlinks: 3, idleOverridesStatus: false,
       statusSleep: false, statusWink: false, statusThink: false, statusStopped: false,

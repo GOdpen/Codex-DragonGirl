@@ -374,6 +374,7 @@
               <button type="button" data-settings-tab="appearance" class="selected" aria-current="page" data-i18n="ui.appearance"></button
               ><button type="button" data-settings-tab="sound" data-i18n="ui.sound"></button
               ><button type="button" data-settings-tab="bubble" data-i18n="ui.bubble"></button
+              ><button type="button" data-settings-tab="behavior" data-i18n="resume.tab"></button
               ><button type="button" data-settings-tab="statistics" data-i18n="ui.statistics"></button
               ><button type="button" data-settings-tab="instances" data-i18n="ui.instance"></button
               ><button type="button" data-settings-tab="data" data-i18n="ui.data"></button>
@@ -995,6 +996,80 @@
                     ><button type="button" data-insert="tokens" data-insert-zh="今日用量" data-i18n="ui.today-s-usage"></button
                     ><button type="button" data-insert="status" data-insert-zh="任务状态" data-i18n="ui.task-status"></button>
                   </div>
+                </article>
+              </section>
+              <!-- 开关与续接范围一起保存，浏览对话列表本身不会授权后台发送。 -->
+              <section class="settings-pane" data-settings-pane="behavior" hidden>
+                <article class="panel settings-panel">
+                  <div class="panel-heading">
+                    <div>
+                      <h2 data-i18n="resume.title"></h2>
+                      <p data-i18n="resume.description"></p>
+                    </div>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <label for="resume-enabled" data-i18n="resume.enabled"></label>
+                      <p id="resume-warning" data-i18n="resume.warning"></p>
+                    </div>
+                    <div class="setting-control">
+                      <input type="checkbox" class="switch" role="switch" id="resume-enabled" name="autoResumeEnabled"
+                        aria-controls="resume-options" aria-describedby="resume-warning" />
+                    </div>
+                  </div>
+                  <fieldset id="resume-options" hidden disabled>
+                    <div class="setting-row">
+                      <div class="setting-copy">
+                        <label for="resume-home" data-i18n="ui.instance"></label>
+                        <p data-i18n="resume.scope-help"></p>
+                      </div>
+                      <div class="setting-control resume-picker">
+                        <select id="resume-home"></select>
+                        <button type="button" id="resume-refresh" data-i18n="resets.refresh"></button>
+                      </div>
+                    </div>
+                    <div class="setting-row">
+                      <div class="setting-copy">
+                        <label for="resume-thread" data-i18n="resume.chats"></label>
+                        <p id="resume-list-hint" role="status"></p>
+                      </div>
+                      <div class="setting-control resume-picker">
+                        <select id="resume-thread" data-search="resume.search" aria-describedby="resume-list-hint"></select>
+                        <button type="button" id="resume-add" disabled data-i18n="resume.add"></button>
+                      </div>
+                    </div>
+                    <div id="resume-targets" aria-live="polite"></div>
+                    <div class="setting-row">
+                      <div class="setting-copy">
+                        <label for="resume-limit" data-i18n="resume.limit-label"></label>
+                        <p id="resume-limit-help" data-i18n="resume.limit-help"></p>
+                      </div>
+                      <div class="setting-control input-unit">
+                        <input id="resume-limit" name="autoResumeLimit" type="number" required min="1" max="10" step="1"
+                          aria-describedby="resume-limit-help" /><span data-i18n="resume.times"></span>
+                      </div>
+                    </div>
+                    <div class="setting-row">
+                      <div class="setting-copy">
+                        <label for="resume-delay" data-i18n="resume.delay-label"></label>
+                        <p id="resume-delay-help" data-i18n="resume.delay-help"></p>
+                      </div>
+                      <div class="setting-control input-unit">
+                        <input id="resume-delay" name="autoResumeDelay" type="number" required min="1" max="3600" step="1"
+                          aria-describedby="resume-delay-help" /><span data-i18n="ui.sec"></span>
+                      </div>
+                    </div>
+                    <div class="setting-row">
+                      <div class="setting-copy">
+                        <label for="resume-message" data-i18n="resume.message"></label>
+                        <p id="resume-message-help" data-i18n="resume.message-help"></p>
+                      </div>
+                      <div class="setting-control">
+                        <input id="resume-message" name="autoResumeMessage" type="text" maxlength="120" required
+                          aria-describedby="resume-message-help" />
+                      </div>
+                    </div>
+                  </fieldset>
                 </article>
               </section>
               <section class="settings-pane" data-settings-pane="statistics" hidden>

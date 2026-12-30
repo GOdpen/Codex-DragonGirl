@@ -27,6 +27,8 @@ import { $, node, metrics, chart, chartHint, hideChartTooltip, syncAccountToolti
 import { createAccounts } from './dashboard/accounts.js';
 import { createLedgerView } from './dashboard/ledger.js';
 import { createSettingsViews } from './dashboard/settings.js';
+import { bindAutoResume } from './dashboard/auto-resume.js';
+import { RESUME_DEFAULTS } from '../shared/auto-resume.js';
 
 const bridge = window.dragonGirl,
   sound = new SoundEngine();
@@ -49,6 +51,7 @@ let state,
   refreshing = false;
 let plugins, accountTests, companionConfig, soundLibrary, changelog, resetTracker, paintUpdate, apiUsageEditor;
 let sidebarSnow, dashboardVisible, activityView;
+let autoResume;
 
 // 视图通过读取函数取得当前快照，不持有过期的设置、报表或播放器。
 const { renderAccounts, accountCards } = createAccounts({
@@ -271,6 +274,7 @@ function switchSettingsTab(tab) {
     void soundLibrary.refresh().catch(() => {});
     void refreshAudioStatus();
   }
+  if (tab === 'behavior') autoResume.sync();
 }
 
 // 所有修改通过同一入口标记，底部保存栏准确反映草稿状态。
@@ -439,6 +443,8 @@ function receive(next, refreshInstances = false) {
     plugins?.updatePageSound();
   if (systemChanged) updateSystemZone();
   if (draft && (refreshInstances || instancesChanged)) renderInstanceSettings();
+  if (draft && (refreshInstances || instancesChanged)) autoResume.sync();
+  else autoResume?.renderTargets();
   applySnowSettings(state.settings);
   renderMonitorStatus();
   renderComposerStatus();
@@ -655,11 +661,15 @@ function fillSettings(settings) {
     const field = form.elements.namedItem(key);
     if (!field) continue;
     if (field.type === 'checkbox') field.checked = value;
+    // 首次设置显示当前语言的默认文案，已授权对话的实际发送内容不会因切换语言而变化。
+    else if (key === 'autoResumeMessage' && !draft.autoResumeEnabled && value === RESUME_DEFAULTS.autoResumeMessage)
+      field.value = t('resume.default');
     else if (key === 'bubbleTemplate' && value === DEFAULT_BUBBLE_TEMPLATE)
       field.value = t('bubble.default-template');
     else if (typeof value !== 'object') field.value = value;
   }
   renderInstanceSettings();
+  autoResume.sync(true);
   form.elements.selectedHome.value = draft.selectedHome;
   syncSnowControls(form);
   syncStatusSettings();
@@ -798,6 +808,10 @@ async function start() {
   applyDashboardTheme(state.settings.dashboardTheme, state.systemDarkMode);
   dashboardVisible ??= state.dashboardVisible;
   useLanguage(state.language);
+  autoResume = bindAutoResume({
+    getState: () => state, getDraft: () => draft, call, updateSelect, markDirty,
+    visible: () => activeTab === 'settings' && activeSettingsTab === 'behavior',
+  });
   syncStatusSettings = bindStatusSettings($('#settings-form'), () => ({
     ...(replaceSettings && draft ? draft : state.settings),
     characterAsset: draft?.characterAsset ?? state.settings.characterAsset,
@@ -984,13 +998,15 @@ async function start() {
     });
   $('#settings-form').addEventListener('input', (event) => {
     // API 实例选择仅用来打开独立配置弹窗，不属于系统设置草稿。
-    if (event.target.id === 'settings-api-instance') return;
+    if (['settings-api-instance', 'resume-home', 'resume-thread'].includes(event.target.id)) return;
     markDirty();
     // 即时预览主题，仍由现有表单保存来持久化偏好。
     if (event.target.name === 'dashboardTheme') applyDashboardTheme(event.target.value);
     if (event.target.name === 'snowEnabled') syncSnowControls(event.currentTarget);
     if (event.target.type === 'range') updateRange(event.target);
   });
+  // 切到其他设置页再保存时，也能看到行为页中尚未修正的输入。
+  $('#resume-options').addEventListener('invalid', () => switchSettingsTab('behavior'), true);
   $('#settings-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     $('#save-settings').disabled = true;

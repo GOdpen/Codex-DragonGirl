@@ -1,5 +1,7 @@
 import { BASIC_DEFAULTS, STATUS_DEFAULTS, IDLE_FREQUENCIES, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 import { normalizeLocale } from './locales.js';
+import { homeId } from './instances.js';
+import { RESUME_DEFAULTS, normalizeResume, stampResumeTargets } from '../shared/auto-resume.js';
 import { normalizeTimeZone, resolveTimeZone, SYSTEM_TIMEZONE } from '../shared/time.js';
 import { DEFAULT_BUBBLE_TEMPLATE, SYSTEM_LOCALE } from '../shared/i18n.js';
 import { DEFAULT_EVENT_SOUNDS, eventAudioId } from '../shared/audio-library.js';
@@ -36,6 +38,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   refreshSeconds: 45,
   scanSeconds: 15,
   taskCheckSeconds: 2,
+  ...RESUME_DEFAULTS,
   subagentNotifications: false,
   soundEnabled: true,
   // 等待提醒默认只显示信封，两类声音各自选择开启。
@@ -136,6 +139,7 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
   ])
     if (typeof v[key] === 'boolean') d[key] = v[key];
   d.locale = normalizeLocale(v.locale);
+  Object.assign(d, normalizeResume(v));
   // 兼容下拉框的字符串值。无效值和已取消的频率沿用原版三次眨眼。
   if (IDLE_FREQUENCIES.some(n => v.idleActionBlinks === n || v.idleActionBlinks === String(n)))
     d.idleActionBlinks = Number(v.idleActionBlinks);
@@ -218,6 +222,11 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
   d.hiddenHomes = (Array.isArray(v.hiddenHomes) ? v.hiddenHomes : []).filter(
     (x) => typeof x === 'string',
   );
+  // 隐藏一个目录同时撤销其续接范围，恢复显示时需重新选择。
+  if (d.autoResumeTargets.length && d.hiddenHomes.length) {
+    const hidden = new Set(d.hiddenHomes.map(homeId));
+    d.autoResumeTargets = d.autoResumeTargets.filter(row => !hidden.has(row.homeId));
+  }
   d.aliases = Object.fromEntries(
     Object.entries(dictionary(v.aliases))
       .filter(([k, val]) => path.isAbsolute(k) && typeof val === 'string')
@@ -308,6 +317,7 @@ export class SettingsStore {
       .then(async () => {
         const next = typeof value === 'function'
           ? normalizeSettings(value(structuredClone(this.value)), this.capabilities) : snapshot;
+        stampResumeTargets(next, this.value, Date.now());
         await fs.mkdir(path.dirname(this.file), { recursive: true });
         await fs.writeFile(this.file + '.tmp', JSON.stringify(next, null, 2), { mode: 0o600 });
         await fs.rename(this.file + '.tmp', this.file);

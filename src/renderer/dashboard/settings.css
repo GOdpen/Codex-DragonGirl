@@ -33,6 +33,8 @@
 .status-preview button { margin: 0 6px; }
 .settings-nav {
   display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 4px;
   padding: 4px;
@@ -61,6 +63,14 @@
   color: var(--accent);
   font-weight: 600;
 }
+#resume-options { margin: 0; padding: 0; border: 0; min-width: 0; }
+.resume-picker { gap: 10px; }
+.resume-picker > button { flex-shrink: 0; }
+#resume-targets .setting-copy { overflow-wrap: anywhere; }
+#resume-targets .setting-row { min-height: 64px; padding-block: 12px; border-bottom: 1px solid var(--border-subtle); }
+#resume-targets .setting-label { color: var(--accent); }
+#resume-targets:empty { display: none; }
+[data-settings-pane="behavior"] .setting-row:has(+ #resume-options[hidden]) { border-bottom: 0; padding-bottom: 0; }
 .settings-panel > .panel-heading {
   margin-bottom: 4px;
   padding-bottom: 20px;
