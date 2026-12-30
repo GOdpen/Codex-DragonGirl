@@ -36,6 +36,53 @@ function configView(characters) {
   });
 }
 
+// 无界面焦点替身模拟按钮随列表移除，只接受组件主动恢复的焦点。
+test('换语言保留头像焦点，停用角色或隐藏画风后退回当前头像，外部焦点不变', async () => {
+  const { manifest, size } = await readPluginFolder('examples/plugins/character-full');
+  const role = { ...manifest.character, ...size, id: manifest.id, pack: true, name: '示例' };
+  const dragon = CHARACTERS[0];
+  const view = configView([dragon, role]);
+  const doc = view.root.ownerDocument;
+  // 只实现头像列表依赖的 DOM 方法，不加载图片、启动窗口或操作系统输入。
+  doc.createElement = () => ({
+    append() {}, addEventListener() {}, setAttribute() {}, getAttribute() {},
+    // 记录控件焦点，验证恢复时不会滚动页面。
+    focus(options) {
+      assert.equal(options.preventScroll, true);
+      doc.activeElement = this;
+    },
+  });
+  view.chooser = {
+    append() {},
+    // 头像替换只使列表内部的旧按钮失效。
+    replaceChildren() { if (doc.activeElement?.focus) doc.activeElement = null; },
+  };
+  view.open({ characterId: dragon.id });
+  view.setCharacters([dragon, role]);
+  doc.activeElement = view.characterButtons.get(role.id);
+  view.setCharacters([dragon, { ...role, name: 'Example' }]);
+  assert.equal(doc.activeElement, view.characterButtons.get(role.id));
+  view.setCharacters([dragon]);
+  assert.equal(doc.activeElement, view.characterButtons.get(dragon.id));
+  view.setCharacters([dragon, role]);
+  view.update({ characterId: role.id });
+  view.showSlot('style');
+  doc.activeElement = view.slots.get('style').tile;
+  view.setCharacters([dragon]);
+  assert.equal(view.activeSlot, undefined);
+  assert.equal(doc.activeElement, view.characterButtons.get(dragon.id));
+  // 自定义原画只隐藏画风卡，其它部件仍保留。
+  doc.activeElement = view.slots.get('white-art').tile;
+  view.settings = { characterId: dragon.id, characterAsset: 'custom.png' };
+  view.updateDragonGear = view.updateGearLinks = () => {};
+  CompanionConfigView.prototype.updateGear.call(view);
+  assert.equal(doc.activeElement, view.characterButtons.get(dragon.id));
+  const outside = doc.activeElement = {};
+  view.setCharacters([dragon, role]);
+  assert.equal(doc.activeElement, outside);
+});
+
+// 核对角色包的条件部件及已经展开的选项。
 test('完整示例换装时复用可见选项，保持展开并读取最新部件', async () => {
   const { manifest, size } = await readPluginFolder('examples/plugins/character-full');
   const role = { ...manifest.character, ...size, id: manifest.id, pack: true };
