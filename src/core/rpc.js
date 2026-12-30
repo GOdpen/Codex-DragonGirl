@@ -114,8 +114,9 @@ async function queryAccount(
   if (signal?.aborted) throw new Error('查询已取消');
   return new Promise((resolve, reject) => {
     const env = accountEnvironment(home, networkEnv);
-    // 运行时前缀兼容脚本形式的 CLI，始终使用参数数组且不启用 shell。
-    const child = spawn(cli, [...prefixArgs, 'app-server', '--stdio'], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    // 额度和每日活动只读账户数据。仅对本次查询关闭插件，避免每轮启动都同步 Git 插件市场。
+    const args = [...prefixArgs, 'app-server', '--stdio', '-c', 'features.plugins=false'];
+    const child = spawn(cli, args, { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     let buffer = '',
       initialized = false,
       finished = false;
