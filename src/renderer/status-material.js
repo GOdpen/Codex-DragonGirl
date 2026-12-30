@@ -69,7 +69,7 @@ export function statusBrush(c, portrait) {
   const [ink,cream,text,code,light] = palettes[style];
   const pattern = style==='original' ? null : c.createPattern(texture(style),'repeat');
 
-  // 金属高光沿边框连续变化，不替换镜片、火焰和灯泡本身的颜色。
+  // 金属高光沿边框连续变化，保留镜片、汗珠和灯泡本身的颜色。
   function gradient(y,bottom,...colors) {
     const g = c.createLinearGradient(0,y,0,bottom);
     colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));

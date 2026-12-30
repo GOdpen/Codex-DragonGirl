@@ -9,7 +9,7 @@ import { normalizeSettings } from '../../src/core/settings.js';
 import { Monitor } from '../../src/main/monitor.js';
 import { StatusActivity, petStatus } from '../../src/core/status-activity.js';
 import { SpawnActivity, ToolActivity, predictActions, confirmedAction } from '../../src/core/status-tools.js';
-import { activityMode, masksQuotaShade, quotaDarkness, shadeEnabled, statusEnabled, statusQuota, loadLevel, STATUS_DEFAULTS } from '../../src/shared/status-expressions.js';
+import { activityMode, coversNaturalBlink, masksQuotaShade, quotaDarkness, shadeEnabled, statusEnabled, statusQuota, loadLevel, STATUS_DEFAULTS } from '../../src/shared/status-expressions.js';
 import { StatusCycle } from '../../src/shared/status-cycle.js';
 import { statusClosure } from '../../src/renderer/status-art.js';
 
@@ -24,7 +24,7 @@ test('升级后默认关闭，禁用原表情、换角色或自定义图片都�
     assert.equal(normalizeSettings()[key],true);
     assert.equal(normalizeSettings({[key]:false})[key],false);
   }
-  assert.equal(Object.keys(STATUS_DEFAULTS).length,11);
+  assert.equal(Object.keys(STATUS_DEFAULTS).length,10);
   assert.equal(normalizeSettings().statusWink,false);
   assert.ok(statusEnabled(normalizeSettings({ statusSleep:true })));
   assert.equal(statusEnabled(normalizeSettings({ statusSleep:true, expressionsEnabled:false })),false);
@@ -69,12 +69,32 @@ test('各套餐只读取 Codex 周额度，失效与缺项不当作耗尽', () =
   assert.equal(statusQuota(instance,1000),null);
 });
 
-test('四轮并行或多次增量可触发高强度，单次巨量上下文只能冒汗', () => {
+test('并行数和用量取较高档，高负载判定对每笔增量单独封顶', () => {
   assert.deepEqual([0,1,2,3,4].map(n=>loadLevel(n,[])),[0,0,1,1,2]);
+  assert.equal(loadLevel(1,[{amount:7999}]),0);
+  assert.equal(loadLevel(1,[{amount:8000}]),1);
   assert.equal(loadLevel(1,[{amount:700353}]),1);
+  assert.equal(loadLevel(1,[{amount:50000},{amount:7999}]),1);
+  assert.equal(loadLevel(1,[{amount:50000},{amount:8000}]),2);
   assert.equal(loadLevel(1,[{amount:12000},{amount:7999}]),1);
   assert.equal(loadLevel(1,[{amount:12000},{amount:8000}]),2);
   assert.equal(loadLevel(0,[{amount:12000},{amount:8000}]),0);
+});
+
+test('按最近六十秒的非缓存增量分档，等待期间不把历史用量当成活跃任务', () => {
+  const tracker = new StatusActivity(), homes = new Set(['a']);
+  const turn = {home:'a',thread:'main',turn:'one'};
+  const batch = events => events.map(e=>({...turn,...e}));
+  const level = snapshot => petStatus(snapshot,{id:'a'},true).level;
+  const usage = {input:22000,cached:16000,output:2000};
+  const start = tracker.update(batch([{start:true,time:100},{activity:true,time:200,usage}]),homes,200);
+  assert.equal(level(start),1);
+  assert.equal(level(tracker.update(batch([{event:'question',time:300}]),homes,300)),0);
+  assert.equal(level(tracker.update(batch([{event:'question',time:400,resolved:true}]),homes,400)),1);
+  const high = tracker.update(batch([{activity:true,time:60199,usage:{...usage,output:14000}}]),homes,60199);
+  assert.equal(level(high),2);
+  assert.equal(level(tracker.update([],homes,60200)),1);
+  assert.equal(level(tracker.update([],homes,120199)),0);
 });
 
 test('按实例去重、扣缓存、处理暂停与恢复、过滤子代理和过期计数', () => {
@@ -145,7 +165,7 @@ test('召唤只接受本轮主任务创建成功的回执，忽略失败、重�
   assert.equal(log.read(done,1),false);
 });
 
-test('开工后召唤优先于工具、思考和高负载。连续创建合并，手动和中止可打断',()=>{
+test('开工后召唤优先于工具和思考，汗珠独立叠加。连续创建合并，手动和中止可打断',()=>{
   const cycle=new StatusCycle(0,()=>0);
   const s={...busy,turns:[{id:1,started:true,since:100}],summon:{id:2,time:105,turn:1},
     tool:{id:3,time:106,turn:1,actions:['command']}};
@@ -154,8 +174,10 @@ test('开工后召唤优先于工具、思考和高负载。连续创建合并�
   const pose=cycle.tick(1800,{...s,summon:null},settings).pose;
   assert.equal(pose.name,'summon');
   const batch={...s,summon:{id:4,time:5000,turn:1},tool:{id:5,time:5000,turn:1,actions:['computer']}};
-  assert.deepEqual(cycle.tick(5000,batch,settings),{pose});
-  assert.deepEqual(cycle.tick(13799,busy,settings),{pose});
+  assert.equal(cycle.tick(5000,batch,settings).pose,pose);
+  const frame=cycle.tick(13799,busy,settings);
+  assert.equal(frame.pose,pose);
+  assert.equal(frame.sweat,13799);
   assert.equal(cycle.tick(13800,busy,settings).pose.name,'think');
   assert.equal(cycle.protectsFeedback,false);
   const later=new StatusCycle(0,()=>0);
@@ -284,27 +306,75 @@ test('灵感只取转圈结束后同一轮首次新增输出，不被别的会�
   assert.equal(s.tick(15800,{...work,turns:[{...next.turns[0],output:32}]},settings).pose,null);
 });
 
-test('低额度可叠加汗珠与火眼，火眼受到十秒门槛和一分钟冷却限制', () => {
-  const s=new StatusCycle(0,()=>0), flags={...settings,statusThink:false};
-  s.tick(0,busy,flags);
-  assert.equal(s.tick(4999,busy,flags).sweat,null);
-  const f=s.tick(10000,busy,flags);
-  assert.equal(quotaDarkness(busy.quota,10000),.9);
-  assert.equal(f.fire,10000);
-  assert.equal(f.sweat,10000);
-  assert.equal(s.tick(12999,busy,flags).fire,10000);
-  assert.equal(s.tick(13000,busy,flags).fire,null);
-  assert.equal(s.tick(14999,busy,flags).sweat,10000);
-  assert.equal(s.tick(15000,busy,flags).sweat,null);
-  assert.equal(s.tick(69999,busy,flags).fire,null);
-  assert.equal(s.tick(70000,busy,flags).fire,70000);
-  assert.equal(s.tick(70100,empty,flags).fire,null);
+test('仅在表情接管眼区时暂停自然眨眼，汗珠不参与待机计数', () => {
+  for (const name of ['sleep','wink','stopped']) assert.equal(coversNaturalBlink({name}),true,name);
+  assert.equal(coversNaturalBlink(null),false);
+  for (const name of ['think','command']) assert.equal(coversNaturalBlink({name,closed:true}),true);
+  for (const name of ['think','command','idea','search','computer','summon'])
+    assert.equal(coversNaturalBlink({name,closed:false}),false,name);
+});
+
+test('普通思考不流汗，忙碌五秒后出汗，高负载持续越久汗珠越密', () => {
+  const light = new StatusCycle(0,()=>.5);
+  assert.equal(light.tick(3000,work,settings).pose.name,'think');
+  assert.equal(light.tick(9000,work,settings).sweat,null);
+  const medium = new StatusCycle(0,()=>0), high = new StatusCycle(0,()=>0);
+  const data = {...work,level:1};
+  for (const [s,task] of [[medium,data],[high,busy]]) {
+    s.tick(0,task,settings);
+    assert.equal(s.tick(4999,task,settings).sweat,null);
+    assert.equal(s.tick(5000,task,settings).sweat,5000);
+    assert.ok(s.tick(5600,task,settings).sweatIntensity < s.tick(7200,task,settings).sweatIntensity);
+  }
+  assert.ok(high.tick(7500,busy,settings).sweatIntensity > medium.tick(7500,data,settings).sweatIntensity);
+  assert.equal(high.tick(10000,busy,settings).sweat,null);
+  assert.equal(medium.tick(44999,data,settings).sweat,null);
+  assert.equal(medium.tick(45000,data,settings).sweat,45000);
+  assert.equal(high.tick(29999,busy,settings).sweat,null);
+  assert.equal(high.tick(30000,busy,settings).sweat,30000);
+  assert.equal(high.tick(32200,busy,settings).sweatIntensity,1);
+  assert.equal(high.tick(32300,busy,{...settings,statusSweat:false}).sweat,null);
+  assert.equal(high.tick(33000,empty,settings).sweat,null);
+});
+
+test('负载回落、任务切换和手动打断都不缩短两轮汗珠之间的休息时间', () => {
+  const cycle=new StatusCycle(0,()=>.5);
+  cycle.tick(0,busy,settings);
+  assert.equal(cycle.tick(5000,busy,settings).sweat,5000);
+  cycle.interrupt(6000);
+  cycle.tick(7000,empty,settings);
+  cycle.tick(8000,work,settings);
+  const next={...busy,turns:[{id:2,since:9000}]};
+  cycle.tick(9000,next,settings);
+  assert.equal(cycle.tick(14000,next,settings).sweat,null);
+  assert.equal(cycle.tick(34999,next,settings).sweat,null);
+  assert.equal(cycle.tick(35000,next,settings).sweat,35000);
+});
+
+test('汗珠与思考、灯泡、工具和召唤分身叠加，主动作切换不重置汗珠', () => {
+  for (const name of ['search','command','computer','summon','idea']) {
+    const cycle=new StatusCycle(0,()=>0);
+    cycle.tick(0,busy,settings);
+    assert.equal(cycle.tick(3000,busy,settings).pose.name,'think');
+    const thinking=cycle.tick(8000,busy,settings);
+    assert.equal(thinking.sweat,8000);
+    assert.equal(thinking.pose.closed,true);
+    const event={turn:1,time:11010,id:1};
+    cycle.tick(11000,busy,settings);
+    const state = name==='summon' ? {summon:event} : name==='idea'
+      ? {turns:[{...work.turns[0],output:40}]} : {tool:{...event,actions:[name]}};
+    const frame=cycle.tick(11010,{...busy,...state},settings);
+    assert.equal(frame.pose.name,name);
+    assert.equal(frame.sweat,8000);
+    assert.ok(frame.sweatIntensity>0);
+    assert.equal(masksQuotaShade(frame.pose.name),false);
+  }
 });
 
 test('黑眼圈独立于临时表情，额度过期、恢复或无数据不显示', () => {
   for (const name of ['stopped','white-eyes','spiral-eyes','omurice'])
     assert.equal(masksQuotaShade(name),true);
-  for (const name of [null,'blink','happy','sad','heart','sweat','fire','search','computer','think','sleep','prayer','command'])
+  for (const name of [null,'blink','happy','sad','heart','sweat','search','computer','think','sleep','prayer','command'])
     assert.equal(masksQuotaShade(name),false);
   assert.deepEqual([100,50,30,15,5,0].map(remaining=>quotaDarkness({remaining},1)),[0,0,.4,.7,.9,1]);
   assert.equal(quotaDarkness({remaining:5,expires:50},50),0);
@@ -349,11 +419,26 @@ test('抱电脑十秒，命令行和搜索六秒。同类新调用续时，重�
   }
 });
 
+test('命令行每段独立抽取眼神，同类调用续时不重抽', () => {
+  for (const draw of [.249,.25]) {
+    const flags={...settings,statusThink:false};
+    let value=draw;
+    const cycle=new StatusCycle(0,()=>value);
+    const command=time=>cycle.tick(time,{...work,tool:{id:time,time,actions:['command']}},flags).pose;
+    const first=command(1);
+    assert.equal(first.closed,draw<.25);
+    assert.equal(statusClosure(first,1000)>0,first.closed);
+    value=first.closed ? .9 : .1;
+    assert.equal(command(3000).closed,first.closed);
+    assert.equal(command(15000).closed,!first.closed);
+  }
+});
+
 test('命令行淡出时续时保持眼睑连续，过期事件不续时，任务结束与手动打断立即收起', () => {
   const flags = {...settings,statusThink:false};
   const first = {...work,tool:{id:1,time:0,actions:['command']}};
   const next = {...work,tool:{id:2,time:5900,actions:['command']}};
-  const cycle = new StatusCycle(0);
+  const cycle = new StatusCycle(0,()=>0);
   const start = cycle.tick(0,first,flags).pose;
   const renewed = cycle.tick(5900,next,flags).pose;
   assert.equal(statusClosure(start,5900),.3);

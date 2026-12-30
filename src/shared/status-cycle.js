@@ -1,8 +1,11 @@
 import { statusKey } from './status-expressions.js';
 
+// 思考和敲命令共用闭眼概率，每次新动作只抽取一次。
+const CLOSED_EYE_CHANCE = .25;
+
 // 桌宠和设置预览共用播放时长（毫秒），不改变任务触发门槛和抽取概率。
 export const DURATIONS = Object.freeze({
-  sleep: 12000, wink: 1600, think: 8000, idea: 4000, stopped: 4000, sweat: 5000, fire: 3000,
+  sleep: 12000, wink: 1600, think: 8000, idea: 4000, stopped: 4000, sweat: 5000,
   search: 6000, command: 6000, computer: 10000, summon: 12000,
 });
 
@@ -11,7 +14,7 @@ export class StatusCycle {
   constructor(now, random = Math.random) {
     this.random = random;
     this.lastTool = this.lastSummon = 0;
-    this.nextFire = this.nextSweat = this.nextThink = this.nextTool = 0;
+    this.nextSweat = this.nextThink = this.nextTool = 0;
     this.interrupt(now);
     this.lastStart = -Infinity;
     this.dismissedAt = -Infinity;
@@ -26,7 +29,7 @@ export class StatusCycle {
   interrupt(now, tool, keepSleep = false) {
     if (!keepSleep) this.lastStart = this.dismissedAt = now;
     this.pendingSummon = null;
-    this.pose = this.idea = this.fire = this.sweat = this.stoppedAt = null;
+    this.pose = this.idea = this.sweat = this.stoppedAt = null;
     // 自动待机动作不属于用户交互，不应反复推迟打瞌睡。
     if (!keepSleep) this.nextSleep = now + 600000;
     this.consumeTool(tool);
@@ -50,24 +53,29 @@ export class StatusCycle {
       && status.turns.some(t => t.started && t.since > this.lastStart && now - t.since < 5000));
   }
 
-  // 负载升档立即生效，降档宽限十秒。尚未达到触发时长的短脉冲不能靠宽限期点火。
-  load(now, level) {
+  // 忙碌五秒后才出汗。保持每轮的休息时间，短暂降档、换任务或切换工具均不提前触发。
+  updateSweat(now, level) {
     if (!level) {
-      this.level = 0;
-      this.busyAt = this.hotAt = this.lowerAt = null;
-      this.sweat = this.fire = null;
-      return;
+      this.busyAt = this.heavyAt = this.sweat = null;
+      return 0;
     }
     this.busyAt ??= now;
-    if (level === 2) this.hotAt ??= now;
-    if (level < this.level) {
-      this.lowerAt ??= now;
-      if (this.lowerAt - this.hotAt < 10000) this.hotAt = null;
-      if (now - this.lowerAt < 10000) return;
+    if (level >= 2) this.heavyAt ??= now;
+    else this.heavyAt = null;
+    if (now - this.busyAt >= 5000 && now >= this.nextSweat) {
+      this.sweat = now;
+      // 每一波单独决定强度，避免中途降档时已经滑落的汗珠突然消失。
+      this.sweatPeak = this.heavyAt == null ? .35 : Math.min(1, .35 + (now - this.heavyAt) / 10000);
+      const rest = level >= 2 ? 20000 + this.random() * 10000 : 35000 + this.random() * 15000;
+      this.nextSweat = now + DURATIONS.sweat + rest;
     }
-    this.level = level;
-    this.lowerAt = null;
-    if (level < 2) this.hotAt = null;
+    if (this.sweat == null) return 0;
+    const elapsed = now - this.sweat;
+    if (elapsed >= DURATIONS.sweat) {
+      this.sweat = null;
+      return 0;
+    }
+    return this.sweatPeak * Math.min(1, elapsed / 2200);
   }
 
   tick(now, status, settings, waiting = false) {
@@ -89,7 +97,7 @@ export class StatusCycle {
     }
     this.stoppedAt = null;
     const active = turns.length > 0;
-    this.load(now, active ? level : 0);
+
     if (active || waiting) this.nextSleep = now + 600000;
     if (!active) {
       this.idea = null;
@@ -107,7 +115,7 @@ export class StatusCycle {
     // 不抢占正在使用的道具。与开始事件同批到达的工具等眨眼结束再接手。
     if (started && settings.statusWink && !waiting && (!this.pose || this.pose.name === 'think')) {
       this.pose = { name: 'wink', start: now, turn: started.id };
-      this.idea = this.fire = null;
+      this.idea = null;
     }
     // 开工眨眼播完再召唤。批量创建只演一次，旧回执、关闭分项和手动打断均不补播。
     if (this.canSummon(now, status, settings) && this.pose?.name !== 'summon') {
@@ -120,14 +128,13 @@ export class StatusCycle {
       if (!settings.statusSummon || now>until || !turns.some(t=>t.id===turn)) this.pendingSummon=null;
       else if (this.pose?.name!=='wink') {
         this.pose={name:'summon',start:now,turn};
-        this.pendingSummon=this.idea=this.fire=this.sweat=null;
+        this.pendingSummon=this.idea=null;
         this.nextTool=0;
       }
     }
     if (this.pose?.name === 'summon') {
-      // 分身占用头顶和前景，期间避免工具、汗珠和火眼抢画面。额度阴影仍然独立。
+      // 召唤期间消费工具事件，不补播旧道具。汗珠仍可独立叠加。
       this.consumeTool(tool);
-      return { pose:this.pose };
     }
     if (tool && tool.id > this.lastTool && this.pose?.name !== 'wink') {
       this.consumeTool(tool);
@@ -142,6 +149,7 @@ export class StatusCycle {
       if (name && turns.some(t => t.id === turn) && (renew || thinking || now >= this.nextTool) && now - tool.time < 5000) {
         const end = now + DURATIONS[name];
         const next = { name, start: renew ? current.start : now, turn, end };
+        if (name === 'command') next.closed = renew ? current.closed : this.random() < CLOSED_EYE_CHANCE;
         if (renew) {
           // 若已开始淡出，从当前透明度平滑回升，命令行动作的眼睑也不会突然重闭。
           next.fadeStart = Math.max(current.fadeStart ?? current.start, now - (current.end - now));
@@ -166,22 +174,10 @@ export class StatusCycle {
       this.nextSleep = now + 120000 + 120000 * this.random();
     }
     if (!this.pose && active && on('think') && now >= this.nextThink && now - turns[0].since >= 3000) {
-      this.pose = { name: 'think', start: now, turn: turns[0].id, closed: this.random() < .25 };
+      this.pose = { name: 'think', start: now, turn: turns[0].id, closed: this.random() < CLOSED_EYE_CHANCE };
       this.nextThink = now + 25000 + this.random() * 20000;
     }
-    if (this.level && now - this.busyAt >= 5000 && now >= this.nextSweat && on('sweat')) {
-      this.sweat = now;
-      this.nextSweat = now + (this.level === 2 ? 12000 + this.random() * 8000 : 20000 + this.random() * 15000);
-    }
-    const closed = this.pose?.closed || ['sleep','command'].includes(this.pose?.name);
-    const canBurn = !closed && !['search','wink'].includes(this.pose?.name) && on('fire');
-    if (this.hotAt != null && now - this.hotAt >= 10000 && now >= this.nextFire && canBurn) {
-      const show = this.random() < .2;
-      if (show) this.fire = now;
-      this.nextFire = now + (show ? 60000 : 15000);
-    }
-    if (!canBurn || now - this.fire >= DURATIONS.fire) this.fire = null;
-    if (!on('sweat') || now - this.sweat >= DURATIONS.sweat) this.sweat = null;
-    return { pose: this.pose, sweat: this.sweat, fire: this.fire };
+    const sweatIntensity = this.updateSweat(now, active && on('sweat') ? level : 0);
+    return { pose: this.pose, sweat: this.sweat, sweatIntensity };
   }
 }

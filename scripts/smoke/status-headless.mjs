@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STATUS_DEFAULTS } from '../../src/shared/status-expressions.js';
+import { DURATIONS } from '../../src/shared/status-cycle.js';
 
 // 只载入工作区内的静态资源。用内存里的任务与额度驱动真实角色页，不启动桌宠、不读用户数据。
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -75,7 +76,7 @@ try {
   const switches = page.locator('#status-dragon > .status-option [role=switch]');
   assert.equal(await basic.count(),3);
   assert.equal(await page.locator('#status-basic :checked').count(),3);
-  assert.equal(await switches.count(),10);
+  assert.equal(await switches.count(),9);
   assert.equal(await page.locator('.status-heading button').count(),0);
   assert.equal(await page.locator('#idle-options').isHidden(),true);
   await page.locator('#idle-action-cycle').check();
@@ -90,7 +91,7 @@ try {
   await basic.first().uncheck();
   assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),0);
   for (const input of await switches.all()) await input.check();
-  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),10);
+  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),9);
   assert.equal(await basic.first().isChecked(),false);
   for (const id of ['maro','kokkoro','kanna']) {
     await page.evaluate(id=>window.selectRole(id),id);
@@ -109,7 +110,7 @@ try {
   await page.locator('#status-toggle').click();
   assert.equal(await page.locator('#idle-action-cycle').isChecked(),true);
   assert.equal(await page.locator('#idle-overrides-status').isChecked(),true);
-  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),10);
+  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),9);
   assert.equal(await circles.isChecked(),true);
   assert.equal(await page.locator('#status-basic :checked').count(),2);
   await basic.first().check();
@@ -180,11 +181,21 @@ try {
       frames.set(style,pixels);
     }
     for (const style of [...ART_STYLES,'original']) {
-      const {portrait} = await previewArt({whiteArtStyle:style,dragonEyeId:'custom',dragonEyeColor:'#648fb3'});
+      const {portrait,clean} = await previewArt({whiteArtStyle:style,dragonEyeId:'custom',dragonEyeColor:'#648fb3'});
       if (portrait.dataset.artStyle!==style) throw Error(style+' 换瞳色后丢失画风');
-      for (const name of ['wink','idea','think','stopped','sleep','search','computer','command','sweat','fire']) {
-        const frame = ['sweat','fire'].includes(name) ? {[name]:0} : {pose:{name,start:0}};
-        paintStatus(canvas,frame,name==='sweat'?2250:750,{portrait});
+      // 隔离汗珠层，防止仅有底图随画风变化。相同时刻高负载应比普通忙碌覆盖更多像素。
+      let lastArea = 0;
+      for (const intensity of [.35,1]) {
+        paintStatus(canvas,{sweat:0,sweatIntensity:intensity},2900,{portrait});
+        const pixels = ctx.getImageData(0,0,canvas.width,canvas.height).data;
+        let area = 0;
+        for (let i=3; i<pixels.length; i+=4) if (pixels[i]>128) area++;
+        if (area<=lastArea) throw Error(style+' 汗珠缺失或未随负载增加');
+        lastArea = area;
+        record('sweat-'+intensity,style);
+      }
+      for (const name of ['wink','idea','think','stopped','sleep','search','computer','command']) {
+        paintStatus(canvas,{pose:{name,start:0}},750,{portrait,clean});
         // 屏盖左缘向右下方倾斜。键盘左角若穿出屏盖，轮廓会在接近底部时突然向左折返。
         if (name==='computer') {
           const strip=ctx.getImageData(0,260,120,30);
@@ -236,9 +247,9 @@ try {
       grid.textAlign='center';
       document.body.replaceChildren(sample);
       let count=0, frames=0;
-      const examples=['sleep','command','wink','fire','computer','search'];
+      const examples=['sleep','command','wink','sweat','computer','search'];
       const { DURATIONS } = await import('../shared/status-cycle.js');
-      const moments={sleep:2000,think:6300,idea:DURATIONS.think+800,command:1450,stopped:700,fire:750,sweat:2250,
+      const moments={sleep:2000,think:6300,idea:DURATIONS.think+800,command:1450,stopped:700,sweat:2250,
         circles:2500,computer:1550,search:1500,wink:650};
       for (const [row,style] of ART_STYLES.entries()) {
         const helpers=await summonArt(style);
@@ -257,6 +268,14 @@ try {
                 throw Error(id+' 召唤上沿缺少内容 '+time);
               frames++;
             }
+            // 睁眼命令与汗珠叠加时，额头和双手区域都应存在，眼睛留给自然眨眼。
+            const command = previewFrame('command',2700,false);
+            paintStatus(small,{...command,sweat:0,sweatIntensity:1},2700,art);
+            for (const y of [40,160]) {
+              if (!ctx.getImageData(0,y,small.width,60).data.some((v,i)=>i%4===3&&v>128))
+                throw Error(id+' 睁眼敲命令缺少汗珠或双手');
+            }
+            frames++;
             for (const [name,time] of Object.entries(moments)) {
               const frame=name==='circles'?{darkness:.9}:previewFrame(name==='idea'?'think':name,time);
               paintStatus(small,frame,time,art);
@@ -301,8 +320,9 @@ try {
       });
       return eyes;
     }
-    if (sample('think',1000,false).some(y=>y!==null)) throw Error('睁眼思考覆盖了眼睛');
-    for (const [name,times] of [['think',[80,160,340,7840,7920]],['wink',[80,152,340,1200,1300]]]) {
+    for(const name of ['think','command'])
+      if (sample(name,1000,false).some(y=>y!==null)) throw Error(name+' 睁眼时眼区被覆盖');
+    for (const [name,times] of [['think',[80,160,340,7840,7920]],['command',[80,160,340,5840,5920]],['wink',[80,152,340,1200,1300]]]) {
       const frames=times.map(time=>sample(name,time));
       if (name==='wink' && frames.some(pair=>pair[1]!==null)) throw Error('单眼动作覆盖右眼');
       for (let i=0;i<(name==='wink'?1:2);i++) {
@@ -372,7 +392,7 @@ try {
     sheet.style.cssText = 'display:grid;grid-template-columns:repeat(3,300px);gap:12px;background:#16151e;padding:18px;width:960px';
     document.body.style.padding = '0';
     document.body.replaceChildren(sheet);
-    for (const [name,time] of Object.entries({sleep:2000,think:6600,idea:DURATIONS.think+600,sweat:2200,fire:760,circles:2500,search:1300,command:1250,computer:1950,stopped:750,wink:650})) {
+    for (const [name,time] of Object.entries({sleep:2000,think:6600,idea:DURATIONS.think+600,sweat:2200,circles:2500,search:1300,command:1250,computer:1950,stopped:750,wink:650})) {
       const frame = name==='circles'?{darkness:.9}:previewFrame(name === 'idea' ? 'think' : name,time);
       if (name==='idea' && frame.pose?.name!=='idea') throw Error('思考预览未切换到灯泡');
       const box=document.createElement('div');
@@ -541,7 +561,7 @@ try {
   await page.evaluate(()=>window.layout({...window.model,visible:false}));
   assert.equal(await page.locator('#status-art').isHidden(),true);
 
-  // 用虚拟时钟驱动真实眨眼。固定每次间隔为 3.2 秒，让命令行跨过第三次睁眼。
+  // 用虚拟时钟驱动真实眨眼，固定每次间隔为 3.2 秒。
   const clockStart = new Date('2026-01-01T00:00:00Z');
   await page.clock.install({time:clockStart});
   await page.clock.pauseAt(new Date(+clockStart+1000));
@@ -590,15 +610,18 @@ try {
   await page.goto(origin+'/src/renderer/character.html');
   await page.waitForFunction(()=>window.ready,null,{polling:50});
   await page.evaluate(defaults=>{
-    Math.random=()=>0;
     const m=window.model;
+    window.layout({...m,statusActivity:null});
     m.rect.y=60;
     m.headroom=60;
     m.appearance.settings={...defaults,characterId:'dragon',expressionsEnabled:true,
       motion:true,blinkEnabled:false,idleActionCycle:true,idleOverridesStatus:true,
-      statusSummon:true,statusThink:true,statusCommand:true};
+      statusSummon:true,statusThink:true,statusCommand:true,statusSweat:true};
     m.statusActivity={turns:[{id:1,since:Date.now()-4000,output:1}],level:0};
+    // 第一次抽取睁眼思考，让前两次自然眨眼可见。
+    Math.random=()=>.5;
     window.layout(m);
+    Math.random=()=>0;
     m.appearance.settings.blinkEnabled=true;
     window.layout(m);
   },STATUS_DEFAULTS);
@@ -606,6 +629,8 @@ try {
   await page.evaluate(()=>{
     const m=window.model;
     const signal={time:Date.now(),turn:1};
+    // 从命令调用开始模拟高负载，五秒后应在分身盘旋时流汗。
+    m.statusActivity.level=2;
     m.statusActivity.tool={...signal,id:2,actions:['command']};
     window.layout(m);
   });
@@ -623,6 +648,9 @@ try {
   if (target) await page.locator('#stage').screenshot({path:path.join(target,'summon-stage.png')});
   await page.clock.runFor(3300);
   assert.equal(await expression(),null);
+  assert.ok(await page.locator('#status-art').evaluate(canvas=>!canvas.hidden &&
+    canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data.some((n,i)=>i%4===3&&n>128)),
+    '召唤过程中应继续显示汗珠');
   for(const id of ['summon-art','summon-back']) {
     const visible=await page.locator('#'+id).evaluate(canvas=>!canvas.hidden &&
       canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data.some((n,i)=>i%4===3&&n>128));
@@ -634,7 +662,43 @@ try {
   await page.clock.runFor(330);
   assert.equal(await page.locator('#summon-art').isHidden(),true);
   assert.equal(await page.locator('#summon-back').isHidden(),true);
-  // 松绿格纹与白衣对照。任务一直运行，分别让思考在第三次眨眼前结束，或让工具跨过该时刻。
+  // 前两次自然眨眼后用闭眼动作接管，恢复后只差一次，闭眼期间不应偷跑。
+  for (const kind of ['command','think']) {
+    await page.goto(origin+'/src/renderer/character.html');
+    await page.waitForFunction(()=>window.ready,null,{polling:50});
+    await page.evaluate(({defaults,kind})=>{
+      Math.random=()=>0;
+      const m=window.model;
+      // 重新创建时间轴，让敲命令和闭眼思考使用固定的随机源，而非页面启动时的随机源。
+      window.layout({...m,statusActivity:null});
+      m.appearance.settings={...defaults,characterId:'dragon',expressionsEnabled:true,
+        motion:true,blinkEnabled:false,idleActionCycle:true,idleOverridesStatus:true,
+        statusCommand:kind==='command'};
+      m.statusActivity={turns:[{id:1,since:Date.now(),output:1}],level:0};
+      window.layout(m);
+      m.appearance.settings.blinkEnabled=true;
+      window.layout(m);
+    },{defaults:STATUS_DEFAULTS,kind});
+    await page.clock.runFor(8300);
+    await page.evaluate(kind=>{
+      const m=window.model;
+      if(kind==='think') m.appearance.settings.statusThink=true;
+      if(kind==='command') m.statusActivity.tool={id:2,time:Date.now(),turn:1,actions:['command']};
+      window.layout(m);
+    },kind);
+    await page.clock.runFor(3500);
+    assert.equal(await expression(),null,kind+' 不应在接管眼区时触发待机');
+    assert.equal(await page.locator('#status-art').isVisible(),true,kind);
+    // 重复接收布局也不应重新开启计时器。
+    await page.evaluate(()=>window.layout(window.model));
+    // 动作结束后三秒仍不足一次自然眨眼。
+    await page.clock.runFor(DURATIONS[kind] + 3000 - 3500);
+    assert.equal(await expression(),null,kind+' 结束后须等一次真实眨眼');
+    assert.equal(await page.locator('#status-art').isHidden(),true,kind);
+    await page.clock.runFor(2400);
+    assert.equal(await expression(),'sad',kind+' 不应丢掉先前两次眨眼');
+  }
+  // 松绿格纹与白衣对照。任务一直运行，分别让睁眼思考在第三次眨眼前结束，或让放大镜和睁眼敲命令跨过该时刻。
   for (const [outfit,override,thinking] of [
     ['pine-plaid',false,true], ['pine-plaid',true,true],
     ['pine-plaid',false,false], ['pine-plaid',true,false], ['white',false,false], ['white',true,false],
@@ -643,13 +707,14 @@ try {
     await page.waitForFunction(()=>window.ready,null,{polling:50});
     await page.evaluate(async({outfit,override,thinking,defaults})=>{
       const {dragonHairstyle}=await import('../shared/dragon-gear.js');
-      Math.random=()=>0;
       const model=window.model;
       const hair=outfit==='white'?'loose':'side-braid';
+      window.layout({...model,statusActivity:null});
+      Math.random=()=>.5;
       model.asset=location.origin+'/'+dragonHairstyle(hair).image;
       model.appearance.settings={ ...defaults, characterId:'dragon', dragonHairstyleId:hair, dragonOutfitId:outfit,
         motion:true, expressionsEnabled:true, idleActionCycle:true, blinkEnabled:false,
-        idleOverridesStatus:override, statusCommand:true, statusThink:thinking };
+        idleOverridesStatus:override, statusSearch:true, statusCommand:true, statusThink:thinking };
       model.statusActivity={level:0,turns:[]};
       window.layout(model);
     },{outfit,override,thinking,defaults:STATUS_DEFAULTS});
@@ -657,6 +722,7 @@ try {
     await page.evaluate(thinking=>{
       const model=window.model;
       model.statusActivity.turns=[{id:1,since:Date.now()-(thinking?4000:0),output:0}];
+      Math.random=()=>0;
       model.appearance.settings.blinkEnabled=true;
       window.layout(model);
     },thinking);
@@ -672,12 +738,12 @@ try {
     }
     await page.clock.runFor(8300);
     assert.equal(await expression(),null);
-    await page.evaluate(()=>{
-      window.model.statusActivity.tool={id:2,turn:1,time:Date.now(),actions:['command']};
+    await page.evaluate(name=>{
+      window.model.statusActivity.tool={id:2,turn:1,time:Date.now(),actions:[name]};
       window.layout(window.model);
-    });
+    },outfit==='white'?'command':'search');
     await page.clock.runFor(2500);
-    const opacity = () => page.locator('#code-rain').evaluate(el=>{
+    const opacity = () => page.locator('#status-art').evaluate(el=>{
       if(el.hidden) return 0;
       const pixels=el.getContext('2d').getImageData(0,0,el.width,el.height).data;
       let alpha=0;

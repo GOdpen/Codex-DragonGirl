@@ -1,14 +1,14 @@
 import { statusBrush } from './status-material.js';
 import { DURATIONS } from '../shared/status-cycle.js';
 import { EYE_ARTWORK } from '../shared/gaze.js';
-import { masksQuotaShade } from '../shared/status-expressions.js';
+import { closesEyes, masksQuotaShade } from '../shared/status-expressions.js';
 import { fatigue } from './quota-shade.js';
 import { createPrayerBlink } from './white-blink.js';
 
 const clamp = n => Math.max(0, Math.min(1, n));
 
 // 将运动速度与停留时长分开。气泡、转圈和敲键等沿用原节奏，汗珠按整段时间分批滑落。
-const MOTION_MS = { sleep:8000, wink:DURATIONS.wink, think:3000, idea:2000, stopped:2300, fire:1500,
+const MOTION_MS = { sleep:8000, wink:DURATIONS.wink, think:3000, idea:2000, stopped:2300,
   search:3000, command:3000, computer:4000, sweat:DURATIONS.sweat };
 
 // 道具续时只推迟淡出，运动相位仍从最初的起点连续计算。静态预览保留完整姿势。
@@ -21,7 +21,7 @@ function opacity(name, start, now, pose, still) {
 
 // 闭眼动作的阴影与画面淡入淡出共用进度。
 export function statusClosure(pose, now, still = false) {
-  if (!pose || !(pose.closed || pose.name === 'command' || pose.name === 'sleep')) return 0;
+  if (!closesEyes(pose)) return 0;
   return opacity(pose.name,pose.start,now,pose,still);
 }
 
@@ -54,22 +54,6 @@ function drawClosure(c,art,fraction) {
     c.globalAlpha = fraction;
   } else if (art.atlas) c.drawImage(art.closed,0,273*(art.eyeRow || 0),718,273,319,602,718,273);
   else c.drawImage(art.closed,0,0,1330,1182);
-}
-
-function flame(c,t,{shape,gradient,star,oval}) {
-  for (const { iris } of EYE_ARTWORK.eyes) {
-    c.save();
-    c.translate(iris.cx,iris.cy + 8);
-    c.scale(1 + .05 * Math.cos(t * 35),1 + .08 * Math.sin(t * 32));
-    const flick = 26 * Math.sin(t * 25);
-    shape(`M-6 68 C-85 60 -91 -22 -62 -91 Q-61 -44 -35 -42 C-43 -95 12 -109 ${flick} -190 Q62 -147 41 -63 Q66 -85 66 -112 C111 -2 79 72 -6 68Z`,
-      gradient(-152,68,'#ff9860','#f24336','#a51945'),'#872743',8);
-    shape('M-12 58 Q-68 34 -37 -24 Q-36 4 -21 2 Q-27 -32 11 -80 Q6 -25 38 -14 Q62 49 -12 58',
-      gradient(-70,58,'#ffae30','#fff59c'),null);
-    star(9,20,28,'#fff');
-    oval(-49,-32,9,14,'#fff9df');
-    c.restore();
-  }
 }
 
 function dots(c,t,{oval,text,style}) {
@@ -114,26 +98,28 @@ function bubble(c,t,{shape,gradient,oval}) {
 // 汗珠在额头依次凝结，沿刘海弧度加速下滑，到眉线前消散。
 // 不同起点和速度形成两波，避免整排同时坠落。
 const drops = [
-  // 横坐标、起点、终点、侧向偏移、大小、延迟、持续时间
-  [466,348,563,-36,.68, .01,.65],
-  [685,305,598, 18,.82, .12,.73],
-  [849,383,605, 39,.58, .23,.55],
-  [568,399,585,-15,.45, .32,.48],
-  [775,335,566, 20,.52, .46,.53],
-  [463,394,594,-23,.44, .64,.35],
+  // 横坐标、起点、终点、侧向偏移、大小、延迟、持续时间、出现强度
+  [466,348,563,-36,.68, .01,.65,-.2],
+  [685,305,598, 18,.82, .12,.73,0],
+  [849,383,605, 39,.58, .23,.55,.2],
+  [568,399,585,-15,.45, .32,.48,.4],
+  [775,335,566, 20,.52, .46,.53,.58],
+  [463,394,594,-23,.44, .64,.35,.74],
 ];
 
-function sweat(c,t,{shape,gradient,oval}) {
-  for (const [x,top,bottom,dx,size,delay,duration] of drops) {
+function sweat(c,t,{shape,gradient,oval},intensity) {
+  for (const [x,top,bottom,dx,size,delay,duration,threshold] of drops) {
+    const opacity = clamp((intensity-threshold)/.2);
+    if (!opacity) continue;
     const phase = (t-delay)/duration;
     if (phase <= 0 || phase >= 1) continue;
     const growth = clamp(phase/.24), slide = Math.pow(clamp((phase-.15)/.85),1.7);
     const stretch = 1 + .26 * slide;
     c.save();
-    c.globalAlpha *= clamp(phase*8) * clamp((1-phase)*5);
+    c.globalAlpha *= opacity * clamp(phase*8) * clamp((1-phase)*5);
     c.translate(x+dx*slide,top+(bottom-top)*slide);
     c.rotate(-dx/190);
-    const radius = size*(.35 + .65*growth);
+    const radius = size*(.72+.28*intensity)*(.35 + .65*growth);
     c.scale(radius,radius*stretch);
     // 下滑时留一道渐隐的水痕，底端保留深蓝轮廓和高光。
     if (slide>.06) {
@@ -274,7 +260,7 @@ function stopped(c,t,{shape,style,ink}) {
   }
 }
 
-const draw = { wink, stopped, sleep:bubble, think:dots, idea:bulb, command, computer:laptop, search:lens, fire:flame, sweat };
+const draw = { wink, stopped, sleep:bubble, think:dots, idea:bulb, command, computer:laptop, search:lens };
 
 // 动作与原有祈祷共用眼睑和双手，但不会触发祷文、声音或窗口波纹。
 export function paintStatus(canvas, frame, now, art = {}) {
@@ -286,12 +272,14 @@ export function paintStatus(canvas, frame, now, art = {}) {
   function layer(name,start,action) {
     if (start == null) return;
     const t = art.still ? .45 : (now-start)/MOTION_MS[name];
-    const alpha = opacity(name,start,now,action,art.still)*(art.strength ?? 1);
+    // 召唤接替道具时只淡出原姿势，负载特效保留自己的透明度。
+    const strength = (action && art.poseStrength != null) ? art.poseStrength : (art.strength ?? 1);
+    const alpha = opacity(name,start,now,action,art.still)*strength;
     if (!alpha) return;
     c.save();
     c.globalAlpha = alpha;
     if (name === 'wink' && art.closed) {
-      const fraction = winkClosure(action, now, art.still)*(art.strength ?? 1);
+      const fraction = winkClosure(action, now, art.still)*strength;
       if (fraction > 0) {
         c.save();
         c.beginPath();
@@ -302,7 +290,7 @@ export function paintStatus(canvas, frame, now, art = {}) {
         c.restore();
       }
     }
-    if (art.closed && name === pose?.name && (pose.closed || name === 'sleep' || name === 'command')) {
+    if (art.closed && name === pose?.name && closesEyes(pose)) {
       drawClosure(c,art,alpha);
     }
     if (name === 'stopped') {
@@ -314,12 +302,13 @@ export function paintStatus(canvas, frame, now, art = {}) {
       }
     }
     if (name === 'command' && art.hands) c.drawImage(art.hands,0,0,1330,1182);
-    draw[name](c,t,statusBrush(c,art.portrait),art.flipped);
+    const brush = statusBrush(c,art.portrait);
+    if (name === 'sweat') sweat(c,t,brush,frame.sweatIntensity ?? 1);
+    else draw[name](c,t,brush,art.flipped);
     c.restore();
   }
   if (pose) layer(pose.name,pose.start,pose);
   if (darkness > 0 && !masksQuotaShade(pose?.name))
     fatigue(c,darkness,statusClosure(pose,now,art.still),art.eyeShapes,0,true,winkClosure(pose,now,art.still));
   layer('sweat',frame.sweat);
-  layer('fire',frame.fire);
 }

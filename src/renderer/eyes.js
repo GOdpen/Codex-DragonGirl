@@ -104,6 +104,7 @@ export class EyeTracker {
     this.blink = 0;
     this.blinkStarted = null;
     this.blinkTimer = 0;
+    this.blinkBlocked = false;
     this.expression = { amount: 0, hop: 0 };
     this.expressionTime = 0;
     this.expressionStarted = null;
@@ -275,9 +276,19 @@ export class EyeTracker {
     this.frame = requestMotionFrame((time) => this.animate(time));
   }
 
+  // 状态表情暂时接管眼区。取消未完成的眨眼，不触发待机计数，恢复后重新随机排期。
+  setBlinkBlocked(blocked) {
+    if (this.blinkBlocked === blocked) return;
+    this.blinkBlocked = blocked;
+    if (!blocked) return this.scheduleBlink();
+    const redraw = this.blink > 0;
+    this.cancelBlink();
+    if (redraw) this.paint();
+  }
+
   // 不因连续鼠标消息重新计时，鼠标不动时也会自然轻眨双眼。
   scheduleBlink() {
-    if (!this.enabled || !this.blinkingEnabled || this.blinkTimer || this.blinkStarted !== null || this.expressionStarted !== null) return;
+    if (!this.enabled || !this.blinkingEnabled || this.blinkBlocked || this.blinkTimer || this.blinkStarted !== null || this.expressionStarted !== null) return;
     this.blinkTimer = setTimeout(() => {
       this.blinkTimer = 0;
       if (!this.enabled || !this.blinkingEnabled) return;

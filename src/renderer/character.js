@@ -2,7 +2,7 @@ import { paintStatus, paintCodeRain, statusClosure, winkClosure } from './status
 import { paintSummon, summonArt, SUMMON_TOP, SUMMON_WIDTH } from './status-summon.js';
 import { paintQuotaShade } from './quota-shade.js';
 import { StatusCycle } from '../shared/status-cycle.js';
-import { statusEnabled, shadeEnabled, quotaDarkness, masksQuotaShade, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
+import { statusEnabled, shadeEnabled, quotaDarkness, masksQuotaShade, coversNaturalBlink, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 import { requestMotionFrame, cancelMotionFrame } from './motion-frame.js';
 import { t, useLanguage } from '../shared/i18n.js';
 import { translateDocument } from './i18n-dom.js';
@@ -284,6 +284,7 @@ function stopStatus(keepSleep = false) {
   statusCanvas.hidden = true;
   statusBusy = false;
   statusClosed = statusWink = 0;
+  eyes.setBlinkBlocked(false);
   statusCycle?.interrupt(Date.now(), layout?.statusActivity?.tool,keepSleep);
   followEyelids();
 }
@@ -311,24 +312,19 @@ function syncStatus() {
   }
   const previous = statusCycle.pose;
   const frame = statusCycle.tick(now, data, settings, !!layout.mail);
-  if (frame.pose?.name === 'wink' && previous !== frame.pose) {
-    // 避开恰好重叠的自然眨眼，让另一只眼保持睁开。
-    const blinking = eyes.blink > 0;
-    eyes.cancelBlink();
-    if (blinking) eyes.paint();
-    eyes.scheduleBlink();
-  }
   const strength = statusStrength(), still = settings.motion === false;
   const summoning = frame.pose?.name==='summon';
   // 法阵亮起时给前一个道具或思考留出 300 毫秒收尾，眼睑和代码雨一起淡出。
   if (summoning && previous && previous!==frame.pose && !still) departing=previous;
   if (!summoning || still || now-frame.pose.start>=300) departing=null;
   const foreground = summoning ? departing : frame.pose;
+  // 召唤接替闭眼动作时，等前景淡出再恢复本体眨眼。
+  eyes.setBlinkBlocked(coversNaturalBlink(foreground));
   const weight = departing ? strength*(1-(now-frame.pose.start)/300) : strength;
   statusClosed = statusClosure(foreground,now,still)*weight;
   statusWink = winkClosure(frame.pose,now,still)*strength;
   followEyelids();
-  statusBusy = Boolean(frame.pose || frame.fire != null || frame.sweat != null);
+  statusBusy = Boolean(frame.pose || frame.sweat != null);
   if (statusBusy && idleAction) interruptIdleAction(true);
   // 停顿期间才出现的状态表情也遵循同一规则，跳过后重新计数。
   if (statusBusy && idlePauseTimer && !idleCanOverride()) interruptIdleAction();
@@ -350,10 +346,10 @@ function syncStatus() {
       }
       paintCodeRain(codeRain,foreground,now,{portrait:portraitArtwork,still,strength:weight});
     }
-    paintStatus(statusCanvas, summoning ? {pose:foreground} : frame, now, {
+    paintStatus(statusCanvas, summoning ? {...frame, pose:foreground} : frame, now, {
       portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
       clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
-      flipped: flip.value < 0, still, strength:weight,
+      flipped: flip.value < 0, still, strength, poseStrength:weight,
     });
   }
   const delay = statusBusy ? 33 : data.turns.length ? 250
