@@ -199,6 +199,7 @@ export class Companion extends CompanionBase {
     const left = Math.max(area.x, bounds.x), top = Math.max(area.y, bounds.y);
     return {
       // 角色页只拿计数与可用范围。原生窗口的透明边缘在贴屏时可能被系统裁掉。
+      statusActivity: this.statusActivity,
       mail: this.waits.length ? {
         count: this.waits.length, open: this.waitListOpen,
         visible: { x: left - bounds.x, y: top - bounds.y,
@@ -344,7 +345,7 @@ export class Companion extends CompanionBase {
     const supported = ['happy', 'sad'].includes(name)
       || this.appearance.pack?.portrait.motions?.some(motion => 'pack.' + motion.id === name)
       || (name === 'hair' && characterId === 'maro')
-      || (characterId === 'dragon' && (name === 'prayer' || isDragonFace(name)));
+      || (characterId === 'dragon' && (name === 'prayer' || name === 'stopped' || isDragonFace(name)));
     if (!supported || this.stopping || this.gesture.active || this.appearance.settings?.expressionsEnabled === false
       || !this.ready.has('character') || !window || window.isDestroyed() || !window.isVisible()) return;
     // 先同步当前可见性，再发出表情；正常桌面点击不能因渲染层残留的隐藏状态而被丢弃。

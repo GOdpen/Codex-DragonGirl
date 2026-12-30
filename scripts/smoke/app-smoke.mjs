@@ -251,6 +251,13 @@ async function verifyLayout() {
     await resizeDashboard(size);
     await verifySettingsActionColumn(size[0]);
     await page.locator('[data-settings-tab="appearance"]').click();
+    // 展开待机子项后检查其默认值和控件对齐，随后撤回草稿。
+    const statusToggle = page.locator('#status-toggle');
+    if (await statusToggle.getAttribute('aria-expanded') === 'false') await statusToggle.click();
+    await page.locator('#idle-action-cycle').check();
+    await page.locator('#idle-options').waitFor({state:'visible'});
+    assert.equal(await page.locator('#idle-overrides-status').isChecked(), false);
+    assert.equal(await page.locator('#idle-frequency').inputValue(), '3');
     const geometry = await page.evaluate(() => {
       const nav = [...document.querySelectorAll('.main-nav button')].map((b) => ({
         tab: b.dataset.tab,
@@ -273,6 +280,8 @@ async function verifyLayout() {
       '设置控件列没有对齐',
     );
     assert.equal(geometry.overflow, false, '页面出现横向溢出');
+    await page.locator('#idle-action-cycle').uncheck();
+    await statusToggle.click();
     await choose('select[name="mode"]', 'follow');
     const trigger = page.locator('[data-select="display-mode"]');
     const outer = await trigger.boundingBox(),

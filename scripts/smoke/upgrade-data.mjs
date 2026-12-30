@@ -34,7 +34,15 @@ async function runtime(base, bundled) {
 async function verify(expected, round) {
   const { plugins, settings, state, ledger } = await runtime(root, 'plugins');
   try {
-    assert.deepEqual(settings.value, expected.settings);
+    // 逐项保留旧版偏好。新增设置单独列出预期值，避免套用新版默认值掩盖意外开启。
+    assert.deepEqual(settings.value, {
+      ...expected.settings,
+      statusTap: true, statusSuccess: true, statusFailure: true,
+      idleActionBlinks: 3, idleOverridesStatus: false,
+      statusSleep: false, statusWink: false, statusThink: false, statusStopped: false,
+      statusSweat: false, statusFire: false, statusCircles: false,
+      statusSearch: false, statusCommand: false, statusComputer: false,
+    });
     assert.deepEqual(await state.load(), expected.state);
     assert.deepEqual(ledger.db.prepare('SELECT * FROM events').all(), expected.events);
     const drink = plugins.store.items.get(water);

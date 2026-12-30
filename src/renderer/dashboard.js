@@ -1,3 +1,4 @@
+import { bindStatusSettings } from './dashboard/status-settings.js';
 import { DEFAULT_BUBBLE_TEMPLATE, SYSTEM_LOCALE, locale, t, useLanguage } from '../shared/i18n.js';
 import { translateDocument } from './i18n-dom.js';
 import { PluginsView } from './plugins.js';
@@ -410,6 +411,7 @@ function syncCharacterDraft(previous, current) {
   if (field.value !== previous.characterId || draft.characterAsset !== previous.characterAsset) return;
   draft.characterId = field.value = current.characterId;
   draft.characterAsset = current.characterAsset;
+  syncStatusSettings();
   syncSelects(field.parentElement);
 }
 
@@ -640,6 +642,7 @@ function renderComposerStatus() {
   permission.hidden = status !== 'permission';
 }
 
+let syncStatusSettings;
 // 表单草稿与已保存设置分离，试听不会提前保存。
 function fillSettings(settings) {
   draft = structuredClone(settings);
@@ -659,6 +662,7 @@ function fillSettings(settings) {
   renderInstanceSettings();
   form.elements.selectedHome.value = draft.selectedHome;
   syncSnowControls(form);
+  syncStatusSettings();
   form.elements.scale.value = appearance?.scale || 1;
   // 以控件填入的值为草稿基线，保存别的设置时不会把旧的桌宠外观写回。
   form.elements.scale.defaultValue = form.elements.scale.value;
@@ -736,6 +740,7 @@ function renderCharacterOptions() {
   const items = availableCharacters(state.characters);
   field.replaceChildren(...items.map(({ id, name }) => new Option(name, id)));
   field.value = items.some(item => item.id === selection) ? selection : 'dragon';
+  syncStatusSettings?.();
 }
 
 // 静态文字与自定义下拉框在同一轮切换，其他设置保持现有草稿。
@@ -793,6 +798,10 @@ async function start() {
   applyDashboardTheme(state.settings.dashboardTheme, state.systemDarkMode);
   dashboardVisible ??= state.dashboardVisible;
   useLanguage(state.language);
+  syncStatusSettings = bindStatusSettings($('#settings-form'), () => ({
+    ...(replaceSettings && draft ? draft : state.settings),
+    characterAsset: draft?.characterAsset ?? state.settings.characterAsset,
+  }));
   // 跟随系统使用界面译文，其余选项保留各自的本地语言名。
   const systemOption = new Option('', SYSTEM_LOCALE);
   systemOption.dataset.i18n = 'language.system';
@@ -1038,18 +1047,21 @@ async function start() {
     const name = await call('import-character');
     if (name) {
       draft.characterAsset = name;
+      syncStatusSettings();
       markDirty();
       toast(t('dashboard.companion-image-imported-save-to-apply'));
     }
   });
   action('#reset-character', () => {
     draft.characterAsset = '';
+    syncStatusSettings();
     markDirty();
     toast(t('dashboard.save-to-use-the-selected-built-in'));
   });
   // 选择内置角色时取消自定义图片覆盖，仍由统一保存按钮提交外观设置。
   $('#character-id').addEventListener('change', () => {
     draft.characterAsset = '';
+    syncStatusSettings();
     markDirty();
   });
   action('#save-price', () => {
