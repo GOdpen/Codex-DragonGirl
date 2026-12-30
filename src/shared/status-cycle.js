@@ -47,11 +47,13 @@ export class StatusCycle {
   }
 
   // 区分主动操作与自动待机，后者不取消即将到达的主任务反馈。
-  interrupt(now, tool, automatic = false, settings) {
+  interrupt(now, tool, automatic = false, settings, level = 0) {
+    this.trackLoad(now,automatic && settings?.statusSweat ? level : 0);
     if (!automatic) this.lastStart = this.dismissedAt = now;
     this.pendingSummon = null;
-    this.pose = this.idea = this.sweat = this.stoppedAt = null;
+    this.pose = this.idea = this.stoppedAt = null;
     if (!automatic || !holdsWork(settings)) this.consumeTool(tool);
+    if (automatic) return this.frame(now,settings);
   }
 
   // 一次性反馈先于待机。工作中的工具、思考和负载叠加仍尊重用户的待机打断设置。
@@ -72,15 +74,17 @@ export class StatusCycle {
       && status.turns.some(t => t.started && t.since > this.lastStart && now - t.since < 5000));
   }
 
-  // 忙碌五秒后才出汗。负载只影响强度，短暂降档、换任务或切换工具均不提前触发。
-  updateSweat(now, level, settings) {
-    if (!level) {
-      this.busyAt = this.heavyAt = this.sweat = null;
-      return 0;
-    }
-    this.busyAt ??= now;
+  // 负载独立于工作道具和自动待机。降档和空闲都应及时结束相应计时。
+  trackLoad(now, level) {
+    if (level > 0) this.busyAt ??= now;
+    else this.busyAt = this.sweat = null;
     if (level >= 2) this.heavyAt ??= now;
     else this.heavyAt = null;
+  }
+
+  // 忙碌五秒后才出汗，换工作道具不重新计时。
+  updateSweat(now, settings) {
+    if (this.busyAt == null) return 0;
     if (now - this.busyAt >= 5000 && (this.sweat == null || now >= this.sweat + DURATIONS.sweat) && this.ready('sweat',now,settings)) {
       this.sweat = now;
       // 每一波单独决定强度，避免中途降档时已经滑落的汗珠突然消失。
@@ -101,6 +105,8 @@ export class StatusCycle {
     const live = settings.statusCooldown === false;
 
     const on = name => settings[statusKey(name === 'idea' ? 'think' : name)] !== false;
+    const active = turns.length > 0;
+    this.trackLoad(now,active && on('sweat') ? level : 0);
     // 同批主任务只招呼一次。先消费时间戳，避免切换开关、重绘或中止后补播。
     let started;
     for (const turn of turns) {
@@ -116,7 +122,6 @@ export class StatusCycle {
       return { pose: { name: 'stopped', start: this.stoppedAt } };
     }
     this.stoppedAt = null;
-    const active = turns.length > 0;
 
     if (!active) {
       this.idea = null;
@@ -195,7 +200,11 @@ export class StatusCycle {
       this.pose = { name: 'think', start: now, turn: turns[0].id, closed: this.random() < CLOSED_EYE_CHANCE };
       this.ends.set('think',now + DURATIONS.think);
     }
-    const sweatIntensity = this.updateSweat(now, active && on('sweat') ? level : 0,settings);
+    return this.frame(now,settings);
+  }
+
+  frame(now,settings) {
+    const sweatIntensity = this.updateSweat(now,settings);
     return { pose: this.pose, sweat: this.sweat, sweatIntensity };
   }
 }

@@ -298,11 +298,15 @@ function stopStatus(automatic = false) {
   character.removeAttribute('data-compacting');
   hideSummon();
   codeRain.hidden = true;
-  statusCanvas.hidden = true;
   statusBusy = false;
   statusClosed = statusWink = 0;
   eyes.setBlinkBlocked(props.name === 'sleep' || props.impact || !!props.closure);
-  statusCycle?.interrupt(Date.now(), layout?.statusActivity?.tool,automatic,layout?.appearance?.settings);
+  const activity = layout?.statusActivity, now = Date.now();
+  const frame = statusCycle?.interrupt(now,activity?.tool,automatic,layout?.appearance?.settings,activity?.level);
+  // 自动待机只接管道具。即使没有新日志，仍需刷新汗珠，并在待机期间检查开工回执。
+  statusCanvas.hidden = frame?.sweat == null;
+  if (!statusCanvas.hidden) drawStatusFrame(frame,now,1,0);
+  if (automatic && statusCycle) statusTimer = setTimeout(syncStatus,statusCanvas.hidden ? 250 : 33);
   followEyelids();
 }
 
@@ -329,8 +333,9 @@ function syncStatus() {
       now-data.tool.time < 5000) stopCyclingPrayer();
   if (!canPreviewDragonFace() || (assetLoading && !assetLoading.styleChange) || prayerProgress !== null ||
       props.name || dragonMotion.pokeStarted !== null) {
-    stopStatus(cyclingPrayer || !!props.name && !props.manual);
-    statusTimer = setTimeout(syncStatus, 250);
+    const automatic = cyclingPrayer || !!props.name && !props.manual;
+    stopStatus(automatic);
+    if (!automatic) statusTimer = setTimeout(syncStatus,250);
     return;
   }
   const idlePending = !!idlePauseTimer && pendingProp && settings.idleActionCycle;
@@ -345,9 +350,8 @@ function syncStatus() {
     eyes.paint();
   }
   if (frame.pose?.name === 'skill') void prepareReadingFonts();
-  const strength = statusStrength(), weight = strength * transition.weight;
-  const summoning = frame.pose?.name==='summon';
-  const foreground = summoning ? null : frame.pose;
+  const weight = statusStrength() * transition.weight;
+  const foreground = frame.pose?.name === 'summon' ? null : frame.pose;
   eyes.setBlinkBlocked(coversNaturalBlink(foreground));
   statusClosed = statusClosure(foreground,now,still)*weight;
   statusWink = winkClosure(frame.pose,now,still)*weight;
@@ -359,6 +363,15 @@ function syncStatus() {
     idleCycle.resetInterval();
   }
   statusCanvas.hidden = !statusBusy;
+  drawStatusFrame(frame,now,weight,transition.drop);
+  const delay = statusBusy ? 33 : data.turns.length ? 250 : Infinity;
+  if (Number.isFinite(delay)) statusTimer = setTimeout(syncStatus, delay);
+}
+
+function drawStatusFrame(frame,now,weight,drop) {
+  const still = layout.appearance.settings.motion === false;
+  const summoning = frame.pose?.name === 'summon';
+  const foreground = summoning ? null : frame.pose;
   // 木板铜夹会经过下眼睑。跟随实际显示的道具切层，退场时也不让阴影染到前景。
   const compacting = foreground?.name === 'compact';
   character.toggleAttribute('data-compacting',compacting && !still);
@@ -386,14 +399,12 @@ function syncStatus() {
     paintStatus(statusCanvas, summoning ? {...frame, pose:foreground} : frame, now, {
       portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
       clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
-      flipped: flip.value < 0, still, strength, poseStrength:weight, drop:transition.drop,
+      flipped: flip.value < 0, still, poseStrength:weight, drop,
       width:layout.rect.width,
       shade:compacting && statusClosed && !shade.hidden && !shade.hasAttribute('data-masked') ? shade : null,
       compactRoom:compacting ? magicRoom() : undefined,
     });
   }
-  const delay = statusBusy ? 33 : data.turns.length ? 250 : Infinity;
-  if (Number.isFinite(delay)) statusTimer = setTimeout(syncStatus, delay);
 }
 
 // 只有真实鼠标消息改变目标，原生输入状态仍只在命中变化时切换。
@@ -1099,7 +1110,7 @@ async function startProp(name, manual, handoff) {
     // 原版合掌拥有专用的眼睑和手部图层，不再创建第二套道具或计时器。
     showPrayer();
     cyclingPrayer = !manual && prayerProgress !== null;
-    if (statusCycle) statusTimer = setTimeout(syncStatus,250);
+    if (manual && statusCycle) statusTimer = setTimeout(syncStatus,250);
     return;
   }
   props.start(name,manual,art);
