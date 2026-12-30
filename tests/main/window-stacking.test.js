@@ -93,7 +93,13 @@ test('连续轻点后等待当前额度绘制，拒绝旧语录和过期回执',
     dialogueCounts: new Map(), cursorPositions: new Map(),
     bubbleModel: { showId: 0, revision: 0, measuredRevision: -1, typingId: null, maxWidth: 242, maxHeight: 204 },
     delegate: { bubbleFor: () => '本轮额度' },
-    positionBubble() {}, setInteractive() {}, pollCursor() {},
+    // 仅验证内存中的显示顺序，不定位原生窗口。
+    positionBubble() {},
+    // 跳过系统输入状态设置。
+    setInteractive() {},
+    // 不访问真实鼠标。
+    pollCursor() {},
+    // 用布尔状态模拟窗口收起。
     hideWindow() { visible = false; },
   });
   // 分开发出测量和绘制回执，以便在两次回执之间改变显示状态。

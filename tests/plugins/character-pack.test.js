@@ -23,11 +23,15 @@ function configView(characters) {
     root: { dataset: {}, ownerDocument: {} },
     portrait: { parentElement: { style: {} }, dataset: {}, setAttribute() {} },
     options: { contains: () => false },
+    // 用可比较的对象身份验证分类卡是否被重建。
     renderSlots(gear) {
       this.slots = new Map(gear.map(slot => [slot.id, { slot, name: {}, tile: { setAttribute() {} } }]));
     },
+    // 记录最后一次重建的选项。
     renderOptions(slot) { this.rendered = slot; },
+    // 单独记录翻译，区分文字刷新与选项重建。
     translateOptions(slot) { this.translatedLabel = slot.label; },
+    // 无界面用例不绘制真实立绘。
     updateGear() {},
   });
 }

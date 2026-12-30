@@ -47,6 +47,7 @@ export function quotaDarkness(quota, now) {
 
 // 符号眼没有自然的下眼线。祈祷、瞌睡等正常闭眼改用闭合轮廓，额度仍照常刷新。
 const MASK_SHADE = new Set(['stopped', 'white-eyes', 'spiral-eyes', 'omurice']);
+// 桌宠和设置预览共用同一套眼部遮挡规则。
 export function masksQuotaShade(name) {
   return MASK_SHADE.has(name);
 }

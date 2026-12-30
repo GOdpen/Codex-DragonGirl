@@ -8,6 +8,7 @@ import { DURATIONS } from '../shared/status-cycle.js';
 export const SUMMON_TOP = 141;
 export const SUMMON_WIDTH = 1120;
 const tau = Math.PI * 2;
+// 将入场与退场的时间比例限制在有效区间。
 const clamp = value => Math.min(1, Math.max(0, value));
 // 在动作两端平滑加减速，避免转向、退场突然跳变。
 function ease(x) {
@@ -17,6 +18,7 @@ function ease(x) {
 
 // 只在需要召唤时解码，预览与桌宠分别保留最近一种画风的处理结果。
 let sheet, cached;
+// 相同画风共用加载请求，失败后允许下一次召唤重新解码。
 export function summonArt(requested) {
   const style = normalizeArtStyle(requested);
   if (cached?.style === style) return cached.promise;
@@ -50,6 +52,7 @@ const tone = [
 ];
 // 复用四角星的轮廓，每帧仅调整位置与大小。
 const star = new Path2D('M0 -1 Q.12 -.14 1 0 Q.12 .14 0 1 Q-.12 .14 -1 0 Q-.12 -.14 0 -1');
+// 以星心为原点缩放，绘制后恢复法阵的坐标系。
 function sparkle(c, x, y, r, col) {
   if (r <= 0.1) return;
   c.save();
@@ -83,6 +86,7 @@ function magic(c, a, t, opacity, width) {
   c.save();
   c.globalAlpha *= opacity;
   c.translate(cx, cy);
+  // 将平面坐标映射到压扁的椭圆环上。
   const point = (x, y) => [k * x, k * y * tilt];
   // 外圈补暗色底线，在浅色发丝上也能辨认。
   function line(p, w, fill, outline = false) {
@@ -251,6 +255,7 @@ function sprites(sheet, style, i) {
 const duration = DURATIONS.summon,
   orbitStart = 2.86,
   exitStart = duration / 1000 - 1.62;
+// 分别计算三只分身的位置、前后层次和进出场透明度。
 function orbit(i, t) {
   const start = 0.68 + i * 0.35,
     age = t - start;
@@ -301,6 +306,7 @@ const spriteBounds = [
   [692, 1398],
   [1407, 2113],
 ];
+// 仅取当前分身在图集中的部分，避免把相邻角色一起画出。
 function drawHelper(c, sheet, i) {
   const [left, right] = spriteBounds[i];
   c.drawImage(sheet, left, 0, right - left, sheet.height, -353, -362, right - left, 724);

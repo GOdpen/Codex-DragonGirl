@@ -58,6 +58,7 @@ function drawClosure(c,art,fraction) {
   else c.drawImage(art.closed,0,0,1330,1182);
 }
 
+// 思考时按统一角速度旋转圆点，沿用当前画风的轮廓色。
 function dots(c,t,{oval,text,style}) {
   c.translate(1160,197);
   c.rotate(6 * Math.PI * t);

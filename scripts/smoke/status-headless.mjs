@@ -331,6 +331,7 @@ try {
       document.body.replaceChildren(sample, outfits);
       // 对照同一动作的两个时刻，避免只有底图、静止贴图或上一个动作残留也被算作通过。
       const checked = {};
+      // 每个样本必须有可见像素，并且两个时刻的绘制结果要有实际差异。
       function checkPair(id, name, render, first, next) {
         render(first);
         const before = ctx.getImageData(0, 0, small.width, small.height).data;
