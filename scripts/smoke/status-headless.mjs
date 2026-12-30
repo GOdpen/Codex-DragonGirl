@@ -65,6 +65,7 @@ try {
     const { BASIC_DEFAULTS } = await import('../shared/status-expressions.js');
     for (const key of Object.keys(BASIC_DEFAULTS)) fresh.elements[key].checked = BASIC_DEFAULTS[key];
     fresh.elements.expressionsEnabled.checked = true;
+    fresh.elements.statusCooldown.checked = true;
     sync();
     (await import('./i18n-dom.js')).translateDocument();
   });
@@ -75,7 +76,7 @@ try {
   if (target) await page.locator('article').screenshot({path:path.join(target,'collapsed.png')});
   await page.locator('#status-toggle').click();
   const basic = page.locator('#status-basic [role=switch]');
-  const switches = page.locator('#status-dragon > .status-option [role=switch]');
+  const switches = page.locator('#status-dragon > .status-option:has(button) [role=switch]');
   // 可展开标题沿用同级外观选项的字号、字重和行高。
   const typography = el => {
     const {fontSize, fontWeight, lineHeight} = getComputedStyle(el);
@@ -85,7 +86,10 @@ try {
     await page.locator('#quota-circles-row label').evaluate(typography));
   assert.equal(await basic.count(),3);
   assert.equal(await page.locator('#status-basic :checked').count(),3);
-  assert.equal(await switches.count(),9);
+  assert.equal(await switches.count(),11);
+  const cooldown = page.locator('#statusCooldown');
+  assert.equal(await cooldown.isChecked(),true);
+  await cooldown.uncheck();
   assert.equal(await page.locator('.status-heading button').count(),0);
   assert.equal(await page.locator('#idle-options').isHidden(),true);
   await page.locator('#idle-face-cycle').check();
@@ -102,9 +106,9 @@ try {
   assert.ok(columns.length >= 3 && columns.every(x => Math.abs(x - columns[0]) < 1));
   await page.locator('#idle-overrides-status').check();
   await basic.first().uncheck();
-  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),0);
+  assert.equal(await page.locator('#status-dragon > .status-option:has(button) :checked').count(),0);
   for (const input of await switches.all()) await input.check();
-  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),9);
+  assert.equal(await page.locator('#status-dragon > .status-option:has(button) :checked').count(),11);
   assert.equal(await basic.first().isChecked(),false);
   for (const id of ['maro','kokkoro','kanna','example.pixel-bot']) {
     await page.evaluate(id=>window.selectRole(id),id);
@@ -121,7 +125,7 @@ try {
   if (target) await page.locator('article').screenshot({path:path.join(target,'other-role.png')});
   await page.evaluate(()=>window.selectRole('dragon','custom.png'));
   assert.equal(await page.locator('#status-toggle').isDisabled(),true);
-  for (const id of ['idle-face-cycle','idle-action-cycle','idle-face-random','idle-action-random','statusSkill'])
+  for (const id of ['idle-face-cycle','idle-action-cycle','idle-face-random','idle-action-random','statusSkill','statusRead','statusWrite','statusCooldown'])
     assert.equal(await page.locator('#'+id).isDisabled(),true,id);
   await page.evaluate(()=>window.selectRole('dragon'));
   await page.locator('#status-toggle').click();
@@ -129,8 +133,10 @@ try {
   assert.equal(await page.locator('#idle-face-random').isChecked(),true);
   assert.equal(await page.locator('#idle-action-cycle').isChecked(),true);
   assert.equal(await page.locator('#idle-overrides-status').isChecked(),true);
-  assert.equal(await page.locator('#status-dragon > .status-option :checked').count(),9);
+  assert.equal(await page.locator('#status-dragon > .status-option:has(button) :checked').count(),11);
   assert.equal(await circles.isChecked(),true);
+  assert.equal(await cooldown.isChecked(),false);
+  await cooldown.check();
   assert.equal(await page.locator('#status-basic :checked').count(),2);
   await basic.first().check();
   assert.equal(await page.locator('#dynamic-expressions').isChecked(),true);
@@ -237,7 +243,7 @@ try {
         lastArea = area;
         record('sweat-'+intensity,style);
       }
-      for (const name of ['wink','idea','think','stopped','sleep','search','computer','command']) {
+      for (const name of ['wink','idea','think','stopped','sleep','search','computer','command','read','write']) {
         paintStatus(canvas,{pose:{name,start:0}},750,{portrait,clean});
         // 屏盖左缘向右下方倾斜。键盘左角若穿出屏盖，轮廓会在接近底部时突然向左折返。
         if (name==='computer') {
@@ -300,7 +306,7 @@ try {
       let count=0, frames=0;
       const examples=['sleep','command','wink','sweat','computer','search'];
       const { DURATIONS } = await import('../shared/status-cycle.js');
-      const moments={skill:4200,sleep:2000,think:6300,idea:DURATIONS.think+800,command:1450,stopped:700,sweat:2250,
+      const moments={read:1200,write:1200,skill:4200,sleep:2000,think:6300,idea:DURATIONS.think+800,command:1450,stopped:700,sweat:2250,
         circles:2500,computer:1550,search:1500,wink:650};
       for (const [row,style] of ART_STYLES.entries()) {
         const helpers=await summonArt(style);
@@ -347,6 +353,16 @@ try {
               const frame=name==='circles'?{darkness:.9}:previewFrame(name==='idea'?'think':name,time);
               paintStatus(small,frame,time,art);
               if (!ctx.getImageData(0,0,240,213).data.some((x,i)=>i%4===3 && x>20)) throw Error(id+'/'+name);
+              if (name === 'read' || name === 'write') {
+                // 叠加高负载与低额度时，手和道具的实色像素应保持原色。
+                const prop = ctx.getImageData(0,0,240,213).data;
+                paintStatus(small,{...frame,darkness:.9,sweat:0,sweatIntensity:1},time,art);
+                const both = ctx.getImageData(0,0,240,213).data;
+                for (let i=3;i<prop.length;i+=4) {
+                  if (prop[i] === 255 && [1,2,3].some(d=>Math.abs(prop[i-d]-both[i-d])>2))
+                    throw Error(id+'/'+name+' 道具被阴影或汗珠覆盖');
+                }
+              }
               frames++;
               if (outfit.id==='white' && name===examples[col]) {
                 const x=col*212+9,y=row*206+5;
@@ -362,7 +378,7 @@ try {
       return {count,frames};
     });
     assert.equal(coverage.count,360);
-    assert.equal(coverage.frames,360*17);
+    assert.equal(coverage.frames,360*19);
     console.log('画风、发型及服装覆盖',coverage);
     if (target) await page.locator('#styles').screenshot({path:path.join(target,'styles.png')});
   }
@@ -424,7 +440,7 @@ try {
     const overlay = document.createElement('canvas');
     overlay.width=400; overlay.height=355;
     const ctx=overlay.getContext('2d',{willReadFrequently:true});
-    for (const name of ['computer','command','search']) {
+    for (const name of ['computer','command','search','read','write']) {
       const duration = DURATIONS[name];
       const cycle=new StatusCycle(0);
       const task={level:0,turns:[{id:1,since:0}]};
@@ -459,7 +475,7 @@ try {
     sheet.style.cssText = 'display:grid;grid-template-columns:repeat(3,300px);gap:12px;background:#16151e;padding:18px;width:960px';
     document.body.style.padding = '0';
     document.body.replaceChildren(sheet);
-    for (const [name,time] of Object.entries({sleep:2000,think:6600,idea:DURATIONS.think+600,sweat:2200,circles:2500,search:1300,command:1250,computer:1950,stopped:750,wink:650})) {
+    for (const [name,time] of Object.entries({read:1200,write:1200,sleep:2000,think:6600,idea:DURATIONS.think+600,sweat:2200,circles:2500,search:1300,command:1250,computer:1950,stopped:750,wink:650})) {
       const frame = name==='circles'?{darkness:.9}:previewFrame(name === 'idea' ? 'think' : name,time);
       if (name==='idea' && frame.pose?.name!=='idea') throw Error('思考预览未切换到灯泡');
       const box=document.createElement('div');

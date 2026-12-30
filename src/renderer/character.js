@@ -1,3 +1,4 @@
+import { WorkTransition } from '../shared/work-transition.js';
 import { paintStatus, paintCodeRain, statusClosure, winkClosure } from './status-art.js';
 import { prayerHandLayer } from './status-material.js';
 import { paintSummon, summonArt, SUMMON_TOP, SUMMON_WIDTH } from './status-summon.js';
@@ -188,7 +189,8 @@ character.append(helpers);
 const helpersBack = helpers.cloneNode();
 helpersBack.id = 'summon-back';
 character.prepend(helpersBack);
-let summonRequest, departing;
+let summonRequest;
+const workTransition = new WorkTransition();
 
 // 分身独立于原画命中区。异步加载只更新当前请求，换画风或中止后丢弃旧结果。
 function drawSummon(pose,now,width,still,strength) {
@@ -286,7 +288,7 @@ function syncShade() {
 
 function stopStatus(automatic = false) {
   clearTimeout(statusTimer);
-  departing = null;
+  workTransition.reset();
   hideSummon();
   codeRain.hidden = true;
   statusCanvas.hidden = true;
@@ -324,8 +326,10 @@ function syncStatus() {
     statusTimer = setTimeout(syncStatus, 250);
     return;
   }
-  const previous = statusCycle.pose;
-  const frame = statusCycle.tick(now, data, settings, !!layout.mail);
+  const target = statusCycle.tick(now, data, settings, !!layout.mail);
+  const still = settings.motion === false;
+  const transition = workTransition.frame(target.pose,now,still);
+  const frame = {...target,pose:transition.pose};
   // 闭眼和符号眼独占眼区。睁眼状态允许表情自然播完，任务的时间轴继续前进。
   if (idleFace && !acceptsFace(idleFace,frame.pose,null)) stopIdleFace();
   if (coversNaturalBlink(frame.pose) && eyes.expressionStarted !== null) {
@@ -333,17 +337,12 @@ function syncStatus() {
     eyes.paint();
   }
   if (frame.pose?.name === 'skill') void prepareReadingFonts();
-  const strength = statusStrength(), still = settings.motion === false;
+  const strength = statusStrength(), weight = strength * transition.weight;
   const summoning = frame.pose?.name==='summon';
-  // 法阵亮起时给前一个道具或思考留出 300 毫秒收尾，眼睑和代码雨一起淡出。
-  if (summoning && previous && previous!==frame.pose && !still) departing=previous;
-  if (!summoning || still || now-frame.pose.start>=300) departing=null;
-  const foreground = summoning ? departing : frame.pose;
-  // 召唤接替闭眼动作时，等前景淡出再恢复本体眨眼。
+  const foreground = summoning ? null : frame.pose;
   eyes.setBlinkBlocked(coversNaturalBlink(foreground));
-  const weight = departing ? strength*(1-(now-frame.pose.start)/300) : strength;
   statusClosed = statusClosure(foreground,now,still)*weight;
-  statusWink = winkClosure(frame.pose,now,still)*strength;
+  statusWink = winkClosure(frame.pose,now,still)*weight;
   followEyelids();
   statusBusy = Boolean(frame.pose || frame.sweat != null);
   // 停顿期间出现工作动作时只取消道具，不丢弃同一轮表情。
@@ -352,12 +351,14 @@ function syncStatus() {
     idleCycle.resetInterval();
   }
   statusCanvas.hidden = !statusBusy;
+  // 木板铜夹会经过下眼睑。跟随实际显示的道具切层，退场时也不让阴影染到前景。
+  statusCanvas.toggleAttribute('data-file-prop', foreground?.name === 'read' || foreground?.name === 'write');
   codeRain.hidden = foreground?.name !== 'command';
   if (!summoning && summonRequest) hideSummon();
   if (!statusCanvas.hidden) {
     const width = Math.ceil(layout.rect.width * devicePixelRatio * 2);
     const height = Math.ceil(layout.rect.height * devicePixelRatio * 2);
-    if (summoning) drawSummon(frame.pose,now,width,still,strength);
+    if (summoning) drawSummon(frame.pose,now,width,still,weight);
     if (statusCanvas.width !== width || statusCanvas.height !== height) {
       statusCanvas.width = width;
       statusCanvas.height = height;
@@ -372,7 +373,7 @@ function syncStatus() {
     paintStatus(statusCanvas, summoning ? {...frame, pose:foreground} : frame, now, {
       portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
       clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
-      flipped: flip.value < 0, still, strength, poseStrength:weight,
+      flipped: flip.value < 0, still, strength, poseStrength:weight, drop:transition.drop,
     });
   }
   const delay = statusBusy ? 33 : data.turns.length ? 250 : Infinity;

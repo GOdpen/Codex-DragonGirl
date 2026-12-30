@@ -28,7 +28,7 @@ test('三类信号的四种开关组合均保留可用通道',()=>{
       const settings={characterId:'dragon',statusSkill:skill,statusCommand:command};
       const enabled=new Set(enabledToolActions(settings));
       const options=new ToolActivity().read(end(item),300,enabled);
-      assert.equal(selectTool(options,n=>enabled.has(n),false),want);
+      assert.equal(selectTool(options,n=>enabled.has(n)),want);
       assert.equal(activityMode(settings),want?'tools':false);
       assert.equal(activityMode({...settings,characterId:'pack-1'}),false);
       assert.equal(activityMode({...settings,characterAsset:'custom.png'}),false);
@@ -39,28 +39,28 @@ test('三类信号的四种开关组合均保留可用通道',()=>{
 test('同批普通命令可升级一次，重复回执、过期回执和专属动作不被技能覆盖',()=>{
   const tools=new ToolActivity();
   assert.deepEqual(tools.read(begin('await tools.exec_command({cmd:"git status"})'),100),['command']);
-  assert.deepEqual(tools.read(end(guide),200),['skill','command']);
+  assert.deepEqual(tools.read(end(guide),200),['skill','read','command']);
   assert.deepEqual(tools.read(end(guide),300),[]);
   const batch=new ToolActivity();
   const options=batch.read(begin('await Promise.all([tools.exec_command(),tools.mcp__codex_apps__github_get_pr_info(),tools.web__run()])'),100);
-  assert.equal(selectTool(options,()=>true,false),'search');
-  assert.equal(selectTool(options,n=>n!=='search',false),'skill');
-  assert.equal(selectTool(['computer',...options],()=>true,false),'computer');
+  assert.equal(selectTool(options,()=>true),'search');
+  assert.equal(selectTool(options,n=>n!=='search'),'skill');
+  assert.equal(selectTool(['computer',...options],()=>true),'computer');
   assert.deepEqual(batch.read(end(plugin),250),[]);
   assert.deepEqual(new ToolActivity().read(end(plugin),6500),[]);
 });
 
-test('技能可接替命令，不续播，八秒结束，冷却期间命令可继续',()=>{
+test('技能可接替命令，同类续时后使用统一的五秒冷却',()=>{
   const settings={...STATUS_DEFAULTS,statusSkill:true,statusCommand:true,statusComputer:true};
   const cycle=new StatusCycle(0);
   const at=(time,actions)=>cycle.tick(time,{turns:[{id:1,since:0}],level:0,tool:{id:time+1,time,actions}},settings).pose;
   assert.equal(at(0,['command']).name,'command');
   assert.equal(at(100,['command','skill']).name,'skill');
-  assert.equal(at(5000,['skill','command']).end,8100);
-  assert.equal(at(8100,['skill','command']).name,'command');
-  assert.equal(at(38099,['skill']),null);
-  assert.equal(at(38100,['skill']).name,'skill');
-  assert.equal(at(38200,['computer']).name,'computer');
+  assert.equal(at(5000,['skill','command']).end,13000);
+  assert.equal(at(13000,['command']),null);
+  assert.equal(at(17999,['skill']),null);
+  assert.equal(at(18000,['skill']).name,'skill');
+  assert.equal(at(18200,['computer']).name,'computer');
 });
 
 test('同一轮在一次扫描中收到多条工具记录时按优先级选择，不把旧候选带到下一批',()=>{
@@ -71,10 +71,10 @@ test('同一轮在一次扫描中收到多条工具记录时按优先级选择�
     return petStatus(snapshot,{id:'a'},true,now).tool;
   };
   const tool = scan(400,[[100,'computer'],[200,'search'],[300,'skill','command'],[400,'command']]);
-  assert.equal(selectTool(tool.actions,()=>true,false),'computer');
-  assert.equal(selectTool(tool.actions,name=>name!=='computer',false),'search');
-  assert.equal(selectTool(tool.actions,name=>['skill','command'].includes(name),false),'skill');
-  assert.equal(selectTool(tool.actions,name=>name==='command',false),'command');
+  assert.equal(selectTool(tool.actions,()=>true),'computer');
+  assert.equal(selectTool(tool.actions,name=>name!=='computer'),'search');
+  assert.equal(selectTool(tool.actions,name=>['skill','command'].includes(name)),'skill');
+  assert.equal(selectTool(tool.actions,name=>name==='command'),'command');
   assert.deepEqual(scan(450,[[450,'command']]).actions,['command']);
   assert.deepEqual(scan(6000,[[600,'computer'],[5950,'skill']]).actions,['skill']);
 });

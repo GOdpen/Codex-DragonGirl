@@ -41,7 +41,7 @@ test('两种循环分开计数，跳过道具不影响表情，随机不推进�
 });
 
 test('循环表情可叠加睁眼工作状态，所有循环动作都保留自己的眼神',()=>{
-  for(const name of ['think','command','computer','search','summon','skill','idea']) {
+  for(const name of ['think','command','computer','search','summon','skill','read','write','idea']) {
     assert.ok(acceptsFace('heart',{name}));
     assert.ok(!acceptsFace('prayer',{name}));
   }
@@ -70,6 +70,13 @@ test('书名、翻页方向和技能菜单的时长独立',()=>{
   assert.deepEqual([.6,1.5,2.3].map(t=>menuFrame(t).row),[0,1,2]);
   assert.equal(menuFrame(3.3).submenu,true);
   assert.equal(menuFrame(DURATIONS.skill/1000).alpha,0);
+});
+
+test('技能续时后保持展开，按剩余时间收起', () => {
+  assert.equal(menuFrame(9, 4).alpha, 1);
+  assert.equal(menuFrame(9, 4).submenu, true);
+  assert.ok(Math.abs(menuFrame(12.8, .2).alpha - .5) < 1e-6);
+  assert.equal(menuFrame(13, 0).alpha, 0);
 });
 
 test('降智只用摸鱼小龙，盘旋一周后触额、退场，再恢复眼睛',()=>{

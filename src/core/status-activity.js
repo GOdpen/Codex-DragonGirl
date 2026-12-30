@@ -48,7 +48,7 @@ export class StatusActivity {
           // 同一主轮次在一次扫描中可能有多条工具记录。合并本批候选，交给桌宠按开关和冷却选择。
           const actions = row.tool?.id > beforeBatch
             ? [...new Set([...row.tool.actions, ...e.actions])] : e.actions;
-          row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions };
+          row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions, latest:e.actions };
         }
       }
       if (e.usage) {
@@ -90,7 +90,7 @@ export function petStatus(snapshot, instance, separate, now = Date.now()) {
   return {
     turns: rows.map(({ id, since, output, started }) => ({ id, since, output, started })),
     level: loadLevel(rows.length, samples),
-    tool: rows.map(r => r.tool).filter(Boolean).sort((a, b) => b.time - a.time)[0] ?? null,
+    tool: rows.map(r => r.tool).filter(Boolean).sort((a, b) => b.time - a.time || b.id - a.id)[0] ?? null,
     summon: rows.map(r => r.summon).filter(Boolean).sort((a,b)=>b.id-a.id)[0] ?? null,
     quota: statusQuota(instance, now),
   };

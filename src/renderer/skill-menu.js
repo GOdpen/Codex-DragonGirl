@@ -1,8 +1,8 @@
 // 独立的示意菜单，不解析或显示调用参数。使用屏幕方向绘制，人物翻转时文字不镜像。
-export function menuFrame(t){
+export function menuFrame(t, remaining = 8 - t){
   const clamp=n=>Math.max(0,Math.min(1,n)), smooth=n=>.5-.5*Math.cos(Math.PI*clamp(n));
   const row=smooth((t-1.03)/.22)+smooth((t-1.83)/.22);
-  return {row,submenu:t>=2.90,alpha:smooth(t/.28)*(1-smooth((t-7.6)/.4)),
+  return {row,submenu:t>=2.90,alpha:smooth(t/.28)*(smooth(remaining/.4)),
     enter:smooth((t-2.72)/.36),pulse:1+.03*Math.sin(Math.PI*clamp((t-2.44)/.3))};
 }
 // 接入时传入应用语言。中文变体共用中文，其余界面使用英文。
@@ -13,8 +13,8 @@ export const menuText={
   zh:[['输出','思考','技能','防御'],['编程开发','写作研究','设计创作','更多']],
   en:[['Output','Think','Skills','Defend'],['Coding','Writing','Design','More']]
 };
-export function drawMenu(c,t,brush,locale='zh-CN'){
-  const {row,submenu,alpha,enter,pulse}=menuFrame(t);
+export function drawMenu(c,t,brush,locale='zh-CN',remaining){
+  const {row,submenu,alpha,enter,pulse}=menuFrame(t,remaining);
   if(!alpha)return;
   const width=588,height=503, x=696,y=58;
   // 取已加载的角色画笔，画风切换时道具与角色同帧更新。

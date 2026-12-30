@@ -24,7 +24,7 @@ test('升级后默认关闭，禁用原表情、换角色或自定义图片都�
     assert.equal(normalizeSettings()[key],true);
     assert.equal(normalizeSettings({[key]:false})[key],false);
   }
-  assert.equal(Object.keys(STATUS_DEFAULTS).length,10);
+  assert.equal(Object.keys(STATUS_DEFAULTS).length,12);
   assert.equal(normalizeSettings().statusWink,false);
   assert.equal(statusEnabled(normalizeSettings({ statusSleep:true })),false);
   assert.equal(statusEnabled(normalizeSettings({ statusSleep:true, expressionsEnabled:false })),false);
@@ -299,15 +299,15 @@ test('静态识别并行、重复及同会话辅助函数，忽略注释、字�
   assert.deepEqual(predictActions('const rx=/a/g; await tools.web__run({})',cache),['search']);
   assert.deepEqual(predictActions('await Promise.all([tools.exec_command(),tools.web__run(),tools.exec_command()])',cache),['command','search']);
   assert.deepEqual(predictActions('store("f","async () => tools.mcp__github__read()")',cache),[]);
-  assert.deepEqual(predictActions('await eval(load("f"))()',cache),['command']);
+  assert.deepEqual(predictActions('await eval(load("f"))()',cache),['read','command']);
   assert.deepEqual(predictActions('await eval(load("f"))()',new Map()),[]);
   assert.deepEqual(predictActions('await tools.image_gen__imagegen();await tools.view_image()',cache),[]);
   assert.deepEqual(predictActions('/* tools.web__run() */',cache),[]);
   assert.deepEqual(predictActions('this is not JS',cache),[]);
 });
 
-test('放大镜仅用于网页搜索，本地检索在预判和完成时都归为命令', () => {
-  assert.equal(confirmedAction({type:'CommandExecution',parsed_cmd:[{type:'search'}]}),'command');
+test('放大镜仅用于网页搜索，本地检索归为读文件', () => {
+  assert.equal(confirmedAction({type:'CommandExecution',parsed_cmd:[{type:'search'}]}),'read');
   assert.equal(confirmedAction({type:'WebSearch'}),'search');
   assert.equal(confirmedAction({type:'Extension',kind:'web.search'}),'search');
   assert.equal(confirmedAction({type:'CommandExecution',parsed_cmd:{some:true}}),'command');
@@ -330,7 +330,7 @@ test('只开启网页搜索时，本地命令不显示也不抢占同批网页�
   assert.deepEqual(tools.read(end({type:'WebSearch'}),300,enabled),['search']);
   assert.deepEqual(tools.read(end({type:'WebSearch'}),400,enabled),[]);
   assert.deepEqual(new ToolActivity().read(end(command),200,enabled),[]);
-  assert.deepEqual(new ToolActivity().read(end(command),200),['command']);
+  assert.deepEqual(new ToolActivity().read(end(command),200),['read','command']);
   assert.deepEqual(tools.read(begin('await Promise.all([tools.exec_command(),tools.web__run()])'),500,enabled),['search']);
 });
 
@@ -357,7 +357,7 @@ test('移除十分钟瞌睡计时，原开关不会激活任务线程或在空�
 
 test('思考开始时只选一次姿势，下一轮可以切换睁眼与闭眼', () => {
   for (const first of [.24,.25]) {
-    const draws=[first,0,.49-first,0];
+    const draws=[first,.49-first];
     const cycle=new StatusCycle(0,()=>draws.shift());
     const closed=first<.25;
     for (const time of [3000,4000,10999]) {
@@ -407,13 +407,13 @@ test('普通思考不流汗，忙碌五秒后出汗，高负载持续越久汗�
   }
   assert.ok(high.tick(7500,busy,settings).sweatIntensity > medium.tick(7500,data,settings).sweatIntensity);
   assert.equal(high.tick(10000,busy,settings).sweat,null);
-  assert.equal(medium.tick(44999,data,settings).sweat,null);
-  assert.equal(medium.tick(45000,data,settings).sweat,45000);
-  assert.equal(high.tick(29999,busy,settings).sweat,null);
-  assert.equal(high.tick(30000,busy,settings).sweat,30000);
-  assert.equal(high.tick(32200,busy,settings).sweatIntensity,1);
-  assert.equal(high.tick(32300,busy,{...settings,statusSweat:false}).sweat,null);
-  assert.equal(high.tick(33000,empty,settings).sweat,null);
+  assert.equal(medium.tick(14999,data,settings).sweat,null);
+  assert.equal(medium.tick(15000,data,settings).sweat,15000);
+  assert.equal(high.tick(14999,busy,settings).sweat,null);
+  assert.equal(high.tick(15000,busy,settings).sweat,15000);
+  assert.equal(high.tick(17200,busy,settings).sweatIntensity,1);
+  assert.equal(high.tick(17300,busy,{...settings,statusSweat:false}).sweat,null);
+  assert.equal(high.tick(18000,empty,settings).sweat,null);
 });
 
 test('负载回落、任务切换和手动打断都不缩短两轮汗珠之间的休息时间', () => {
@@ -426,12 +426,12 @@ test('负载回落、任务切换和手动打断都不缩短两轮汗珠之间�
   const next={...busy,turns:[{id:2,since:9000}]};
   cycle.tick(9000,next,settings);
   assert.equal(cycle.tick(14000,next,settings).sweat,null);
-  assert.equal(cycle.tick(34999,next,settings).sweat,null);
-  assert.equal(cycle.tick(35000,next,settings).sweat,35000);
+  assert.equal(cycle.tick(14999,next,settings).sweat,null);
+  assert.equal(cycle.tick(15000,next,settings).sweat,15000);
 });
 
 test('汗珠与思考、灯泡、工具和召唤分身叠加，主动作切换不重置汗珠', () => {
-  for (const name of ['search','command','computer','summon','idea']) {
+  for (const name of ['search','read','write','skill','command','computer','summon','idea']) {
     const cycle=new StatusCycle(0,()=>0);
     cycle.tick(0,busy,settings);
     assert.equal(cycle.tick(3000,busy,settings).pose.name,'think');
@@ -453,7 +453,7 @@ test('汗珠与思考、灯泡、工具和召唤分身叠加，主动作切换�
 test('黑眼圈独立于临时表情，额度过期、恢复或无数据不显示', () => {
   for (const name of ['stopped','white-eyes','spiral-eyes','omurice'])
     assert.equal(masksQuotaShade(name),true);
-  for (const name of [null,'blink','happy','sad','heart','sweat','search','computer','think','sleep','prayer','command'])
+  for (const name of [null,'blink','happy','sad','heart','sweat','search','read','write','skill','computer','think','sleep','prayer','command'])
     assert.equal(masksQuotaShade(name),false);
   assert.deepEqual([100,50,30,15,5,0].map(remaining=>quotaDarkness({remaining},1)),[0,0,.4,.7,.9,1]);
   assert.equal(quotaDarkness({remaining:5,expires:50},50),0);
@@ -544,7 +544,7 @@ test('只关闭命令表情也会把新的工具选择发给任务线程', async
   await monitor.saveSettings(saved,{refreshUsage:false});
   const configs = messages.filter(m => m.type === 'configure');
   assert.equal(configs.length,1);
-  assert.deepEqual(configs[0].toolActions,['search','computer','skill']);
+  assert.deepEqual(configs[0].toolActions,['search','computer','skill','read','write']);
 });
 
 test('实际任务线程发出匿名状态快照，关闭时清空，任务结果照常派发', async t => {

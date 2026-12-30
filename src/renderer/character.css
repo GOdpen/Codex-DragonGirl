@@ -92,6 +92,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 #summon-back { z-index:-1; }
 .character[data-summoning][data-motion] { --glow-color:#c6a2ff; animation:complete-glow .85s ease-out; }
 #quota-shade { z-index: 3; opacity: 0; transition: opacity 400ms ease; }
+#status-art[data-file-prop] { z-index: 4; }
 #quota-shade[data-masked] { opacity: 0 !important; transition: none; }
 .eye-layer { position: absolute; pointer-events: none; }
 .eye-layer[hidden] { display: none; }

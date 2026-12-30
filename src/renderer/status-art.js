@@ -1,3 +1,4 @@
+import { fileRead, fileWrite } from './file-props.js';
 import { drawMenu } from './skill-menu.js';
 import { locale } from '../shared/i18n.js';
 import { statusBrush } from './status-material.js';
@@ -11,7 +12,7 @@ const clamp = n => Math.max(0, Math.min(1, n));
 
 // 将运动速度与停留时长分开。气泡、转圈和敲键等沿用原节奏，汗珠按整段时间分批滑落。
 const MOTION_MS = { sleep:8000, wink:DURATIONS.wink, think:3000, idea:2000, stopped:2300,
-  skill:1000, search:3000, command:3000, computer:4000, sweat:DURATIONS.sweat };
+  read:1000, write:1000, skill:1000, search:3000, command:3000, computer:4000, sweat:DURATIONS.sweat };
 
 // 道具续时只推迟淡出，运动相位仍从最初的起点连续计算。静态预览保留完整姿势。
 function opacity(name, start, now, pose, still) {
@@ -199,7 +200,7 @@ function command(c,t,{text,light},flipped) {
   c.textAlign='center';
   for (let i=0;i<3;i++) {
     const x = [-279,274,0][i], y=[35,47,-46][i] - Math.sin(t*9+i)*12;
-    const label=['> git','$ ls','MCP ▸'][i];
+    const label=['> git','$ npm','MCP ▸'][i];
     c.lineWidth=14;
     c.strokeStyle=text;
     c.strokeText(label,x,y);
@@ -290,7 +291,7 @@ function stopped(c,t,{shape,style,ink}) {
   }
 }
 
-const draw = { wink, stopped, sleep:bubble, think:dots, idea:bulb, command, computer:laptop, search:lens };
+const draw = { read:fileRead, write:fileWrite, wink, stopped, sleep:bubble, think:dots, idea:bulb, command, computer:laptop, search:lens };
 
 // 动作与原有祈祷共用眼睑和双手，但不会触发祷文、声音或窗口波纹。
 export function paintStatus(canvas, frame, now, art = {}) {
@@ -301,7 +302,7 @@ export function paintStatus(canvas, frame, now, art = {}) {
   const { pose, darkness } = frame;
   function layer(name,start,action) {
     if (start == null) return;
-    const t = art.still ? .45 : (now-start)/MOTION_MS[name];
+    const t = art.still ? (name === 'read' ? 1.1 : .45) : (now-start)/MOTION_MS[name];
     // 召唤接替道具时只淡出原姿势，负载特效保留自己的透明度。
     const strength = (action && art.poseStrength != null) ? art.poseStrength : (art.strength ?? 1);
     const alpha = opacity(name,start,now,action,art.still)*strength;
@@ -331,22 +332,29 @@ export function paintStatus(canvas, frame, now, art = {}) {
           right.height*2,eye.width,eye.height,eye.x,eye.y,eye.width,eye.height);
       }
     }
+    if (art.drop && ['command','read','write','computer','search','skill'].includes(name)) c.translate(0,art.drop);
     if (name === 'command' && art.hands) c.drawImage(art.hands,0,0,1330,1182);
     const brush = statusBrush(c,art.portrait);
     if (name === 'skill') {
       // 菜单和书名永远正向显示；角色翻转时仍固定在画面右上角。
       if (art.flipped) { c.translate(1330,0); c.scale(-1,1); }
-      drawMenu(c,art.still ? 3.5 : t,brush,locale);
+      // 续时只延长已展开的子菜单，最后 400 毫秒随实际结束时间淡出。
+      const remaining = art.still || action.end == null ? undefined
+        : Math.min(action.end-now, action.fadeStart == null ? Infinity : now-action.fadeStart)/1000;
+      drawMenu(c,art.still ? 3.5 : t,brush,locale,remaining);
     } else if (name === 'sweat') sweat(c,t,brush,frame.sweatIntensity ?? 1);
     else draw[name](c,t,brush,art.flipped);
     c.restore();
   }
-  if (pose) layer(pose.name,pose.start,pose);
+  // 读写道具在眼区前方，预览顺序与桌宠的独立画布一致。
+  const fileProp = pose?.name === 'read' || pose?.name === 'write';
+  if (pose && !fileProp) layer(pose.name,pose.start,pose);
   if (darkness > 0 && !masksQuotaShade(pose?.name)) {
     paintQuotaPreview(c,darkness,art.eyeShapes,{
       style:art.portrait?.dataset?.artStyle, closure:statusClosure(pose,now,art.still),
       slowClosure:true, wink:winkClosure(pose,now,art.still),
     });
   }
+  if (fileProp) layer(pose.name,pose.start,pose);
   layer('sweat',frame.sweat);
 }

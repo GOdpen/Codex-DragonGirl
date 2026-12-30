@@ -254,6 +254,13 @@ async function verifyLayout() {
     // 展开待机子项后检查其默认值和控件对齐，随后撤回草稿。
     const statusToggle = page.locator('#status-toggle');
     if (await statusToggle.getAttribute('aria-expanded') === 'false') await statusToggle.click();
+    assert.equal(await page.locator('#statusCooldown').isChecked(),true);
+    for (const id of ['statusRead','statusWrite']) {
+      const input = page.locator('#'+id);
+      assert.equal(await input.isChecked(),false);
+      await input.check();
+      await input.uncheck();
+    }
     await page.locator('#idle-face-cycle').check();
     assert.equal(await page.locator('#idle-face-frequency').inputValue(),'3');
     assert.equal(await page.locator('#idle-face-random').isChecked(),false);

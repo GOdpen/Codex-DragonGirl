@@ -163,6 +163,21 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
     heading.append(element('strong',group));
     container.append(heading);
     if (group === 'idle') container.append(form.querySelector('#idle-settings'));
+    if (group === 'rhythm') {
+      const row = element('div',null,'status-option');
+      const copy = element('div',null,'setting-copy');
+      const label = element('label','cooldown');
+      const help = element('p','cooldown-help');
+      const input = element('input',null,'switch');
+      input.type='checkbox';
+      input.name=input.id=label.htmlFor='statusCooldown';
+      input.setAttribute('role','switch');
+      help.id='statusCooldown-help';
+      input.setAttribute('aria-describedby',help.id);
+      copy.append(label,help);
+      row.append(copy,input);
+      container.append(row);
+    }
     for (const name of names) {
       const row = element('div',null,'status-option');
       const label = element('label',name);

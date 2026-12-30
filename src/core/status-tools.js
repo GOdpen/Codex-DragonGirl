@@ -1,3 +1,4 @@
+import { classify } from './file-action.js';
 import { skillSignal } from './skill-activity.js';
 import { parse } from 'acorn';
 
@@ -25,6 +26,7 @@ export class SpawnActivity {
 
 // 只保留动作类别。忽略工具参数、字符串中的示例以及未知条件分支。
 function toolAction(name) {
+  if (typeof name !== 'string') return;
   if (name === 'web__run') return 'search';
   if (name?.startsWith('mcp__cua_repl__')) return name === 'mcp__cua_repl__js' ? 'computer' : null;
   if (name === 'exec_command' || name?.startsWith('mcp__')) return 'command';
@@ -40,13 +42,21 @@ export function predictActions(source, helpers = new Map(), nested = false) {
   if (typeof source !== 'string' || source.length > 65536) return [];
   const actions = new Set(), locals = new Map(), visited = new Set();
   let budget = 24000;
-  function invoke(node) {
+  function invoke(node, args) {
     if (!node || visited.has(node)) return;
     visited.add(node);
     if (node.type === 'Identifier') invoke(locals.get(node.name));
     else if (node.type === 'MemberExpression' && named(node.object, 'tools')) {
       const name = property(node);
       const action = toolAction(name);
+      let file;
+      if (name === 'exec_command') {
+        const arg=args?.[0];
+        const cmd=arg?.type==='ObjectExpression' && arg.properties.find(p=>p.type==='Property' && (p.key?.name==='cmd' || literal(p.key)==='cmd'));
+        file=classify(literal(cmd?.value));
+      } else if (name === 'apply_patch') file='write';
+      else if (name?.startsWith('mcp__') && action==='command') file=classify(name.split('__').at(-1));
+      if (file==='read' || file==='write') actions.add(file);
       // 已知连接器可在调用时识别。保留普通 MCP 通道，让禁用技能时仍可退回。
       if (/^mcp__codex_apps__(github|gmail)[_.]/.test(name)) actions.add('skill');
       if (action) actions.add(action);
@@ -89,7 +99,7 @@ export function predictActions(source, helpers = new Map(), nested = false) {
           }
         }
       }
-      invoke(callee);
+      invoke(callee,node.arguments);
       if (callee.type === 'MemberExpression' && ['map','flatMap','forEach','then','reduce'].includes(property(callee)))
         invoke(node.arguments[0]);
     }
@@ -102,10 +112,15 @@ export function predictActions(source, helpers = new Map(), nested = false) {
 
 // 直接调用和完成事件只按结构化字段分类，网页工具与浏览器控制分开。
 export function confirmedAction(item) {
-  // parsed_cmd 的 search 也可能只是本地文本检索。与开始时一致，终端操作统一归为命令。
-  if (item?.type === 'CommandExecution') return 'command';
+  if (item?.type==='FileChange') return 'write';
+  if (item?.type==='CommandExecution') {
+    const kind=classify(item.command);
+    if (kind!=='command') return kind;
+    if (Array.isArray(item.parsed_cmd) && item.parsed_cmd.some(x=>['read','search','list_files'].includes(x?.type))) return 'read';
+    return 'command';
+  }
   if (item?.type === 'McpToolCall')
-    return item.server === 'cua_repl' ? (item.tool === 'js' ? 'computer' : null) : 'command';
+    return item.server === 'cua_repl' ? (item.tool === 'js' ? 'computer' : null) : classify(item.tool);
   if (item?.type === 'WebSearch' || (item?.type === 'Extension' && item.kind === 'web.search')) return 'search';
   return null;
 }
@@ -124,9 +139,21 @@ export class ToolActivity {
         const item = { ...p, type:'McpToolCall', server:p.namespace.slice(5), tool:p.name };
         return this.confirm(item,enabled);
       }
-      if (p.type !== 'custom_tool_call' || p.name !== 'exec') return [];
-      // 未开启的候选不占用本次调用的展示机会，后续可以补播真正启用的动作。
-      const actions = predictActions(p.input, this.helpers).filter(action => !enabled || enabled.has(action));
+      // 直接调用和嵌套 exec 共用去重记录。参数只在当前调用内解析。
+      let candidates;
+      if (p.type === 'function_call' && ['exec_command','shell','shell_command'].includes(p.name)) {
+        let args = p.arguments;
+        if (typeof args === 'string' && args.length <= 65536) {
+          try { args = JSON.parse(args); } catch { args = null; }
+        }
+        const kind = classify(args?.cmd ?? args?.command);
+        candidates = kind === 'command' ? [kind] : [kind, 'command'];
+      } else if (['custom_tool_call','function_call'].includes(p.type) && p.name === 'apply_patch') {
+        candidates = ['write'];
+      } else if (p.type === 'custom_tool_call' && p.name === 'exec') {
+        candidates = predictActions(p.input, this.helpers);
+      } else return [];
+      const actions = candidates.filter(action => !enabled || enabled.has(action));
       this.calls.push({ time, played: actions });
       if (this.calls.length > 32) this.calls.shift();
       return actions;
@@ -138,7 +165,9 @@ export class ToolActivity {
     if (time - (call?.time ?? p.started_at_ms ?? time) > 5000) return [];
     if (call) {
       // 允许成功读取技能、确认插件的回执将普通命令升级一次；不抢浏览器和网页搜索。
-      if (call.played.length && !(actions.includes('skill') && call.played.every(a => a === 'command'))) return [];
+      const upgrade=actions.includes('skill') && call.played.every(a=>['read','write','command'].includes(a))
+        || actions.some(a=>a==='read'||a==='write') && call.played.every(a=>a==='command');
+      if (call.played.length && !upgrade) return [];
       call.played = actions;
     }
     return actions;
@@ -148,7 +177,9 @@ export class ToolActivity {
   confirm(item,enabled) {
     const base = confirmedAction(item);
     if (!base) return [];
-    const actions = base === 'command' && skillSignal(item) ? ['skill',base] : [base];
+    const actions = [base];
+    if ((base==='read'||base==='write') && item.type!=='FileChange') actions.push('command');
+    if (actions.includes('command') && skillSignal(item)) actions.unshift('skill');
     return actions.filter(name => !enabled || enabled.has(name));
   }
 }
