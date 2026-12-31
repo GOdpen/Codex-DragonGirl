@@ -3,31 +3,62 @@ name: 三端桌面专项验收
 # 候选版本和正式安装包按同一提交并行验收，也可从 Actions 手动选择已推送的分支。
 on:
   workflow_dispatch:
-  push:
-    branches: ['codex/release-v*']
+    inputs:
+      target:
+        description: 选择独立桌面和分组，默认全量
+        type: choice
+        default: all
+        options:
+          - all
+          - windows-2022/core
+          - windows-2022/interaction
+          - windows-2022/characters
+          - windows-2022/plugins
+          - macos-15/core
+          - macos-15/interaction
+          - macos-26/characters
+          - macos-26/plugins
+          - ubuntu-24.04/all
+      cases:
+        description: 仅补验指定组中的用例，名称用空格分隔，留空运行整组
+        type: string
+        default: ''
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
+  # 只有独立手动入口能缩小范围。联合候选不声明输入，固定获得完整的九个分组。
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - id: select
+        name: 确认系统、分组与补验范围
+        env:
+          TARGET: ${{ inputs.target }}
+          CASES: ${{ inputs.cases }}
+        run: |
+          node --input-type=module - <<'JS' >> "$GITHUB_OUTPUT"
+          import { desktopPlan } from './scripts/desktop-plan.mjs';
+          const matrix = desktopPlan(process.env.TARGET, process.env.CASES);
+          console.log('matrix=' + JSON.stringify(matrix));
+          JS
   desktop:
+    needs: plan
     strategy:
       fail-fast: false
       matrix:
-        # 各组独占桌面，按失败组重跑。覆盖最低支持版本与新版 macOS，避免某一项阻塞整轮。
-        runner: [windows-2022]
-        group: [core, interaction, characters, plugins]
-        include:
-          - runner: macos-15
-            group: core
-          - runner: macos-15
-            group: interaction
-          - runner: macos-26
-            group: characters
-          - runner: macos-26
-            group: plugins
-          - runner: ubuntu-24.04
-            group: all
+        include: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      DG_VERIFY_CASES: ${{ matrix.cases }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
@@ -65,7 +96,7 @@ jobs:
         if: runner.os != 'Linux'
         run: npm run build:native
       - name: 验证升级后继续使用原有数据
-        if: matrix.group == 'core' || matrix.group == 'all'
+        if: matrix.cases == '' && (matrix.group == 'core' || matrix.group == 'all')
         run: npm run test:upgrade
       - name: 运行当前平台的桌面验收
         if: runner.os == 'Windows'

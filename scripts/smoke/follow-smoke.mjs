@@ -22,8 +22,8 @@ const children = [];
 let application, serial = 0, ids;
 
 // 等待实际窗口与桥接状态，窗口动画和层级同步均不能靠固定延时假定完成。
-async function until(check, message) {
-  const deadline = Date.now() + 20000;
+async function until(check, message, timeout = 20000) {
+  const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
     const result = await check();
     if (result) return result;
@@ -704,6 +704,18 @@ try {
     return offsets;
   });
   const glideOrigin = (await companionState()).character;
+  // 静止时原生桥只需每 120ms 读取一次。单测冷启动和回程，两次位移均不计入连续跟随帧数。
+  if (isMac) {
+    for (const [command, offset] of [['glide-left', -12], ['glide-return', 0]]) {
+      const start = Date.now();
+      await send(host, command);
+      await until(async () => {
+        const point = (await companionState()).character;
+        return point.x === glideOrigin.x + offset && point.y === glideOrigin.y;
+      }, '从静止切换到连续移动时角色未贴合宿主', 1000);
+      console.log(command, '宿主与角色对齐用时', Date.now() - start);
+    }
+  }
   // macOS 读取实际窗口位置并统计往返更新，Windows 继续统计请求的不同位置。
   await application.evaluate((_, isMac) => {
     const window = globalThis.__dragonGirlApp.companion.windows.get('character');

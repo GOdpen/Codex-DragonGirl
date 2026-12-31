@@ -9,6 +9,9 @@ permissions:
   contents: read
 
 jobs:
+  # 将桌面工作流作为同一次候选的必要条件，各系统只运行一次相同输入的基础测试和升级。
+  desktop:
+    uses: ./.github/workflows/desktop-tests.yml
   # 所有平台使用已签署的正式目录，构建机仅保存公钥和可公开下载的文件。
   plugins:
     name: 校验线上插件与生产签名
@@ -42,19 +45,22 @@ jobs:
     uses: ./.github/workflows/windows.yml
     with:
       shared_plugins: true
+      shared_checks: true
   linux:
     needs: plugins
     uses: ./.github/workflows/linux.yml
     with:
       shared_plugins: true
+      shared_checks: true
   macos:
     needs: plugins
     uses: ./.github/workflows/macos.yml
     with:
       shared_plugins: true
+      shared_checks: true
   assemble:
     name: 核对并汇总六个安装包
-    needs: [windows, linux, macos]
+    needs: [desktop, windows, linux, macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

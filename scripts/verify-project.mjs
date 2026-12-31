@@ -54,8 +54,15 @@ if (process.platform === 'darwin') plugins.push(['sidebar-snow', ['scripts/smoke
 // 未知或平台不支持的分组须明确报错，防止空跑被当作通过。
 const groups = { core, interaction, characters, plugins };
 const selection = process.argv[2] ?? 'all';
-const suite = selection === 'all' ? Object.values(groups).flat() : groups[selection];
-if (!Array.isArray(suite) || !suite.length) throw Error('无效的桌面验收分组 ' + selection);
+const group = selection === 'all' ? Object.values(groups).flat() : groups[selection];
+if (!Array.isArray(group) || !group.length) throw Error('无效的桌面验收分组 ' + selection);
+
+// 定向补验只在给出明确名称时生效。空项、未知项、重复项或跨组请求均不得通过。
+const requested = process.argv.slice(3);
+// 手动入口只传入已筛选的名称，再与本平台本组的真实用例逐一核对。参数绝不作为命令执行。
+if (process.env.DG_VERIFY_CASES) requested.push(...process.env.DG_VERIFY_CASES.split(' '));
+const suite = requested.length ? group.filter(([name]) => requested.includes(name)) : group;
+if (requested.length && suite.length !== requested.length) throw Error('无效的桌面补验项 ' + requested.join(','));
 
 // 桌面检查串行运行，避免测试窗口互抢焦点；独立检查失败后仍继续收集其他结果。
 async function verify(name, args) {
@@ -85,7 +92,7 @@ for (const [name, args] of suite) {
   results.push(await verify(name, args));
   passed = results.length === suite.length && results.every((result) => result.passed);
   await fs.writeFile(path.join(artifacts, 'verification.json'), JSON.stringify({
-    passed, platform: process.platform, selection, expected: suite.length, results,
+    passed, platform: process.platform, selection, requested, fullGroup: !requested.length, expected: suite.length, results,
   }, null, 2));
 }
 console.log(`项目检查${passed ? '全部通过' : '存在失败'}：${results.filter((result) => result.passed).length} / ${results.length}，日志位于 .artifacts/project-audit/。`);
