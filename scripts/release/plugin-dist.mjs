@@ -84,6 +84,14 @@ export async function buildFiles(folder) {
   } else if (await fs.stat(path.join(plugin, 'view')).then(stat => stat.isDirectory(), () => false)) {
     kind = 'view';
     await collect(files, path.join(plugin, 'view'), 'view/', /\.(js|css|html|json|png|webp|wav|mp3)$/);
+    // 渲染库及其完整许可只进入小屋的隔离包，不向主程序注册依赖。
+    if (folder === 'room') {
+      // 主程序与小屋共用探头动效。隔离页自行携带样式和小图，无需访问宿主文件。
+      files.set('view/room-loading.css', await fs.readFile(path.join(root, 'src/renderer/room-loading.css')));
+      const engine = 'view/vendor/three.module.min.js';
+      const license = await fs.readFile(path.join(plugin, 'LICENSE-three.txt'), 'utf8');
+      files.set(engine, Buffer.concat([Buffer.from('/*\n' + license + '\n*/\n'), files.get(engine)]));
+    }
   }
   return { files, kind, manifest };
 }
@@ -163,11 +171,13 @@ export async function buildDistribution() {
     .filter(item => item.isDirectory()).map(item => item.name).sort()) {
     const input = await buildFiles(folder);
     // 冰层存档必须配合新版的旧档检查和隐藏视图初始化，旧客户端继续使用原签名包。
-    const pkg = signedPackage(key, input, folder === 'match3' ? '1.10.7' : '1.10.6');
+    // 小屋入口从 1.10.8 开始提供，旧客户端仍按原有范围选择其它插件。
+    const minimum = folder === 'room' ? '1.10.8' : folder === 'match3' ? '1.10.7' : '1.10.6';
+    const pkg = signedPackage(key, input, minimum);
     packages.push(pkg);
     // 角色与陪伴配置共用头像。功能插件提供预先压缩的封面，不把完整安装资源放入目录。
     const role = CHARACTERS.slice(1).find(item => item.id === folder);
-    const thumbnail = role ? input.files.get(role.avatar)
+    const thumbnail = role ? input.files.get(role.avatar) : folder === 'room' ? input.files.get(input.manifest.icon)
       : await fs.readFile(path.join(root, 'plugins', folder, 'thumbnail.webp')).catch(error => {
         if (error.code !== 'ENOENT') throw error;
       });

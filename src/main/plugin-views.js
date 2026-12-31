@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { t, locale } from '../shared/i18n.js';
 import { resolveDashboardTheme } from '../shared/dashboard-theme.js';
 import { MATCH3_ID } from '../shared/plugins.js';
+import { ROOM_ID } from '../core/official-plugins.js';
 import { pluginDigest } from '../core/official-channel.js';
 
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -203,11 +204,16 @@ export class PluginViews {
   }
 
   // 实例身份由绑定的 WebContents 决定，调用方没有指定其他编号或路径的能力。
-  async launch(pkg, item, probe, save = item?.state?.save ?? null) {
+  async launch(pkg, item, probe, save = item?.state?.save ?? null, initialBounds) {
     if (!pkg.view || !pkg.entry) throw Error(t('plugins.badSignature'));
     const handle = { ...isolatedView(pkg.view), id: pkg.manifest.id, save, item, probe };
     const { wc, url, id } = handle;
     const ready = Promise.withResolvers();
+    // 安装试运行的生命周期独立于导航。只有用户实际打开的视图允许被切页取消。
+    if (!probe) {
+      handle.cancel = () => ready.reject(Error(t('plugins.launchFailed')));
+      this.pending = handle;
+    }
     // 主文档异常可能不会传给隔离的预加载脚本。只报告启动失败，不根据报错正文决定存档处理。
     const failed = () => ready.reject(Error(t('plugins.launchFailed') + ' ' + id));
     const initializationError = ({ level, message, frame }) => {
@@ -251,12 +257,16 @@ export class PluginViews {
     const startRendering = () => wc.setBackgroundThrottling(false);
     wc.once('dom-ready', startRendering);
     try {
+      // 预先设置真实尺寸，避免在零尺寸下先创建一次离屏纹理和错误比例的相机。
+      if (initialBounds) handle.view.setBounds(initialBounds);
       await Promise.all([wc.loadURL(url), ready.promise]);
       return handle;
     } catch (error) {
       this.dispose(handle);
       throw error;
     } finally {
+      if (this.pending === handle) this.pending = null;
+      delete handle.cancel;
       clearTimeout(timer);
       wc.off('dom-ready', startRendering);
       // 挂到管理窗口之前恢复原策略，最小化和切换桌面后仍由系统正常节流。
@@ -271,19 +281,30 @@ export class PluginViews {
     if (!win || !item?.pkg.view || !item.state.enabled) throw Error(t('plugins.badPackage'));
     this.close();
     const serial = this.serial;
-    const current = await this.launch(item.pkg, item, false);
+    const x = Math.max(0, Math.round(bounds?.x) || 0);
+    const y = Math.max(0, Math.round(bounds?.y) || 0);
+    // 首帧和窗口大小变化共用同一套逻辑像素边界。
+    const contentBounds = () => {
+      const [width, height] = win.getContentSize();
+      return { x, y, width: Math.max(1, width - x), height: Math.max(1, height - y) };
+    };
+    let current;
+    try {
+      current = await this.launch(item.pkg, item, false, undefined, contentBounds());
+    } catch (error) {
+      // 主动取消不是启动失败，不向用户后来打开的页面发送过时的错误。
+      if (serial !== this.serial || win.isDestroyed()) return false;
+      throw error;
+    }
     if (serial !== this.serial || win.isDestroyed() || this.store.items.get(id) !== item || !item.state.enabled) {
       this.dispose(current);
       return false;
     }
     this.active = current;
-    const x = Math.max(0, Math.round(bounds?.x) || 0);
-    const y = Math.max(0, Math.round(bounds?.y) || 0);
     // 管理页和原生视图都按窗口内容区域的逻辑像素布局。
     current.fit = () => {
       if (win.isDestroyed()) return;
-      const [width, height] = win.getContentSize();
-      current.view.setBounds({ x, y, width: Math.max(1, width - x), height: Math.max(1, height - y) });
+      current.view.setBounds(contentBounds());
     };
     current.parent = win;
     win.contentView.addChildView(current.view);
@@ -291,6 +312,8 @@ export class PluginViews {
     current.fit();
     current.wc.focus();
     this.sync();
+    // 挂载后通知加载页。侧栏已在点击时切换，随后由关闭事件恢复列表。
+    if (id === ROOM_ID) this.dashboard.plugins.refresh();
     return true;
   }
 
@@ -314,6 +337,8 @@ export class PluginViews {
   // 对局期间推迟的更新在当前视图关闭后重新检查。
   close() {
     this.serial = (this.serial ?? 0) + 1;
+    // 取消初始化会进入 launch 的统一释放路径，无需等图形加载或超时。
+    this.pending?.cancel();
     const current = this.active;
     if (!current) return;
     this.active = null;

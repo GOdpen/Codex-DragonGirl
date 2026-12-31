@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "official.room",
+  "version": "1.5.4",
+  "author": "Codex DragonGirl",
+  "name": {
+    "zh-CN": "龙娘小屋",
+    "zh-TW": "龍娘小屋",
+    "zh-HK": "龍娘小屋",
+    "en-US": "Dragon Home",
+    "ja-JP": "ドラゴン娘の家",
+    "ko-KR": "용소녀의 집"
+  },
+  "description": {
+    "zh-CN": "龙娘大型模拟养成游戏",
+    "zh-HK": "龍娘大型模擬養成遊戲",
+    "zh-TW": "龍娘大型模擬養成遊戲",
+    "en-US": "A full-scale life sim where you raise DragonGirl",
+    "ja-JP": "ドラゴン娘の大型育成シミュレーションゲーム",
+    "ko-KR": "용소녀 대형 육성 시뮬레이션 게임"
+  },
+  "icon": "assets/room.webp"
+}

@@ -1,0 +1,356 @@
+import { artStand, cups } from './contact.js';
+import { pieces, itemById, entrance } from '../layout.js';
+import { office, grand, writing } from './keys.js';
+import { sleeper, bedSide } from './movement.js';
+import { distance, point, offset } from './routes.js';
+
+// 每一类都对应具体动作。主物和附属小件一起响应，例如餐边柜的咖啡机、床头灯和桌面的键盘。
+const gestures = {
+  bed: 'sleep',
+  bedside: 'lamp',
+  wardrobe: 'fold',
+  bench: 'sit',
+  plant: 'water',
+  desk: 'type',
+  officeSeat: 'type',
+  shelf: 'read',
+  console: 'coffee',
+  table: 'dine',
+  chair: 'dine',
+  rug: 'stretch',
+  sofa: 'relax',
+  tea: 'sip',
+  stool: 'sit',
+  loungeSeat: 'readSeat',
+  lamp: 'lamp',
+  record: 'listen',
+  deckChair: 'sunbathe',
+  deckTable: 'sip',
+  blossom: 'smell',
+  scope: 'stars',
+  swing: 'sway',
+  citrus: 'pick',
+  lantern: 'light',
+  fern: 'water',
+  pouf: 'sit',
+  patioMat: 'stretch',
+  dumbbells: 'curl',
+  weights: 'press',
+  treadmill: 'run',
+  bike: 'cycle',
+  yoga: 'yoga',
+  gymBench: 'towel',
+  locker: 'fold',
+  guestBed: 'sleep',
+  nightBooks: 'read',
+  suitcase: 'pack',
+  guestMat: 'stretch',
+  poolTable: 'billiards',
+  cues: 'chalk',
+  bar: 'mix',
+  barSeat: 'barDrink',
+  vessel: 'polish',
+  library: 'read',
+  ladder: 'reach',
+  writing: 'write',
+  studyChair: 'write',
+  arcLamp: 'lamp',
+  globe: 'spin',
+  piano: 'play',
+  pianoSeat: 'play',
+  musicRug: 'dance',
+  easel: 'paint',
+  planter: 'rake',
+  maple: 'leaves',
+  outdoorSofa: 'relax',
+  roundTable: 'sip',
+  chaise: 'recline',
+};
+// 固定物也能点。尺寸对应实体的拾取盒；最后两个坐标是人能站的位置，避免把角色放在画框或玻璃内。
+const fixed = [
+  ['basin', 1, 'wash', -0.91, 0.68, -5.23, 1.18, 0.89, 0.69, -0.91, -4.52],
+  ['bathMirror', 1, 'mirror', -0.89, 1.82, -5.53, 1.22, 1.04, 0.15, -0.91, -4.48],
+  ['shower', 1, 'shower', 0.72, 1.17, -4.87, 1.39, 2.24, 1.45, 0.199, -3.77],
+  ['toilet', 1, 'flush', -1.1, 0.47, -2.77, 0.84, 0.95, 0.56, -0.38, -2.8],
+  ['washer', 1, 'laundry', 0.93, 0.61, -2.37, 0.83, 1.24, 0.85, 0.14, -2.36],
+  // 落在露台原有栏杆的内侧，夹具不占旧布局可摆放的地面。
+  ['clothesline', 1, 'airClothes', -0.734, 0.722, 7.499, 1.364, 0.481, 0.154, -0.734, 7.161],
+  ['dryTowels', 1, 'towel', -1.44, 0.72, -3.68, 0.18, 0.79, 0.99, -1.06, -3.68],
+  ['bathMat', 1, 'stretch', 0.22, 0.054, -2.96, 1.06, 0.075, 0.7, 0.04, -3.05],
+  ['hallCabinet', 1, 'keys', 10.68, 0.38, 1.8, 1.74, 0.87, 0.51, 10.68, 1.15],
+  ['slippers', 1, 'shoes', 10.5, 0.07, 1.37, 0.82, 0.12, 0.32, 10.39, 1.03],
+  ['umbrella', 1, 'umbrella', 9.47, 0.51, 1.75, 0.39, 1.06, 0.41, 9.77, 1.23],
+  ['foyerSeat', 1, 'waitSeat', 11.72, 0.28, -2.91, 0.47, 0.59, 1.49, 11.077, -2.84],
+  ['liftPlant', 1, 'water', 9.54, 0.48, -4.43, 0.57, 0.94, 0.55, 10.1, -4.33],
+  ['lift', 1, 'out', 10.63, 1.29, -5.476, 2.46, 2.6, 0.19, 10.57, -4.78],
+  ['corridorLightL', 1, 'lamp', 11.85, 1.62, -4.31, 0.31, 0.97, 0.24, 11.27, -4.21],
+  ['corridorLightR', 1, 'lamp', 11.85, 1.62, -1.53, 0.31, 0.97, 0.24, 11.28, -1.55],
+  ['frontDesk', 1, 'notes', 1.69, 1.67, -3.64, 0.33, 1.07, 1.96, 2.12, -3.64],
+  ['bedArt', 1, 'art', -4.88, 2.13, -5.42, 1.84, 0.98, 0.14, -3.08, -4.12],
+  ['bedMat', 1, 'stretch', -4.86, 0.031, -3.34, 3.41, 0.046, 2.49, -6.27, -2.7],
+  ['loungeArt', 1, 'art', 3.08, 1.98, -1.02, 1.84, 1.14, 0.193, 1.1, -0.13],
+  ['diningArt', 1, 'art', -7.75, 1.98, 1.2, 0.19, 1.29, 2.28, -6.47, 1.21],
+  ['diningLight', 1, 'lamp', -4.37, 2.28, 1.18, 1.98, 0.73, 0.51, -2.73, 1.18],
+  ['potWest', 1, 'water', -7.2, 0.45, 7.29, 1.35, 0.96, 0.54, -6.11, 7.04],
+  ['potEast', 1, 'water', 8.35, 0.46, 7.29, 1.65, 0.98, 0.54, 8.63, 6.61],
+  ['lightsWest', 1, 'light', -7.83, 0.92, 5.65, 0.115, 0.5, 3.95, -7.37, 5.16],
+  ['lightsEast', 1, 'light', 9.13, 0.92, 5.65, 0.115, 0.5, 3.95, 8.71, 5.12],
+  ['guestArt', 2, 'art', 1.54, 2.11, -5.43, 1.78, 0.91, 0.18, 2.99, -3.68],
+  ['gymMirror', 2, 'mirror', -4.64, 1.55, -5.49, 6.27, 2.68, 0.18, -5.67, -4.42],
+  ['guestClock', 2, 'watch', -1.518, 2.38, -5.025, 0.112, 0.72, 0.72, -1.985, -4.928],
+  ['gymArt', 2, 'art', -1.23, 1.7, -3.92, 0.13, 0.99, 1.59, -0.64, -3.69],
+  ['billiardArt', 2, 'art', 1.35, 1.71, -0.75, 1.95, 1.02, 0.16, 1.42, -0.19],
+  ['billiardLights', 2, 'lamp', 1.54, 2.43, 1.39, 2.54, 0.81, 0.62, 3.78, 1.12],
+  ['libraryArt', 3, 'art', -0.98, 1.76, -3.25, 0.16, 1.33, 1.38, -0.65, -3.59],
+  ['libraryLight', 3, 'lamp', -4.52, 2.74, -5.41, 6.5, 0.35, 0.22, -4.45, -4.51],
+  ['planterWest', 3, 'water', -7.31, 0.49, 3.24, 1, 0.96, 0.52, -7.31, 2.55],
+  ['planterEast', 3, 'water', 8.13, 0.49, 3.28, 1.89, 0.99, 0.52, 7.61, 2.56],
+];
+// 窗帘与玻璃按各自所在的墙识别，剖开近墙后不再拦截点击。
+for (const [level, x, z, w, turn] of [
+  [1, -7.9, -3.408, 4.486, 1],
+  [1, 3.99, -5.65, 4.98, 0],
+  [2, 3.925, 3.65, 10.55, 2],
+  [3, -7.9, -2.97, 5.36, 1],
+  [3, 2.684, -5.65, 7.588, 0],
+]) {
+  const origin = { x, z, yaw: (turn * Math.PI) / 2 };
+  for (const side of [-1, 1]) {
+    const c = offset(origin, (w / 2 - 0.31) * side, 0.155);
+    const stance = offset(origin, (w / 2 - 0.59) * side, 0.78);
+    fixed.push([
+      'curtain' + level + turn + side,
+      level,
+      'curtain',
+      c.x,
+      1.53,
+      c.z,
+      turn === 1 ? 0.33 : 0.71,
+      2.95,
+      turn === 1 ? 0.71 : 0.33,
+      stance.x,
+      stance.z,
+    ]);
+  }
+}
+// 独立可拾取范围与正常家具列表并列，不在存档中伪造新家具。
+export const fittings = fixed.map(([id, level, action, x, y, z, w, h, d, a, b]) => ({
+  id,
+  level,
+  action,
+  x,
+  y,
+  z,
+  w,
+  h,
+  d,
+  a,
+  b,
+}));
+const fitted = new Map(fittings.map((f) => [f.id, f]));
+const hall = new Set(['foyerSeat', 'liftPlant', 'lift', 'corridorLightL', 'corridorLightR']);
+export const allStations = [...pieces.map((p) => p.id), ...fitted.keys()];
+// 每组同一时间只能由一位角色使用。桌、椅、琴凳的目标使用同一把椅子预留。
+const pairs = {
+  desk: 'officeSeat',
+  grand: 'stoolGrand',
+  studyTable: 'studyChair',
+  table: 'seatB',
+  bar: 'barA',
+};
+const heights = {
+  bench: 0.4895,
+  pouf: 0.442,
+  chair: 0.518,
+  officeSeat: 0.518,
+  stool: 0.451,
+  sofa: 0.599,
+  loungeSeat: 0.599,
+  deckChair: 0.47,
+  swing: 0.866,
+  gymBench: 0.445,
+  barSeat: 0.827,
+  studyChair: 0.649,
+  pianoSeat: 0.625,
+  outdoorSofa: 0.574,
+};
+// 小屋大多数物件可以从几侧触碰，坐具优先正面或侧面，避开背板和前面的桌子。
+function pick(grid, origin, locations) {
+  let best,
+    score = Infinity;
+  for (const [i, candidate] of locations.entries()) {
+    const p = grid.nearest(candidate, 1.12);
+    if (!p) continue;
+    const diff = distance(candidate, p) + i * 0.041 + Math.min(1.4, grid.costAt(p) - 1) * 0.027;
+    if (diff < score) {
+      best = p;
+      score = diff;
+    }
+  }
+  return best ?? grid.nearest(origin);
+}
+// 绑定到实际布局，路线和动画共享座面位置。玩家保存过的家具按当前方向重新计算。
+export function stations(layout, navigator) {
+  const cache = new Map();
+  // 在站姿落脚点和坐姿目标之间保留完整入座动作，不能瞬间吸附至坐垫。
+  function build(id) {
+    const fixed = fitted.get(id);
+    const source = itemById.get(id);
+    if (!fixed && !source) return null;
+    const level = fixed?.level ?? source.level,
+      grid = navigator.grid(level);
+    const slot = pairs[id] ?? id;
+    const p = itemById.get(slot);
+    const [x, z, r] = p ? layout[slot] : [fixed.x, fixed.z, 0];
+    const yaw = (r * Math.PI) / 2;
+    const center = { ...point(x, z, level), yaw };
+    const action = fixed?.action ?? gestures[source.kind];
+    if (!action) throw Error('未登记的互动 ' + id);
+    const kind = p?.kind ?? id;
+    const s = { id, slot, center, kind, level, action, yaw, clip: 'Idle', height: 0 };
+    // 物件自身坐标下的偏移。
+    const at = (right, forward) => offset(center, right, forward);
+    // 站在家具旁，转向实际触点。
+    function stand(access, look = center) {
+      s.access = access;
+      s.goal = access;
+      s.yaw = Math.atan2(look.x - access.x, look.z - access.z);
+    }
+    // 调整入口，不改变椅子实际位置。
+    function settle(access, goal, height, angle = yaw, clip = 'Bench') {
+      Object.assign(s, { access, goal, height, yaw: angle, clip });
+    }
+    if (fixed) {
+      const target = point(fixed.a, fixed.b, level);
+      s.hall = hall.has(id);
+      stand(s.hall ? target : grid.nearest(target));
+      if (id === 'foyerSeat') settle(target, center, 0.55, -Math.PI / 2);
+      if (id === 'shower') {
+        s.goal = point(0.78, -4.8, 1, 0.096);
+        s.yaw = Math.PI;
+        s.via = point(0.199, -4.65, 1, 0.096);
+      }
+    } else if (heights[kind]) {
+      const sofa = ['sofa', 'loungeSeat', 'outdoorSofa', 'swing'].includes(kind);
+      const front = p.d / 2 + 0.365,
+        side = p.w / 2 + 0.348;
+      let goals = [at(0, front), at(side, 0.11), at(-side, 0.11), at(0, -front)];
+      let sit = at(0, sofa ? 0.298 : 0.082),
+        angle = yaw;
+      if (kind === 'sofa') {
+        // 起坐从靠左的空位进入，避开茶几与右侧披毯。
+        goals = [at(-0.8, 0.825), at(-1.06, 0.935), at(0.44, 0.816)];
+        sit = at(-0.58, 0.351);
+      } else if (kind === 'outdoorSofa') {
+        goals = [at(0.93, 0.87), at(-0.89, 0.855), at(0.04, 0.786)];
+        sit = at(0.755, 0.305);
+      } else if (kind === 'studyChair' || kind === 'officeSeat' || kind === 'chair' || kind === 'pianoSeat') {
+        goals = [at(side, 0.061), at(-side, 0.061), at(0, front), at(0, -front)];
+        if (kind === 'officeSeat') sit = at(0, office.seat);
+        if (kind === 'pianoSeat') {
+          angle = yaw + Math.PI;
+          sit = at(-0.07, -grand.seat);
+        }
+        if (kind === 'studyChair') sit = at(0, writing.seat);
+      } else if (kind === 'barSeat') {
+        angle = yaw + Math.PI;
+        sit = at(0, -0.055);
+      } else if (kind === 'deckChair') sit = at(0, 0.306);
+      else if (kind === 'swing') sit = at(0, 0.336);
+      else if (kind === 'gymBench') sit = at(0.036, 0.143);
+      const access = pick(grid, center, goals);
+      if (kind === 'stool' || kind === 'pouf') angle = Math.atan2(access.x - x, access.z - z);
+      settle(access, sit, heights[kind], angle, sofa ? 'Sofa' : 'Bench');
+    } else if (action === 'run') {
+      settle(pick(grid, center, [at(0, 1.415), at(0.86, 0.74)]), at(0, 0.17), 0.196, yaw + Math.PI, 'Walk');
+    } else if (action === 'press') {
+      settle(
+        pick(grid, center, [at(0, 1.403), at(0.65, 1.114), at(-0.65, 1.114)]),
+        at(0, 0.37),
+        0.607,
+        yaw,
+        'Lie',
+      );
+    } else if (action === 'cycle') {
+      settle(
+        pick(grid, center, [at(0.756, 0.29), at(-0.756, 0.29), at(0, 1.125)]),
+        at(0, 0.262),
+        0.632,
+        yaw + Math.PI,
+        'Bike',
+      );
+    } else if (action === 'curl') {
+      stand(pick(grid, center, [at(0.1, 0.88), at(-0.48, 0.86)]));
+      s.yaw = yaw;
+    } else if (action === 'sleep' || action === 'recline') {
+      const side = p.w / 2 + 0.362;
+      const entry = pick(grid, center, [at(side, 0.094), at(-side, 0.094), at(0, p.d * 0.5 + 0.31)]);
+      const bed = action === 'sleep';
+      settle(
+        entry,
+        bed ? at(bedSide(entry, center) * sleeper.x, sleeper.z) : at(0, 0.325),
+        bed ? sleeper.height : 0.504,
+        yaw,
+        'Lie',
+      );
+    } else if (action === 'reach') {
+      stand(pick(grid, center, [at(0, 0.753)]));
+      s.goal = at(0, 0.286);
+      s.yaw = yaw + Math.PI;
+    } else if (action === 'stars') {
+      stand(pick(grid, center, [offset(center, 0, -0.771, yaw + 0.43)]));
+      // 镜筒偏向露台外侧，目镜对准角色右眼，双脚仍落在三脚架外。
+      s.yaw = yaw + 0.43;
+      s.goal = offset(center, 0.103, -0.705, s.yaw);
+    } else if (['yoga', 'stretch', 'dance'].includes(action)) {
+      const target = grid.nearest(
+        at(0, action === 'yoga' ? -0.052 : 0.048),
+        Infinity,
+        (q) => grid.costAt(q) < 1.27,
+      );
+      stand(target ?? grid.nearest(center));
+      s.yaw = yaw;
+      if (action !== 'dance') s.clip = 'Floor';
+    } else {
+      const d = p.d / 2 + 0.361,
+        w = p.w / 2 + 0.361;
+      const locations = [at(0, d), at(-p.w * 0.306, d), at(p.w * 0.306, d), at(w, 0), at(-w, 0), at(0, -d)];
+      if (kind === 'easel') locations.unshift(at(0, 0.576));
+      if (kind === 'poolTable') locations.unshift(at(-1.276, d));
+      if (kind === 'cues' || kind === 'bar') locations.unshift(at(0.04, d));
+      const contact = pick(grid, center, locations);
+      const rx = (contact.x - x) * Math.cos(yaw) - (contact.z - z) * Math.sin(yaw),
+        rz = (contact.z - z) * Math.cos(yaw) + (contact.x - x) * Math.sin(yaw);
+      stand(
+        contact,
+        at(Math.max(-p.w * 0.47, Math.min(p.w * 0.47, rx)), Math.max(-p.d * 0.47, Math.min(p.d * 0.47, rz))),
+      );
+    }
+    // 保留原本可达的接近点，站定后的精细动作则对准实际的机器、桌沿或颜料。
+    if (Object.hasOwn(cups, kind)) {
+      const cup = cups[kind];
+      s.cup = cup;
+      s.goal = at(cup.x, cup.z + cup.reach + cup.pull);
+      s.height = cup.stand;
+      s.yaw = yaw + Math.PI;
+    }
+    if (kind === 'easel') {
+      s.goal = at(artStand.x, artStand.z);
+      s.height = artStand.rise;
+      s.yaw = yaw + Math.PI;
+    }
+    if (s.action === 'billiards') {
+      const white = at(-0.403, 0.594);
+      s.yaw = Math.atan2(white.x - s.access.x, white.z - s.access.z);
+    }
+    // 公开走廊先经过门外中轴，存档中只记录站点编号。
+    if (s.hall) s.outside = point(...entrance.waiting);
+    return s;
+  }
+  // 路线与动作各引用一份只读站点，避免重复生成路径网。
+  function find(id) {
+    if (!cache.has(id)) cache.set(id, build(id));
+    return cache.get(id);
+  }
+  return find;
+}

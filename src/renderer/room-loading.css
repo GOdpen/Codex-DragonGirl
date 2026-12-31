@@ -1,0 +1,127 @@
+.room-wait {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 16px;
+  font-size: 14px;
+  line-height: 1.45;
+  font-weight: 500;
+  letter-spacing: .02em;
+  text-align: center;
+}
+.room-peek {
+  position: relative;
+  width: 156px;
+  max-width: 100%;
+  height: 74px;
+  user-select: none;
+  pointer-events: none;
+}
+.room-peek-portrait {
+  position: absolute;
+  inset: 0 0 5px;
+  overflow: hidden;
+  display: grid;
+  justify-content: center;
+  align-items: end;
+}
+.room-peek-portrait i {
+  display: block;
+  position: relative;
+  bottom: -6.5px;
+  width: 78px;
+  aspect-ratio: 1330 / 1182;
+  background: var(--peek-face) center / 100% 100% no-repeat;
+  animation: room-peep 1.64s ease-in-out infinite alternate;
+}
+.room-peek-portrait i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--peek-blink) center / 100% 100% no-repeat;
+  opacity: 0;
+  animation: room-blink 3.42s linear infinite;
+}
+.room-peek-portrait::before,
+.room-peek-portrait::after {
+  content: "";
+  position: absolute;
+  top: 30px;
+  left: 21px;
+  width: 10px;
+  height: 12px;
+  background: var(--peek-star);
+  clip-path: polygon(50% 0, 61% 36%, 100% 50%, 61% 64%, 50% 100%, 39% 64%, 0 50%, 39% 36%);
+  animation: room-twinkle 1.01s ease-in-out infinite alternate;
+}
+.room-peek-portrait::after {
+  top: 16px;
+  left: auto;
+  right: 26px;
+  width: 8px;
+  height: 10px;
+  animation-delay: -.8s;
+}
+.room-peek-track {
+  position: absolute;
+  inset: auto 0 0;
+  height: 5px;
+  border-radius: 5px;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--peek-rail);
+}
+.room-peek-track::before {
+  content: "";
+  display: block;
+  width: 45%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--peek-color);
+  transform: translateX(57%);
+  animation: room-sweep 1.22s ease-in-out -.46s infinite alternate;
+}
+.room-peek::before,
+.room-peek::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  bottom: 2px;
+  left: calc(50% - 25px);
+  width: 11px;
+  height: 8.5px;
+  border-radius: 8px 8px 6px 6px;
+  background: #fff0e0;
+  border: 1.25px solid #453962;
+  box-sizing: border-box;
+  transform: rotate(-9deg);
+}
+.room-peek::after {
+  left: calc(50% + 14px);
+  transform: rotate(9deg);
+}
+@keyframes room-sweep {
+  from { transform: translateX(-5%); }
+  to { transform: translateX(127%); }
+}
+@keyframes room-peep {
+  from { transform: translateY(2px); }
+  to { transform: translateY(-3px); }
+}
+@keyframes room-blink {
+  0%, 79%, 84.7%, 100% { opacity: 0; }
+  80%, 83.5% { opacity: 1; }
+}
+@keyframes room-twinkle {
+  from { opacity: .32; transform: scale(.72); }
+  to { opacity: 1; transform: scale(1.06); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-peek-portrait i,
+  .room-peek-portrait i::after,
+  .room-peek-portrait::before,
+  .room-peek-portrait::after,
+  .room-peek-track::before {
+    animation: none;
+  }
+}

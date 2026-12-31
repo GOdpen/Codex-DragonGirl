@@ -65,8 +65,20 @@ test('所有桌面命令和独立 Electron 验收入口都先检查测试环境'
   const targets = new Set(['scripts/smoke/startup-service-smoke.mjs', 'scripts/smoke/native-harness.mjs',
     'scripts/tools/native-preview.mjs']);
   for (const [name, command] of Object.entries(scripts)) {
+    // 小屋和消消乐只允许使用静音的无界面内核，不能改成有界面回退或 Electron。
+    if (['test:room:headless', 'test:match3:headless'].includes(name)) {
+      const file = 'scripts/smoke/' + name.split(':')[1] + '-headless.mjs';
+      assert.equal(command, 'node ' + file);
+      const source = await fs.readFile(new URL('../../' + file, import.meta.url), 'utf8');
+      assert.match(source, /if \(process\.env\.PWDEBUG\)/);
+      assert.match(source, /chromium\.launch\(\{\s*headless:\s*true/);
+      assert.match(source, /--mute-audio/);
+      assert.match(source, /--disable-audio-output/);
+      assert.doesNotMatch(source, /headless:\s*false|\b_electron\b|\.launchPersistentContext\(/);
+      continue;
+    }
     if (!/^(test|verify):/.test(name) ||
-      ['test:quiet', 'test:isolated', 'test:upgrade', 'test:match3:headless', 'verify:package'].includes(name)) continue;
+      ['test:quiet', 'test:isolated', 'test:upgrade', 'verify:package'].includes(name)) continue;
     const target = /node (scripts\/[^ ]+\.mjs)/.exec(command)?.[1];
     assert.ok(target, name);
     if (target !== 'scripts/require-test-desktop.mjs') targets.add(target);
