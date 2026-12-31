@@ -1,6 +1,7 @@
 import * as T from './vendor/three.module.min.js';
 import { random } from './materials.js';
 import { atmosphere, architectureSkin } from './atmosphere.js';
+import { indexScenery } from './interaction/pick-static.js';
 
 const streetY = -55.65;
 const concrete = '#aab4bf',
@@ -81,6 +82,7 @@ function cityParts(scene, sky) {
       style[i * 2 + 1] = seed;
     }
     geometry.setAttribute('style', new T.InstancedBufferAttribute(style, 2));
+    indexScenery(geom);
     geom.frustumCulled = false;
     geom.renderOrder = 24;
     scene.add(geom);

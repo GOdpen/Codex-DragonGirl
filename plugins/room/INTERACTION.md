@@ -19,7 +19,10 @@
 
 - 画布持有指针捕获。地图地名牌沿用原地标操作。主键直接按中可见模型才进入 `actorGestures.begin`，否则保留原门、楼梯、家具和路线处理。松手、长按确认都复核身份，候选移出后不会改点身后的物件。角色双击绕过原聚焦和开关门逻辑。
 - `move` 累计 5 CSS 像素后交给原镜头。近景目标的头部例外，首帧送 `stroke` 意图，之后传相对起点的位移。第二根手指切回原缩放路径。只有触屏静止 450 毫秒由 `hold` 结算一次。鼠标按住不会入镜，无拖动松手按单击处理。连点按同一 ID 与 350 毫秒间隔计数。
-- 悬停不额外拾取人物。同一帧、坐标和近景 ID 复用上次结果。按活动范围排除远处角色，首次遇到普通蒙皮网格时缓存每根骨骼影响顶点的绑定姿势包围盒。后续按当前骨骼矩阵更新包围盒，筛中者才按真实变形三角形取最近交点。带位置形变通道的网格重新计算边界。
+- 悬停不额外拾取人物，每帧只检查最后一处鼠标位置。按下、松开和长按确认仍立即检查。同一帧、坐标和近景 ID 复用上次结果，跨帧不沿用上一姿态的命中。
+- [人物拾取](view/interaction/pick-skin.js) 按连续的 96 个三角形分段，记录各段受各骨骼影响的顶点范围，包含相对形变通道的位移。生活模型在工作线程内准备并移交缓冲，眼睛和脸在装配表情后补齐。没有工作线程时由主线程在挂载阶段准备。图鉴不建立分区。
+- 粗筛按当前骨骼矩阵变换各段包围盒。精测使用当前姿势的真实顶点，同一网格单次求交只计算一次共享顶点。非常规材质和超出区间的形变回退到原生拾取。[静态遮挡](view/interaction/pick-static.js)将窗外街景按每 32 个实例分组，大型普通网格按每 128 个三角形分段。只检查可能挡在镜头和角色之间的候选。动态车船继续走原路径。
+- 角色回应使用场景已有的动态层，不单独要求背景重绘。镜头移动、开门和光照变化仍按原逻辑更新。小屋失焦但仍可见时，普通动态帧按约 30 Hz 更新，完整重绘和前台操作不受限。隐藏时停止绘制。
 - 仅找到人物交点后，才检查更近的静态与动态遮挡。城市实例按批次包围球过滤。透明材料允许点穿，其他角色按最近交点竞争。新增模型请核对 `actorPart` 中的真实网格名称、头骨局部脸颊范围和人物粗筛半径。远处的细小部位没有额外放大的命中区。
 
 ## 滚轮、近景与跟随
@@ -68,7 +71,7 @@
 
 ```powershell
 npm.cmd run check
-node --test --test-concurrency=1 tests/plugins/room-follow.test.js tests/plugins/room-special-eyes.test.js
+node --test --test-concurrency=1 tests/plugins/room-follow.test.js tests/plugins/room-special-eyes.test.js tests/plugins/room-picking.test.js
 node --test --test-concurrency=1 tests/plugins/room-camera.test.js tests/plugins/room-interaction.test.js tests/plugins/room-emotion.test.js tests/plugins/room-reactions.test.js tests/plugins/room-moving.test.js tests/plugins/room-bubbles.test.js
 npm.cmd run test:room:headless -- follow
 npm.cmd run test:room:headless -- interaction

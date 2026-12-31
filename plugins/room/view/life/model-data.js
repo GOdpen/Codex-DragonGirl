@@ -1,7 +1,8 @@
 import * as T from '../vendor/three.module.min.js';
+import { indexSkin, skinBounds } from '../interaction/pick-skin.js';
 
 // 九套伙伴模型共用一种骨骼、变形目标和顶点色格式。传递底层缓冲，不把数十万浮点数转为 JSON。
-export function packModel(model) {
+export function packModel(model, picking = false) {
   const buffers = new Set(),
     meshes = [];
   // 顶点、索引、变形和动画轨道可以共享同一底层数组。
@@ -39,6 +40,8 @@ export function packModel(model) {
     for (const [k, a] of Object.entries(geometry.morphAttributes)) morph[k] = a.map(attribute);
     meshes.push({
       ...transform(child),
+      // Face 和 Eyes 在装配表情后才有最终的形变通道。图鉴只展示，不准备拾取数据。
+      picking: picking && child.name !== 'Face' && child.name !== 'Eyes' ? send(skinBounds(geometry)) : null,
       attrs: attributes,
       morph,
       index: attribute(geometry.index),
@@ -117,6 +120,7 @@ export function unpackModel(packet) {
     for (const [k, attrs] of Object.entries(record.morph)) g.morphAttributes[k] = attrs.map(attribute);
     g.morphTargetsRelative = record.relative;
     g.setIndex(attribute(record.index));
+    if (record.picking) indexSkin(g, record.picking);
     const mesh = apply(new T.SkinnedMesh(g, material), record);
     mesh.bind(skeleton, new T.Matrix4().fromArray(record.bind));
     mesh.castShadow = record.cast;

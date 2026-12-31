@@ -16,6 +16,7 @@ import { altitude } from './home.js';
 import { doorbell } from './doorbell.js';
 import { furnitureHit, clearPortrait } from './hit.js';
 import { pickActor } from '../interaction/input.js';
+import { preparePicking } from '../interaction/pick-skin.js';
 import { interactionContext } from '../interaction/controller.js';
 
 // Three.js 只跳过显式 false。单层按人物实际踩着的楼层筛选，不能让空的 step 变成可渲染的 null。
@@ -89,12 +90,13 @@ export function residents(scene, layout, initial, ui) {
     // 角色完成前可能已经进店或离队，队列和挂载时都要确认身份。
     const wanted = () =>
       !disposed && !actors.has(id) && (attendant() === id || people().some((p) => p.id === id));
-    const actor = await makeActor(id, id === hero ? 0.54 : 0.445, wanted);
+    const actor = await makeActor(id, id === hero ? 0.54 : 0.445, wanted, { picking: true });
     if (!actor || !wanted()) {
       actor?.dispose();
       return;
     }
     const rig = characterRig(actor);
+    preparePicking(actor.model);
     const shadow = scene.kit.shade(ensemble, 0, 0.011, 0, 1.179, 0.746, 0.751);
     const label = document.createElement('span');
     label.className = 'person-pin';

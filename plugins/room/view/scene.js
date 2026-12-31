@@ -276,6 +276,12 @@ export function createScene(canvas, initial, project) {
   function tick(now) {
     frame = 0;
     if (disposed || !visible || document.hidden || renderer.getContext().isContextLost()) return;
+    // 切到别的窗口但小屋仍在屏幕上时，动态层约每秒更新 30 次。保留上次实际绘制时间，
+    // 下一次按真实时间差推进生活。前台操作、切景、缩放和显式重绘不等这一拍。
+    if (!fullFrame && lastTick && now - lastTick < 1000 / 30 - 0.5 && !document.hasFocus()) {
+      if (canPlay()) schedule();
+      return;
+    }
     if (canPlay()) {
       advancing = true;
       try {

@@ -61,6 +61,7 @@ const prefs = readPrefs(initial.settings), gestures = actorGestures(), wheels = 
 let controller, closeup, unbindPrefs, selector;
 let lostTarget = false;
 let actorClick = false, firstActorClick = false, blurred = !document.hasFocus();
+let hoverFrame = 0, hoverX, hoverY;
 // 键盘与拖动共用当前场景相机。切换、返回与点击家具不改变生活进度。
 const input = cameraInput({
   // 首次按下接管位置，包括尚未完成的跟随缓动。
@@ -104,8 +105,8 @@ function respond(intent) {
   const ctx = life.context(intent.id);
   if (!ctx) return;
   if (intent.kind === 'hold') enterCloseup(ctx);
+  // 居民已在逐帧更新。表情、动作和气泡只改变动态层，镜头移动由镜头自己请求背景重绘。
   controller.accept(intent, ctx);
-  scene.request();
 }
 // 退出近景时清空手势，重新开始计算闲置时间。
 function leaveCloseup(reason) {
@@ -337,6 +338,7 @@ function stopWheel() {
   scene.active.lens.cancelWheel();
 }
 function cancel(keepIdle = false) {
+  cancelHover();
   stopWheel();
   selector?.close();
   input.reset(keepIdle);
@@ -363,13 +365,23 @@ function target(x, y) {
 }
 // 悬停只改变可点击指针和地图地标的显示优先级，不生成家具、门和楼梯的浮动文字。
 function hover(via) {
-  delete canvas.dataset.action;
-  delete canvas.dataset.stair;
   if (place === 'map') travel.highlight(via);
-  if (!via) return;
-  if (typeof via === 'number' || (typeof via === 'string' && via.startsWith('villa-')))
-    canvas.dataset.stair = String(via);
-  else canvas.dataset.action = via;
+  const stair = typeof via === 'number' || (typeof via === 'string' && via.startsWith('villa-'));
+  const key = stair ? 'stair' : 'action', other = stair ? 'action' : 'stair';
+  if (canvas.dataset[other] !== undefined) delete canvas.dataset[other];
+  if (!via) {
+    if (canvas.dataset[key] !== undefined) delete canvas.dataset[key];
+  } else if (canvas.dataset[key] !== String(via)) canvas.dataset[key] = via;
+}
+// 触控板或高回报率鼠标一帧内可能送来多次移动。悬停只用最后一点，正式按下仍立即精测。
+function cancelHover() {
+  if (hoverFrame) cancelAnimationFrame(hoverFrame);
+  hoverFrame = 0;
+}
+function showHover() {
+  hoverFrame = 0;
+  if (!disposed && mounted && !drag && !trip && !unavailable && visible && !document.hidden && !ui.open)
+    hover(target(hoverX, hoverY));
 }
 // 将点选地标交给行走系统，与点击实体建筑使用同一条路径。
 function direct(via, x, y) {
@@ -382,6 +394,7 @@ function direct(via, x, y) {
 }
 // 按下时只记录手势，松开后才区分右键取消与拖动镜头。
 function down(e) {
+  cancelHover();
   tappedDoor = false;
   actorClick = false;
   clearTimeout(pendingCommand);
@@ -421,13 +434,19 @@ function down(e) {
     via: pan || actor ? null : (pin ?? target(x, y)),
     travel: 0,
   };
+  // 按下可能早于这一帧的悬停回调，双击门和楼梯必须读到按下位置的状态。
+  if (!pan && !actor && !pin && e.pointerType === 'mouse') hover(drag.via);
 }
 // 拖动后退出自动跟随。普通地图拖动平移，室内拖动环绕。
 function slide(e) {
   const x = e.clientX,
     y = e.clientY;
   if (!drag) {
-    if (!unavailable && !trip && mounted && e.pointerType === 'mouse') hover(target(x, y));
+    if (!unavailable && !trip && mounted && e.pointerType === 'mouse') {
+      hoverX = x;
+      hoverY = y;
+      if (!hoverFrame) hoverFrame = requestAnimationFrame(showHover);
+    }
     return;
   }
   if (!contacts.has(e.pointerId)) return;
@@ -464,7 +483,6 @@ function up(e) {
     return;
   }
   drag = null;
-  scene.request();
   const x = e.clientX, y = e.clientY;
   const result = gestures.release(x, y, performance.now(), actorAt);
   if (result) {
@@ -472,6 +490,7 @@ function up(e) {
     if (result.stroke) controller.endStroke(performance.now());
     return;
   }
+  scene.request();
   // 只有完整的右键单击能取消。拖动、双指操作、失焦与丢失捕获仍只控制镜头。
   if (gesture.travel >= dragThreshold) return;
   if (gesture.right) {
@@ -642,6 +661,7 @@ function bind() {
   };
   canvas.onpointerdown = down;
   canvas.onpointermove = slide;
+  canvas.onpointerleave = cancelHover;
   canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = up;
   // 右键拖动由相机处理，不弹出浏览器菜单。
   canvas.oncontextmenu = (e) => e.preventDefault();
