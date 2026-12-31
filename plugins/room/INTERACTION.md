@@ -36,11 +36,17 @@
 | 事件 | 处理 |
 | --- | --- |
 | 近景向外滚过下界、右键单击或 Esc | `exit('manual')` 恢复同一场景进入前的相机快照及原跟随开关。子页面优先返回。普通视角 Esc 有手势时取消，无手势则沿用 `back()`，在住宅根页面会关闭小屋。 |
-| 定位或前台闲置 30 秒 | `exit('locate')` 解除近景上限，重新跟随龙娘。由 `residents.locate(true)` 保留一次 `returnHero`，到达龙娘所在场景和楼层后由 `followLead` 消费。常规倍率室内 2.32、街区 2.27，玩家另行接管会清除待定位标记。 |
-| 失焦、隐藏、弹窗 | 取消输入及回应，静音。保留有效近景，恢复后复查目标并重新开始闲置计时。 |
-| 切层、切换场景 | 在切换前退出近景和失效旧目标，清除旧相机局部限制，不向新场景写入旧快照。 |
+| 定位、选人或前台闲置 30 秒 | `exit('locate')` 放弃近景快照。选人用常规构图，定位与闲置则选回龙娘。目标变化、目标离场或退出近景时调用 `residents.locate(true)`，保留一次 `returnHero` 到目标所在场景和楼层，由 `followLead` 消费。常规倍率室内 2.32、街区 2.27。原本就在普通视角观察龙娘时保留原定位距离。 |
+| 失焦、隐藏、设置等子页面 | 取消输入及回应，静音。保留有效近景，恢复后复查目标并重新开始闲置计时。 |
+| 切层、切换场景 | 清除近景及旧交互对象，不向新场景写入旧快照。保留仍在场的跟随对象。 |
 
 沿用 [cameraInput.frame](view/life/camera-input.js) 的单调时钟。方向键操作、按住角色、抚摸、加载或错误恢复时不触发闲置定位。画布 `data-reaction` 与 `data-closeup` 分别标示当前回应者和近景目标，只用于观测，不持久化。
+
+## 跟随选择器
+
+- [followMenu](view/life/follow-menu.js) 展开后用 `life.followCandidates()` 更新名单。原生对话框阻止点击透传，打开期间镜头和闲置计时让位，生活仍然推进。按钮的 `data-target` 是所选身份，`data-tracking` 是是否跟随。定位键的 `aria-pressed` 仅在跟随龙娘时为真。
+- [followTargets](view/life/follow-target.js) 按角色顺序取队伍、当前地图行人和实际当班店员。预加载、是否在屏幕上、是否有模型缓存均不能决定在场身份。选人先由 `life.selectFollow(id)` 复核，再调用 `life.following(true)` 和 `life.locate(true)`。跨地点复用 `go(place, true)`，不下达出行或互动指令，选择不入存档。
+- 手动调镜头只解除跟随。原输入计时器只在跟随龙娘时免于闲置回归，镜头追踪和自动换层不算玩家输入。居民层确认离场后先回到龙娘身份并暂停跟随，`onFollowLost` 放弃旧快照恢复权，等手势结束及前台可用再定位。调用时重新同步居民层的跟随开关，避免页面已选回龙娘而镜头停在原地。
 
 ## 大地图回应与气泡
 
@@ -62,12 +68,16 @@
 
 ```powershell
 npm.cmd run check
+node --test --test-concurrency=1 tests/plugins/room-follow.test.js tests/plugins/room-special-eyes.test.js
 node --test --test-concurrency=1 tests/plugins/room-camera.test.js tests/plugins/room-interaction.test.js tests/plugins/room-emotion.test.js tests/plugins/room-reactions.test.js tests/plugins/room-moving.test.js tests/plugins/room-bubbles.test.js
+npm.cmd run test:room:headless -- follow
 npm.cmd run test:room:headless -- interaction
 npm.cmd run test:room:headless -- camera
 ```
 
 在软件渲染较慢的设备上，可分别运行 `npm run test:room:headless -- interaction-input` 和 `npm run test:room:headless -- interaction-locales`。前者检查手势、近景、闲置、设置写入和静音，后者用相同的存档与偏好检查六语窄窗及地图回眸。完整的 `interaction` 仍会连续执行这两组。
+
+[跟随专项](../../scripts/smoke/room-follow.mjs) 在关闭互动的测试页检查六语 320 像素窄窗、访客跨层、市场交班、失焦与闲置回归、地图行人和同行者切换。跨过下班时间时按住右键，放手后须实际回到住宅。眼神的几何与时序见[行为说明](INTERACTION-BEHAVIOR.md)。
 
 [镜头测试](../../tests/plugins/room-camera.test.js) 在 1200×800 画布的 (810,430) 点输入同帧连续和往返滚动，检查重投影、反向接管、减弱动态效果和近景退镜边界。[互动测试](../../tests/plugins/room-interaction.test.js) 覆盖九套真实模型、遮挡、各地点准入、移动中抚摸、镜头快照、偏好回退及地图双人交叉。地点准入测试使用统一透视场景。
 

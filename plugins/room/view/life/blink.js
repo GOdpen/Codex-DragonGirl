@@ -1,4 +1,5 @@
 import { roster } from './roster.js';
+import { dailyEyes } from './daily-eyes.js';
 
 // 步态、坐姿和衣摆仍取原剪辑。眨眼只读连续秒数，角色间错开，掉帧、停步或读档不用补播。
 const cycle = 34;
@@ -19,12 +20,16 @@ export function blinkAt(id, seconds) {
   return 0;
 }
 
-// 每个模型只找一次眼睛。按表情名覆盖动作用的闭眼通道，其余变形和原始资产保持原样。
+// 图鉴和生活共用日常表情。先结算闭眼，只有剩余睁眼权重可以用于日常校正。
 export function eyelidsFor(actor) {
   const eyes = actor.model.getObjectByName('Eyes');
   const index = eyes?.morphTargetDictionary?.Blink;
+  const daily = dailyEyes(actor);
   // 睡眠或眯眼时保留姿势给出的闭合程度，自然眨眼只能让眼睛再合拢。
   return (id, seconds, rest = 0) => {
-    if (index !== undefined) eyes.morphTargetInfluences[index] = Math.max(rest, blinkAt(id, seconds));
+    if (index === undefined) return;
+    const blink = Math.max(rest, blinkAt(id, seconds));
+    eyes.morphTargetInfluences[index] = blink;
+    daily?.(1 - blink);
   };
 }

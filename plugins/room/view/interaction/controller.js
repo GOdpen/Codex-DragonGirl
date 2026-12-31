@@ -243,6 +243,13 @@ export function createController({ emotion, sound } = {}) {
       if (audible && response.soundKey) sound?.play(serial, response.soundKey);
     }
     track = kind === 'stroke' ? moveStroke(null, at, intent.dx ?? 0, intent.dy ?? 0) : null;
+    // 连点间隔与同人判定沿用画布手势。星光和摸头只占本轮剩余时间，不延长回应或暂停。
+    if (id === hero && !round.brief && !ctx.brief && !ctx.limits.sleep) {
+      if (kind === 'stroke' && intent.part === 'head')
+        round.eyes = { kind: 'heart', start: at, end: round.end };
+      else if (same && kind === 'tap' && count === 2)
+        round.eyes = { kind: 'star', start: at, end: Math.min(round.end, at + 2000) };
+    }
     return round;
   }
   // 更新抚摸轨迹，忽略松手后的迟到事件。
@@ -251,7 +258,9 @@ export function createController({ emotion, sound } = {}) {
   }
   // 松手后延续短暂的回正动作。
   function endStroke(now) {
-    if (track && !track.released) track = moveStroke(track, now, 0, 0, true);
+    if (!track || track.released) return;
+    track = moveStroke(track, now, 0, 0, true);
+    if (round.eyes?.kind === 'heart') round.eyes.release = now;
   }
   // 回收已结束的回应，角色换场或换班时立即取消。
   function tick(now, ctx) {
@@ -275,6 +284,14 @@ export function createController({ emotion, sound } = {}) {
           smooth(sample.age / 0.22) * smooth(sample.left / 0.31);
       }
       return sample;
+    }
+    const eyes = round.eyes;
+    if (eyes && now < eyes.end && !ctx.brief && !ctx.limits.sleep) {
+      // 松手时冻结亮起进度，跟随头部回正淡出。长按越过收势也不能让符号重新出现。
+      const t = Math.min(now, eyes.release ?? now);
+      const release = eyes.release == null ? 1 : smooth(1 - (now - eyes.release) / 320);
+      const weight = smooth((t - eyes.start) / 180) * smooth((eyes.end - now) / 500) * release;
+      if (weight > 0) sample.specialEyes = { kind: eyes.kind, weight };
     }
     const stopped = hold?.round === round && hold.stopped != null &&
       hold.mode === ctx.pause && hold.angle != null;

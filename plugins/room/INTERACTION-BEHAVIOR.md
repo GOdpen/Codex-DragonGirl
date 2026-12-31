@@ -69,6 +69,10 @@ mood.clear();
 
 [motion.js](view/interaction/motion.js) 中 `sampleReaction(round, now, stroke, limits)` 计算动作和表情权重。原 [express](view/life/emotion.js) 分流至 `applyMotion(rig, sample)`，同一帧只进入一条路径。空手可动胸肩、手和头，持物和工作保留手部接触，只动头眼和少量附属部件，杯沿接近嘴时进一步限幅，睡眠保持闭眼及寝具接触。抚摸按相机与头骨父节点换算，水平约 8°、垂直约 5°，释放约 320 毫秒。直接不传互动样本即可恢复生活表现。
 
+龙娘的特殊眼神由 `controller.accept` 在同一轮内记录。350 毫秒内同一人第二下有效点击亮星，最多 2 秒，后续连点不续时。近景从头部起拖的 `stroke` 优先换成爱心，松手后随头部在 320 毫秒内淡出。两者均用 180 毫秒亮起，最后 500 毫秒淡出，最迟到原回应截止。睡眠、简短回应和地图不传 `sample.specialEyes`，取消即清除。角色互动开关控制触发，情绪模拟开关不影响手势。
+
+[specialEyes](view/life/special-eyes.js) 只在白裙龙娘的原眼部网格上为两片高光添加相对位置和色差通道。初始化时投影到校正后的虹膜曲面，帧内按 `kind` 和 `weight` 改变权重。眨眼优先，闭眼、无信号或已取消时两种权重同时归零。若高光拓扑不匹配则保留自然眼神。[专项测试](../../tests/plugins/room-special-eyes.test.js) 检查手势、截止、真实曲面和模型还原，符号的清晰度仍需用同机位正侧视图复核。
+
 [parts.js](view/interaction/parts.js) 的 `applyParts(rig, sample)` 只在回应期间执行。除大地图行走外，普通点击直接触发，近景的 `ear`、`tail`、`wing`、`ornament` 等命中可强化对应部件。不支持的骨骼由 `rig.bend` 跳过。要独立停用，移除 [motion.js](view/interaction/motion.js) 中部件调用及其导入即可，原模型剪辑保持不变。
 
 | 角色 | 使用的现有骨骼与边界 |
@@ -82,6 +86,8 @@ mood.clear();
 | 豆包娘 | 两侧短发及发梢，耳廓跟随头部 |
 | Kimi 娘 | 发结、坠链和音符挂件 |
 | 千问娘 | 侧辫、辫梢、帽坠和耳坠 |
+
+[daily-eyes.js](view/life/daily-eyes.js) 与 [blink.js](view/life/blink.js) 为图鉴和生活场景共用。实例加载时分别测量两侧眼线的原始落差，只移动 `Face.skinMap` 标为眉笔的局部眉片，保留皮肤与腮红。自然眨眼和睡眠先占用闭眼权重，随后 [emotion.js](view/life/emotion.js) 在剩余权重中分配日常眼型、问候时展开的眼内高光、舒适时的弯眼及惊讶时的睁圆。每帧从当前时钟计算，收势回到日常眼型。城市地图行进时保持原有眨眼和日常眼神。
 
 实际停稳后用剩余回应时长安排尾根、中段和尾尖的起落。龙尾顺原来的弧度扫出，猫尾回卷更快，鲸尾加扇动，蓬尾减小前段偏航。住宅和独立地点安全停步前只带动中后段，坐姿与持物保留尾根。没有逐顶点的环境碰撞解算，墙角、衣摆和其他角色短暂相交仍需以实景检查为准。
 

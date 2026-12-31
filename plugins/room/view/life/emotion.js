@@ -1,54 +1,75 @@
 import * as T from '../vendor/three.module.min.js';
 import { smooth } from './movement.js';
 import { applyMotion } from '../interaction/motion.js';
+import { addShape, eyeSurfaces } from './daily-eyes.js';
+import { specialEyes } from './special-eyes.js';
 
-// 只对生活场景里的实例添加两个相对表情。保留原始 Blink 和九位角色各自的眼型、瞳色与睫毛。
+// 原有上方高光沿虹膜表面短暂展开，既不改瞳色，也不改变整个材质的亮度。
+function glints(g, form) {
+  const pos = g.attributes.position, surfaces = eyeSurfaces(g);
+  for (const side of [-1, 1]) {
+    const parts = surfaces.filter((p) => p.sign === side);
+    if (parts.length !== 5) continue;
+    const [, iris, light] = parts;
+    if (light.width >= iris.width || light.bottom < iris.bottom + 0.42 * iris.height) continue;
+    const cx = side * (light.inner + light.width / 2), cy = light.bottom + light.height / 2;
+    let a = light.start, b = a;
+    for (let i = a; i < light.end; i++) {
+      if (pos.getX(i) < pos.getX(a)) a = i;
+      if (pos.getX(i) > pos.getX(b)) b = i;
+    }
+    const slope = (pos.getZ(b) - pos.getZ(a)) / light.width;
+    for (let i = light.start; i < light.end; i++) {
+      const dx = (pos.getX(i) - cx) * 0.17, dy = (pos.getY(i) - cy) * 0.13 - 0.003;
+      form.setXYZ(i, form.getX(i) + dx, form.getY(i) + dy, form.getZ(i) + slope * dx);
+    }
+  }
+}
+
+// 自然表情和特殊眼神共用同一张日常脸。闭眼、笑眼和睁圆的权重都从本帧重新计算。
 export function expressionLayer(actor) {
-  const mesh = actor.model.getObjectByName('Eyes'),
-    g = mesh?.geometry;
-  const blinkId = mesh?.morphTargetDictionary?.Blink;
-  if (blinkId == null || !g.morphTargetsRelative) return null;
-  const pos = g.attributes.position,
-    blink = g.morphAttributes.position[blinkId];
-  if (!blink) return null;
-  if (mesh.morphTargetDictionary.Crescent == null) {
-    // 每侧单独取眼角，表情不依赖某位角色的脸宽。沿闭眼时贴脸的曲面弯起笑眼。
-    const bounds = [new T.Box3(), new T.Box3()],
-      v = new T.Vector3();
+  const mesh = actor.model.getObjectByName('Eyes'), g = mesh?.geometry;
+  const dict = mesh?.morphTargetDictionary;
+  if (dict?.Blink == null || !g.morphTargetsRelative) return null;
+  const blink = g.morphAttributes.position[dict.Blink];
+  const daily = g.morphAttributes.position[dict.Daily];
+  if (!blink || !daily) return null;
+  if (dict.Crescent == null) {
+    const pos = g.attributes.position;
+    const bounds = [new T.Box3(), new T.Box3()], v = new T.Vector3();
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
       bounds[v.x > 0 ? 1 : 0].expandByPoint(v);
     }
-    const bright = new T.BufferAttribute(new Float32Array(pos.count * 3), 3);
-    const happy = bright.clone();
+    const happy = blink.clone(), round = daily.clone(), shine = daily.clone();
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
       const { min, max } = bounds[v.x > 0 ? 1 : 0];
-      const u = (v.x - min.x) / (max.x - min.x),
-        mid = (min.y + max.y) / 2;
-      const rise = 0.023 * Math.sin(u * Math.PI) - 0.0067;
-      happy.setXYZ(i, blink.getX(i), blink.getY(i) + rise, blink.getZ(i) + 0.001);
-      bright.setXYZ(i, 0, (v.y - mid) * 0.127 + 0.003, 0.001);
+      const u = (v.x - min.x) / (max.x - min.x);
+      happy.setY(i, blink.getY(i) + 0.024 * Math.sin(u * Math.PI) - 0.0067);
+      round.setY(i, daily.getY(i) + (v.y - (min.y + max.y) * 0.5) * 0.155);
     }
-    happy.name = 'Crescent';
-    bright.name = 'Wonder';
-    g.morphAttributes.position.push(happy, bright);
-    // 动作混合器已经持有眼部数组的引用，直接扩展，不重建原有的闭眼通道。
-    for (const morph of [happy, bright]) {
-      mesh.morphTargetDictionary[morph.name] = mesh.morphTargetInfluences.length;
-      mesh.morphTargetInfluences.push(0);
-    }
+    glints(g, shine);
+    addShape(mesh, 'Crescent', happy);
+    addShape(mesh, 'Wonder', round);
+    addShape(mesh, 'Shine', shine);
   }
-  const values = mesh.morphTargetInfluences,
-    { Crescent, Wonder } = mesh.morphTargetDictionary;
+  const values = mesh.morphTargetInfluences, special = specialEyes(actor);
   return (emotion) => {
-    const { strength = 0, age = 0, icon } = emotion ?? {};
-    const neutral = 1 - values[blinkId];
-    // 睁眼、弯眼与原始眨眼的形变权重之和不超过 1，睡觉不能被一次回应打断。
+    const { strength = 0, age = 0, icon, motion } = emotion ?? {};
+    const awake = 1 - values[dict.Blink];
+    const symbol = special?.(emotion, awake) ?? 0;
+    const w = awake * strength * (1 - smooth(symbol * 4));
     const joy = ['yum', 'love', 'happy', 'music', 'calm', 'heart'].includes(icon);
-    values[Crescent] = joy ? neutral * strength * smooth(age / 0.42) * (1 - smooth((age - 0.77) / 0.55)) : 0;
-    values[Wonder] =
-      !joy && icon && icon !== 'sleep' ? neutral * strength * (icon === 'think' ? 0.39 : 0.98) : 0;
+    const smile = joy ? smooth((age - 0.26) / 0.32) * smooth((1.34 - age) / 0.52) : 0;
+    const wonder = !joy && icon && icon !== 'sleep'
+      ? smooth(age / 0.22) * smooth((1.32 - age) / 0.58) * (icon === 'think' ? 0.39 : 1) : 0;
+    const light = motion && motion !== 'stroke' && motion !== 'rest'
+      ? smooth(age / 0.16) * smooth((0.48 - age) / 0.25) : 0;
+    values[dict.Crescent] = w * smile;
+    values[dict.Wonder] = w * wonder;
+    values[dict.Shine] = w * light * (1 - smile - wonder);
+    values[dict.Daily] = Math.max(0, awake - values[dict.Crescent] - values[dict.Wonder] - values[dict.Shine]);
   };
 }
 
