@@ -2,6 +2,7 @@ import * as T from './vendor/three.module.min.js';
 import { random, texture, timber, batchDetails } from './materials.js';
 import { levels, LEFT, RIGHT, REAR, entrance } from './layout.js';
 import { aperture, stairGuards } from './stairs.js';
+import { mountWalls } from './decoration/mounts.js';
 
 // 截取地板矩形并减掉梯井，同一算法用于楼板承重层和面层。
 export function slabParts(rect, slot) {
@@ -247,6 +248,10 @@ export function shell(parent, kit, level, finish) {
   function solidWall(id, x, z, width, rotation, mode, finish, h, low) {
     return wall(x, z, width, rotation, mode, finish, h, low, id);
   }
+  function mountWall(id, mode, finish, h, low) {
+    const { x, z, width, yaw } = mountWalls.get(id);
+    return solidWall(id, x, z, width, yaw, mode, finish, h, low);
+  }
   // 独立窗格及内侧的小压条在近距离保持清晰，朝镜头一侧自动剖开。
   function glazing(x, z, w, turn, mode, count, curtains = false) {
     const g = wall(x, z, w, turn, mode, null);
@@ -424,6 +429,7 @@ export function shell(parent, kit, level, finish) {
     slab,
     wall,
     solidWall,
+    mountWall,
     glazing,
     suspended,
     partition,

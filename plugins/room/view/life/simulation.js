@@ -2,6 +2,7 @@ import { hero, neighbors } from './roster.js';
 import { homeNavigator, homeStart } from './home.js';
 import { reviseHome, publishHome } from './home-update.js';
 import { stations, allStations } from './stations.js';
+import { defaultMounts } from '../decoration/mounts.js';
 import { holdClip, person, phase } from './movement.js';
 import { household } from './household.js';
 import { validConversation } from './gathering.js';
@@ -208,6 +209,7 @@ export function simulation(
     notify = () => {},
     excursions,
     floors,
+    mounts = defaultMounts(),
     plan,
     shouldHold,
     monotonic = () => performance.now(),
@@ -219,7 +221,8 @@ export function simulation(
     layout = structuredClone(layout);
     floors = { ...floors };
     const nav = homeNavigator(layout, floors);
-    current = { layout, floors, nav, find: stations(layout, nav, floors) };
+    mounts = structuredClone(mounts);
+    current = { layout, floors, mounts, nav, find: stations(layout, nav, floors, mounts) };
   }
   // 外部和住宅调度都持有这组稳定引用。只有写入成功才同时更换通行网和站位。
   const nav = { grid: (level) => current.nav.grid(level), route: (...args) => current.nav.route(...args) };

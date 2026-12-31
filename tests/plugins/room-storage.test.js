@@ -4,9 +4,10 @@ import { defaults, STORE_VERSION, readLayout } from '../../plugins/room/view/lay
 import { homeStore, readHome } from '../../plugins/room/view/decoration/storage.js';
 import { homeFloors } from '../../plugins/room/view/decoration/placement.js';
 import { createEditor } from '../../plugins/room/view/decoration/editor.js';
+import { defaultMounts } from '../../plugins/room/view/decoration/mounts.js';
 
 const original = () => ({ version: 2, layout: defaults(), clock: { mode: 'custom', period: 'night' } });
-const stash = (id) => ({ level: 2, layout: defaults(), floors: { ...homeFloors(), [id]: 0 } });
+const stash = (id) => ({ level: 2, layout: defaults(), floors: { ...homeFloors(), [id]: 0 }, mounts: defaultMounts() });
 function context(write, value = original()) {
   const clock = { ...value.clock }, state = { clock: 8, place: 'home' };
   const store = homeStore(value, { write, clock, life: () => ({ ...state }) });
@@ -20,12 +21,31 @@ test('旧布局补全楼层，跨层组合与已收纳物件可重载，不接�
   const floors = { ...legacy.floors, grand: 1, stoolGrand: 1, sofa: 0 };
   const value = { version: STORE_VERSION, layout, floors, draft: stash('seatE') };
   assert.deepEqual(readLayout(value), layout);
-  assert.deepEqual(readHome(value), { layout, floors, draft: value.draft });
+  assert.deepEqual(readHome(value), { layout, floors, mounts: defaultMounts(), draft: value.draft });
   for (const f of [{ ...floors, grand: 3 }, { ...floors, extra: 0 }, { ...floors, seatE: 4 },
     { ...floors, seatE: false }, { sofa: 1 }, null]) assert.throws(() => readHome({ ...value, floors: f }));
   assert.throws(() => readHome({ ...value, layout: { ...layout, sofa: [1e99, 1, 0] } }));
   assert.throws(() => readHome({ ...value, draft: { ...value.draft, level: 0 } }));
   assert.throws(() => readHome({ ...value, layout: { ...layout, seatE: layout.tea } }));
+});
+
+test('挂件独立读写，旧档补原位，拆墙、损坏和冲突只收纳相应挂件', async () => {
+  const originalMounts = defaultMounts(), layout = defaults(), floors = homeFloors();
+  const value = { version: STORE_VERSION, layout, floors, draft: { layout, floors, level: 1 } };
+  assert.deepEqual(readHome(value).draft.mounts, originalMounts);
+  const invalid = { bedArt: { ...originalMounts.bedArt, wall: 'removed' },
+    guestArt: { ...originalMounts.guestArt, side: 0 }, guestClock: originalMounts.libraryArt,
+    gymArt: { ...originalMounts.gymArt, y: '1.8' }, extra: null };
+  assert.deepEqual(readHome({ ...value, mounts: invalid }).mounts,
+    { ...originalMounts, bedArt: null, guestArt: null, guestClock: null, gymArt: null });
+  const saved = [], draft = { layout, floors, level: 1, mounts: { ...originalMounts, bedArt: null } };
+  const { store } = context(async (data) => saved.push(structuredClone(data)));
+  await store.checkpoint(draft);
+  const next = readHome(saved.at(-1));
+  assert.deepEqual(next.mounts, originalMounts);
+  assert.deepEqual(next.draft, draft);
+  await store.apply(draft, { snapshot: {}, commit() {} });
+  assert.deepEqual(readHome(saved.at(-1)), { layout, floors, mounts: draft.mounts, draft: null });
 });
 
 test('预览、无效落位与空切层不存档，正式编辑后切层和撤销以最后确认的位置为准', async () => {

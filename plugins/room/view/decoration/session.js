@@ -1,10 +1,12 @@
 import { createEditor } from './editor.js';
 import { inspectHome } from '../life/home-plan.js';
 import { furniturePairs, pairAligned, pieces } from '../layout.js';
+import { defaultMounts } from './mounts.js';
+import { displayFloors, sameMounts } from './placement.js';
 
 // 重新进入已改造的住宅也应能检查遗留问题。默认新屋无需在入场时创建楼上导航。
-function customized({ layout, floors }) {
-  return pieces.some(({ id, x, z, r, level }) => {
+function customized({ layout, floors, mounts }) {
+  return !sameMounts(mounts, defaultMounts()) || pieces.some(({ id, x, z, r, level }) => {
     const pose = layout[id];
     return floors[id] !== level || pose[0] !== x || pose[1] !== z || pose[2] !== r;
   });
@@ -24,14 +26,14 @@ export function decorationSession({ store, panel, scene, canvas, level, notice, 
 
   function inspect() {
     clearTimeout(timer);
-    const { layout, floors } = editor.snapshot();
-    if (layout !== checked?.layout || floors !== checked?.floors) {
-      plan = inspectHome(layout, floors, plan);
-      checked = { layout, floors };
+    const { layout, floors, mounts } = editor.snapshot();
+    if (layout !== checked?.layout || floors !== checked?.floors || mounts !== checked?.mounts) {
+      plan = inspectHome(layout, floors, plan, mounts);
+      checked = { layout, floors, mounts };
       const { warnings, errors } = plan;
       editor.diagnostics(warnings);
       const unaligned = furniturePairs.filter((pair) => floors[pair[0]] && !pairAligned(pair, layout));
-      panel.report({ warnings, errors, floors, unaligned });
+      panel.report({ warnings, errors, floors: displayFloors(floors, mounts), unaligned });
     }
     return plan;
   }

@@ -1,10 +1,28 @@
 import { readLayout, STORE_VERSION, pieces } from '../layout.js';
-import { homeFloors, same } from './placement.js';
+import { homeFloors, same, sameMount, sameMounts } from './placement.js';
+import { defaultMounts, mountIds, validMount } from './mounts.js';
+
+// 旧档沿用原墙位。逐个校验，先保留没挪过的原件，再收纳与现有布置冲突或墙段已拆的单件。
+function readMounts(source, layout, floors) {
+  const original = defaultMounts();
+  const mounts = Object.fromEntries(mountIds.map((id) => [id, null]));
+  for (const unchanged of [true, false]) {
+    for (const id of mountIds) {
+      const pose = source && Object.hasOwn(source, id) ? source[id] : original[id];
+      if (!pose || sameMount(pose, original[id]) !== unchanged) continue;
+      const { wall, side, u, y } = pose;
+      if (typeof wall !== 'string' || (side !== 1 && side !== -1) || !Number.isFinite(u) || !Number.isFinite(y)) continue;
+      if (validMount(id, pose, mounts, layout, floors)) mounts[id] = { wall, side, u, y };
+    }
+  }
+  return mounts;
+}
 
 // 旧档只补原始归属。收纳中的物件保留姿态，同组取出时据此恢复相对位置。
 export function readHome(save) {
   const layout = readLayout(save);
   const floors = save?.version === STORE_VERSION && save.floors ? { ...save.floors } : homeFloors();
+  const mounts = readMounts(save?.mounts, layout, floors);
   let draft = null;
   if (save?.version === STORE_VERSION && save.draft != null) {
     const value = save.draft;
@@ -13,12 +31,14 @@ export function readHome(save) {
       layout: readLayout({ version: STORE_VERSION, layout: value.layout, floors: value.floors }),
       floors: { ...value.floors }, level: value.level,
     };
+    draft.mounts = readMounts(value.mounts ?? save.mounts, draft.layout, draft.floors);
   }
-  return { layout, floors, draft };
+  return { layout, floors, mounts, draft };
 }
 
 export function samePlacement(a, b) {
-  return pieces.every(({ id }) => a.floors[id] === b.floors[id] && same(a.layout[id], b.layout[id]));
+  return sameMounts(a.mounts ?? defaultMounts(), b.mounts ?? defaultMounts()) &&
+    pieces.every(({ id }) => a.floors[id] === b.floors[id] && same(a.layout[id], b.layout[id]));
 }
 
 // 布局、草稿和生活只通过这一条队列落盘。快照创建后不再修改，连续微调只排队最新一次。
@@ -52,7 +72,7 @@ export function homeStore(initial, { write, clock, life, failed }) {
     running = false;
   }
   function pack(source, state = life()) {
-    const value = { version: STORE_VERSION, layout: source.layout, floors: source.floors, clock: { ...clock } };
+    const value = { version: STORE_VERSION, layout: source.layout, floors: source.floors, mounts: source.mounts, clock: { ...clock } };
     if (source.draft) value.draft = source.draft;
     if (state) value.life = state;
     return value;
@@ -89,7 +109,7 @@ export function homeStore(initial, { write, clock, life, failed }) {
     checkpoint, save,
     discard: () => publish({ ...home, draft: null }),
     apply: (plan, prepared) => publish(
-      { layout: plan.layout, floors: plan.floors, draft: null }, prepared.snapshot, prepared.commit,
+      { layout: plan.layout, floors: plan.floors, mounts: plan.mounts ?? home.mounts, draft: null }, prepared.snapshot, prepared.commit,
     ),
   };
 }

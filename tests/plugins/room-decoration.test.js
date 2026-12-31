@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { defaults, fits, itemById, pieces, RISE } from '../../plugins/room/view/layout.js';
 import { createEditor } from '../../plugins/room/view/decoration/editor.js';
+import { defaultMounts, mountById } from '../../plugins/room/view/decoration/mounts.js';
 import { atlas } from '../../plugins/room/view/decoration/atlas.js';
 import { editBoard } from '../../plugins/room/view/decoration/board.js';
 import { placementGhost } from '../../plugins/room/view/decoration/ghost.js';
@@ -71,6 +72,109 @@ test('图集索引逐一覆盖家具款式，新增或移除模型后必须同�
   assert.deepEqual([...atlas].sort(), [...new Set(pieces.map((p) => p.kind))].sort());
 });
 
+test('双画按墙面偏移跟手，拒绝旋转，越界红影可重抓，松手才提交吸附', () => {
+  const { editor, scene, point, key, view } = room();
+  const id = 'bedArt', start = defaultMounts()[id], picks = [];
+  scene.grab = (x, y, preferred) => {
+    picks.push(preferred);
+    return { piece: mountById.get(id) };
+  };
+  scene.wallAt = (x, y) => ({ ...start, u: x / 1000, y: y / 1000 });
+  scene.mount = (key, pose) => { assert.equal(key, id); view.wallPose = pose; };
+  point('down', 181, 2135);
+  point('move', 3011, 2120);
+  assert.equal(view.wallPose.u, 2.711);
+  assert.equal(view.highlight.pose.u, 2.7);
+  point('up', 3011, 2120);
+  assert.equal(editor.state().valid, false);
+  key('r');
+  point('move', 131, 2000);
+  assert.equal(view.wallPose.u, 2.711);
+  assert.deepEqual(editor.snapshot().mounts[id], start);
+  editor.command('view');
+  editor.command('view');
+  point('down', 3011, 2120);
+  point('move', 513, 2140);
+  assert.deepEqual(picks, [undefined, [id]]);
+  assert.equal(view.wallPose.u, 0.213);
+  point('up', 513, 2140);
+  const placed = { ...start, u: 0.2, y: 2.1 };
+  assert.deepEqual(editor.snapshot().mounts[id], placed);
+  key('ArrowUp');
+  assert.deepEqual(editor.snapshot().mounts[id], { ...placed, y: 2.15 });
+  editor.command('undo');
+  assert.deepEqual(editor.snapshot().mounts[id], placed);
+  editor.command('undo');
+  assert.deepEqual(editor.snapshot().mounts[id], start);
+  assert.equal(editor.state().canUndo, false);
+});
+
+test('选中挂件后指向或点空墙只查看，点空地取消，不写历史', () => {
+  const { editor, point, scene } = room();
+  const seen = [];
+  scene.wallAt = (x) => x > 50 ? defaultMounts().diningArt : null;
+  scene.hoverWall = (...xy) => seen.push(xy);
+  editor.command('select', 'bedArt');
+  const saved = editor.snapshot().mounts;
+  point('move', 80, 65);
+  editor.leaveCanvas();
+  point('down', 75, 80);
+  point('up', 75, 80);
+  assert.deepEqual(seen, [[80, 65], [], [75, 80]]);
+  assert.equal(editor.state().selected, 'bedArt');
+  assert.equal(editor.state().moving, false);
+  point('down', 10, 20);
+  point('up', 10, 20);
+  assert.equal(editor.state().selected, null);
+  assert.equal(editor.state().canUndo, false);
+  assert.equal(editor.snapshot().mounts, saved);
+});
+
+test('挂件收纳取出和跨楼层携带不预改归属，批量清空与重置各占一步', () => {
+  const { editor, scene, point, layout } = room(2);
+  const defaults = defaultMounts(), dest = defaults.guestArt;
+  scene.mount = () => {};
+  scene.wallAt = () => null;
+  scene.wallHint = () => 'top';
+  editor.command('select', 'guestArt');
+  editor.command('store');
+  editor.command('take', 'guestArt');
+  assert.equal(editor.state().wallHint, 'top');
+  point('down', 0, 0);
+  point('up', 0, 0);
+  assert.ok(editor.state().moving);
+  editor.command('cancel');
+  editor.floor(1);
+  editor.command('select', 'bedArt');
+  editor.floor(2, true);
+  assert.equal(editor.state().selected, 'bedArt');
+  assert.deepEqual(editor.snapshot().mounts.bedArt, defaults.bedArt);
+  scene.wallHint = () => null;
+  scene.wallAt = () => ({ ...dest, u: -0.3, y: 2.1 });
+  point('down', 1, 1);
+  point('up', 1, 1);
+  const moved = { ...defaults, guestArt: null, bedArt: scene.wallAt() };
+  assert.deepEqual(editor.snapshot().mounts, moved);
+  assert.equal(editor.snapshot().layout, layout);
+  assert.deepEqual(editor.snapshot().floors, homeFloors());
+  editor.command('clear');
+  assert.equal(editor.snapshot().mounts.bedArt, null);
+  assert.equal(editor.snapshot().mounts.guestClock, null);
+  assert.deepEqual(editor.snapshot().mounts.diningArt, defaults.diningArt);
+  editor.command('reset');
+  assert.deepEqual(editor.snapshot().mounts, defaults);
+  editor.command('undo');
+  assert.equal(editor.snapshot().mounts.bedArt, null);
+  editor.command('undo');
+  assert.deepEqual(editor.snapshot().mounts, moved);
+  editor.command('undo');
+  editor.command('undo');
+  assert.deepEqual(editor.snapshot().mounts, defaults);
+  editor.command('redo');
+  editor.command('redo');
+  assert.deepEqual(editor.snapshot().mounts, moved);
+});
+
 test('试摆只临时替换原面层、墙窗和门套，入场扫光结束停绘，换层和退出归还材质', () => {
   const oak = new T.MeshBasicMaterial(), trim = new T.MeshBasicMaterial();
   const board = editBoard({ oak });
@@ -115,7 +219,7 @@ test('拖动保留抓取偏移，旋转合并为一步，重复坐标不反复�
   const { editor, layout, view, frames, pointers, key, point } = room();
   assert.deepEqual(editor.state(), {
     level: 1, selected: null, moving: false, valid: true, canUndo: false, canRedo: false,
-    snap: true, real: false, warning: false, floors: homeFloors(),
+    snap: true, real: false, warning: false, floors: homeFloors(), mounts: defaultMounts(), wallHint: null,
   });
   view.hit = 'stool';
   point('down', 500, 218);

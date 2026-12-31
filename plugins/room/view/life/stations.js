@@ -1,4 +1,5 @@
 import { artStand, cups, controls } from './contact.js';
+import { defaultMounts, furnitureHeight, mountById, mountWorld } from '../decoration/mounts.js';
 import { pieces, itemById, entrance } from '../layout.js';
 import { office, grand, writing } from './keys.js';
 import { bench, cradle } from './support.js';
@@ -175,7 +176,8 @@ const heights = {
   outdoorSofa: 0.574,
 };
 // 缓存仅属于一份布局。收纳和跨层后由新的布局与通行网共同生成站点。
-export function stations(layout, navigator, floors) {
+const originals = defaultMounts();
+export function stations(layout, navigator, floors, mounts = originals) {
   const cache = new Map(), seats = new Map();
   const levelOf = (id) => floors?.[id] ?? itemById.get(id)?.level;
   // 在站姿落脚点和坐姿目标之间保留完整入座动作，不能瞬间吸附至坐垫。
@@ -183,7 +185,10 @@ export function stations(layout, navigator, floors) {
     const fixed = fitted.get(id);
     const source = itemById.get(id);
     if (!fixed && !source) return null;
-    const level = fixed?.level ?? levelOf(id);
+    const hanging = mountById.has(id);
+    const location = hanging && mountWorld(mounts[id]);
+    if (hanging && !location) return null;
+    const level = location?.level ?? fixed?.level ?? levelOf(id);
     if (!level) return null;
     const slot = fixed ? id : workspacePair(id, layout, levelOf);
     if (!slot) return null;
@@ -191,7 +196,7 @@ export function stations(layout, navigator, floors) {
     const p = itemById.get(slot);
     const [x, z, r] = p ? layout[slot] : [fixed.x, fixed.z, 0];
     const yaw = (r * Math.PI) / 2;
-    const center = { ...point(x, z, level), yaw };
+    const center = location || { ...point(x, z, level), yaw };
     const action = fixed?.action ?? gestures[source.kind];
     if (!action) throw Error('未登记的互动 ' + id);
     const kind = p?.kind ?? id;
@@ -213,12 +218,33 @@ export function stations(layout, navigator, floors) {
     function pick(locations, target = center) {
       return approach(grid, locations, (q) => openSegment(grid, q, target, slot));
     }
-    if (fixed) {
+    if (hanging) {
+      // 原位沿用作者选好的观赏区域；改变墙面后，以挂件正前方为首选。
+      // 视线可以越过矮桌，但不能穿过实体墙或门窗在另一间房观看。
+      const original = originals[id], at = mounts[id];
+      const unchanged = original.wall === at.wall && original.side === at.side && original.u === at.u;
+      const target = unchanged ? point(fixed.a, fixed.b, level) : offset(center, 0, 1.26);
+      // 同一层的高柜即便没有碰到画框也可能挡住它。按站立视线高度裁掉柜顶上方的那段。
+      const sight = { barriers: [] };
+      for (const obstacle of grid.barriers) {
+        if (!obstacle.id) sight.barriers.push(obstacle);
+        else {
+          const h = furnitureHeight(itemById.get(obstacle.id));
+          if (h > 1.48) sight.barriers.push({ ...obstacle, until: h < center.y ? (h - 0.84) / (center.y - 0.84) : 1 });
+        }
+      }
+      const dx = Math.sin(center.yaw), dz = Math.cos(center.yaw);
+      stand(grid.nearest(target, 3.35, q => {
+        const depth = (q.x - center.x) * dx + (q.z - center.z) * dz;
+        return depth > 0.36 && roomDistance(q, center, level) < 4 &&
+          openSegment(sight, q, center, null, null, 0);
+      }));
+      if (!s.access) return null;
+      s.mount = true;
+    } else if (fixed) {
       const target = point(fixed.a, fixed.b, level);
       s.hall = hall.has(id);
-      // 健身房的高挂钟在器械上方，从同一侧的走道也可以仰头看钟。
-      if (id === 'guestClock') stand(grid.nearest(target, 3.35, (q) => q.x < x));
-      else if (s.hall) stand(target);
+      if (s.hall) stand(target);
       else {
         // 固定挂画和灯可以隔着矮桌看。地面家务和接触动作则要能走到实际操作面。
         const touch = fixedContact.has(action);

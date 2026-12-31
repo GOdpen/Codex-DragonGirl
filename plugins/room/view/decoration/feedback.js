@@ -6,7 +6,7 @@ export function decorationFeedback({ $, copy, trial, locate, state, run }) {
   const entry = $('room-edit'), note = $('room-edit-note').querySelector('[data-text="editReset"]');
   const alert = $('room-alert'), dialog = $('room-review'), list = dialog.querySelector('div');
   const tryItem = $('room-trial'), discard = document.querySelector('[data-batch="discard"]');
-  const name = (id) => copy.names[itemById.get(id)?.kind] ?? copy[id] ??
+  const name = (id) => copy.names[itemById.get(id)?.kind ?? id] ?? copy[id] ??
     (id.startsWith('curtain') ? copy.curtain : copy.editWarnings);
   let trialTimer;
   function resume(hasDraft) {

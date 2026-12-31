@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { defaults, onFloor } from '../../plugins/room/view/layout.js';
 import { readHome } from '../../plugins/room/view/decoration/storage.js';
+import { mountById } from '../../plugins/room/view/decoration/mounts.js';
 
 // 从真实 HUD、拾取射线和宿主存档三侧验证。测试页不暴露编辑会话或场景内部对象。
 export async function checkDecoration({ page, ready, project, saved, verifyFloor, capture, checkEditView }) {
   const selected = () => page.inputValue('#room-piece');
   const action = (name) => page.locator('[data-edit-action="' + name + '"]');
+  const countAt = (id) => onFloor(id).length + [...mountById.values()].filter((p) => p.level === id).length;
   const frames = () => page.evaluate(() => new Promise((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   async function enter() {
@@ -21,7 +23,7 @@ export async function checkDecoration({ page, ready, project, saved, verifyFloor
     await page.click('[data-level="' + id + '"]');
     await verifyFloor(id);
     assert.equal(await selected(), '');
-    assert.equal(await page.locator('#room-piece option').count(), onFloor(id).length + 1);
+    assert.equal(await page.locator('#room-piece option').count(), countAt(id) + 1);
     await frames();
   }
   await page.waitForFunction(() => !!JSON.parse(sessionStorage.getItem('save'))?.life);
@@ -30,7 +32,7 @@ export async function checkDecoration({ page, ready, project, saved, verifyFloor
   await page.waitForSelector('#apartment[data-moving]', { state: 'detached' });
   await enter();
   await checkEditView?.(page);
-  assert.equal(await page.locator('#room-piece option').count(), onFloor(1).length + 1);
+  assert.equal(await page.locator('#room-piece option').count(), countAt(1) + 1);
   // 读取卡片的 2D 像素，避免把空白图误判为已经加载。
   async function thumbnails() {
     await page.waitForFunction(() => {
@@ -245,13 +247,13 @@ export async function checkDecoration({ page, ready, project, saved, verifyFloor
   await batch('clear', false);
   await stock(0);
   await batch('clear');
-  await stock(41);
+  await stock(countAt(1) + 2); // 额外搬来钢琴与琴凳。
   assert.equal(await page.locator('#room-piece option').count(), 1);
   await batch('reset');
   await stock(0);
   assert.equal(await has('grand'), 0);
   await action('undo').click();
-  await stock(41);
+  await stock(countAt(1) + 2);
   await action('undo').click();
   await stock(0);
   await page.selectOption('#room-piece', 'seatE');
@@ -394,6 +396,7 @@ export async function checkDecoration({ page, ready, project, saved, verifyFloor
   const empty = Object.fromEntries(Object.keys(applied.floors).map((id) => [id, 0]));
   const draft = {
     layout: { ...defaults(), sofa: [5.775, -2.8, 1], stoolGrand: [2.71, -1.77, 2] },
+    mounts: applied.mounts,
     floors: { ...empty, sofa: 2, table: 1, grand: 3, stoolGrand: 3 }, level: 2,
   };
   assert.deepEqual(readHome({ ...applied, draft }).draft, draft);

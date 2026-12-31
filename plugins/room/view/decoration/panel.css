@@ -457,6 +457,7 @@ body[data-editing='true'] #tools {
   body[data-editing='true'] #scene-bar { padding-block: 4px; }
   #room-drawer { --card-height: 51px; --card-width: 84px; }
   #room-edit-state { display: none; }
+  #room-edit-state[data-wall] { display: block; }
   .drawer-side button { min-height: 27px; }
   body[data-editing='true'] #tools button { min-height: 26px; width: 28px; }
 }

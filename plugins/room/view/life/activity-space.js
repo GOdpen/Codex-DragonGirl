@@ -20,13 +20,14 @@ export function openSegment(grid, a, b, self, other, radius = 0.17) {
   // 外墙由地板边界表示，不会出现在室内隔墙列表中。
   if (b.x < LEFT + radius || b.x > RIGHT - radius ||
       b.z < REAR + radius || b.z > levels[b.level - 1].edge - radius) return false;
-  const dx = b.x - a.x, dz = b.z - a.z;
-  for (const { id, rect } of grid.barriers) {
+  const deltaX = b.x - a.x, deltaZ = b.z - a.z;
+  for (const { id, rect, until = 1 } of grid.barriers) {
     if (id != null && (id === self || id === other)) continue;
     const [x, z, w, d] = rect;
     const rx = w / 2 + radius, rz = d / 2 + radius;
-    if (Math.min(a.x, b.x) > x + rx || Math.max(a.x, b.x) < x - rx ||
-        Math.min(a.z, b.z) > z + rz || Math.max(a.z, b.z) < z - rz) continue;
+    const dx = deltaX * until, dz = deltaZ * until;
+    if (Math.min(a.x, a.x + dx) > x + rx || Math.max(a.x, a.x + dx) < x - rx ||
+        Math.min(a.z, a.z + dz) > z + rz || Math.max(a.z, a.z + dz) < z - rz) continue;
     if (!dx || !dz) return false;
     const x1 = (x - rx - a.x) / dx, x2 = (x + rx - a.x) / dx;
     const z1 = (z - rz - a.z) / dz, z2 = (z + rz - a.z) / dz;

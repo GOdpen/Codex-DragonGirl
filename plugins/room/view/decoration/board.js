@@ -45,7 +45,18 @@ export function editBoard(surfaces) {
   const wall = tint('#65538d', 0.14), glass = tint('#4988a0', 0.065);
   const sill = tint('#594881', 0.42), rail = tint('#317b9b', 0.48);
   const original = new Map();
-  let current, start;
+  let current, start, expanded;
+  // 只恢复所指实墙的原材质；选择清空时回到原来的半透明板。
+  function focus(id) {
+    if (id === expanded?.id) return;
+    expanded?.full.traverse(obj => {
+      if (original.has(obj)) obj.material = wall;
+    });
+    expanded = id && current?.sections.find(part => part.id === id);
+    expanded?.full.traverse(obj => {
+      if (original.has(obj)) obj.material = original.get(obj);
+    });
+  }
   function use(root, material, test = () => true) {
     root.traverse((obj) => {
       if (!obj.isMesh || !test(obj.material)) return;
@@ -54,6 +65,7 @@ export function editBoard(surfaces) {
     });
   }
   function clear() {
+    expanded = null;
     for (const [mesh, material] of original) mesh.material = material;
     original.clear();
     current = null;
@@ -85,5 +97,5 @@ export function editBoard(surfaces) {
     clear();
     for (const material of [grid, wall, glass, sill, rail]) material.dispose();
   }
-  return { show, advance, dispose };
+  return { show, focus, advance, dispose };
 }

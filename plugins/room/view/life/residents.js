@@ -52,7 +52,7 @@ export function residents(scene, layout, initial, ui) {
     lastSave = 0,
     generation = 0;
   const life = simulation(layout, initial.save?.life, {
-    excursions, notify, floors: ui.floors, shouldHold: controller.shouldHold,
+    excursions, notify, floors: ui.floors, mounts: ui.mounts, shouldHold: controller.shouldHold,
   });
   const { state, find, town } = life;
   const selected = followTargets(state, life.shifts, () => {

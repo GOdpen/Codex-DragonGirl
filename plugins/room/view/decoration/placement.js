@@ -1,4 +1,5 @@
 import { LEFT, RIGHT, REAR, levels, pieces, itemById, fits, fixtures, footprint, isMat, furniturePairs } from '../layout.js';
+import { blocksMount, mountById, mountIds, mountLevel, validMount } from './mounts.js';
 
 // 仅互动位不可分的物件结成固定组合。0 代表收纳中，保留末次位置以恢复自定义间距。
 export const members = (id) => furniturePairs.find((ids) => ids.includes(id)) ?? [id];
@@ -6,6 +7,15 @@ export const homeFloors = () => Object.fromEntries(pieces.map(({ id, level }) =>
 export const placedOn = (floors, level) => pieces.filter(({ id }) => floors[id] === level);
 export const clean = (n) => Math.round(n * 1e9) / 1e9;
 export const same = (a, b) => a.every((n, i) => n === b[i]);
+export const sameMount = (a, b) => a === b || !!(a && b && a.wall === b.wall && a.side === b.side && a.u === b.u && a.y === b.y);
+export const sameMounts = (a, b) => a === b || mountIds.every((id) => sameMount(a[id], b[id]));
+export const floorOf = ({ floors, mounts }, id) => floors[id] ?? mountLevel(mounts[id]);
+// 只为栏位、诊断和批量操作派生归属，墙面坐标不混入地面家具存档。
+export function displayFloors(floors, mounts) {
+  const lookup = { ...floors };
+  for (const id of mountIds) lookup[id] = mountLevel(mounts[id]);
+  return lookup;
+}
 
 // 支点可为主件或配件。旋转时只吸附支点，其他成员按实际相对位置变换。
 export function transform(poses, id, pose) {
@@ -22,13 +32,18 @@ export function transform(poses, id, pose) {
 }
 
 // 组合移开后在目标层一次校验。占地、地毯规则和禁放区都使用现版布局数据。
-export function placement(poses, floors, level, id, pose) {
+export function placement(poses, floors, level, id, pose, mounts) {
+  if (mountById.has(id)) {
+    const valid = mountLevel(pose) === level && validMount(id, pose, mounts, poses, floors);
+    return { pose, changes: { [id]: pose }, valid };
+  }
   const changes = transform(poses, id, pose);
   const occupants = placedOn(floors, level).filter((p) => !Object.hasOwn(changes, p.id));
   const moved = Object.keys(changes).map((key) => ({ ...itemById.get(key), level }));
   occupants.push(...moved);
   const trial = moved.length === 1 ? poses : { ...poses, ...changes };
-  const valid = moved.every((p) => fits(trial, p, changes[p.id], false, occupants));
+  const valid = moved.every((p) => fits(trial, p, changes[p.id], false, occupants) &&
+    (!mounts || !blocksMount(p, changes[p.id], mounts)));
   return { pose, changes, valid };
 }
 

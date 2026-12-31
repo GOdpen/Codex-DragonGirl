@@ -1,17 +1,22 @@
 import { atlas } from './atlas.js';
 import { pieces } from '../layout.js';
 import { members } from './placement.js';
+import { mountById, mountIds } from './mounts.js';
+import { drawPrint } from '../prints.js';
+import { random } from '../materials.js';
 
 const types = {
   editSeats: 'bed guestBed chair bench sofa officeSeat loungeSeat stool deckChair swing pouf gymBench barSeat studyChair pianoSeat outdoorSofa chaise',
   editTables: 'bedside wardrobe desk shelf console table tea record deckTable locker nightBooks bar library writing roundTable',
   editPlay: 'scope dumbbells weights treadmill bike yoga poolTable cues ladder globe piano easel',
   editPlants: 'plant blossom citrus fern planter maple',
+  editWalls: mountIds.join(' '),
 };
 const category = new Map();
 for (const [key, list] of Object.entries(types)) for (const kind of list.split(' ')) category.set(kind, key);
 const catalog = new Map();
-for (const piece of pieces) {
+const items = [...pieces, ...mountById.values()];
+for (const piece of items) {
   if (!catalog.has(piece.kind)) catalog.set(piece.kind, []);
   catalog.get(piece.kind).push(piece);
 }
@@ -29,6 +34,42 @@ sheet.decoding = 'async';
 sheet.fetchPriority = 'low';
 sheet.src = new URL('./furniture.webp', import.meta.url).href;
 const decoded = sheet.decode().then(() => true, () => false);
+// 墙画沿用原画芯与组内尺寸。只在创建卡片时画一次，不单独生成三维场景或读回像素。
+function drawMount(c, piece) {
+  c.translate(72, 48);
+  c.fillStyle = '#443c4e';
+  if (!piece.frames.length) {
+    c.beginPath();
+    c.arc(0, 0, 40, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#f8e8ce';
+    c.beginPath();
+    c.arc(0, 0, 34, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#443c4e';
+    c.lineCap = 'round';
+    c.lineWidth = 5;
+    c.beginPath();
+    c.moveTo(-14, -10);
+    c.lineTo(0, 0);
+    c.lineTo(19, -16);
+    c.stroke();
+    return;
+  }
+  const scale = Math.min(121 / piece.w, 78 / piece.h);
+  c.scale(scale, scale);
+  for (const [x, y, w, h, type] of piece.frames) {
+    c.save();
+    c.translate(x - w / 2, -y - h / 2);
+    c.fillRect(-0.045, -0.045, w + 0.09, h + 0.09);
+    c.scale(w / 512, h / 360);
+    c.beginPath();
+    c.rect(0, 0, 512, 360);
+    c.clip();
+    drawPrint(c, 512, 360, type, random(17));
+    c.restore();
+  }
+}
 function thumbnail(kind) {
   const canvas = document.createElement('canvas');
   const i = atlas.indexOf(kind), w = 144, h = 96;
@@ -36,6 +77,11 @@ function thumbnail(kind) {
   canvas.height = h;
   canvas.dataset.thumb = kind;
   canvas.setAttribute('aria-hidden', 'true');
+  if (mountById.has(kind)) {
+    drawMount(canvas.getContext('2d'), mountById.get(kind));
+    canvas.dataset.ready = 'true';
+    return canvas;
+  }
   decoded.then((ok) => {
     if (!ok || i === -1) return;
     canvas.getContext('2d').drawImage(sheet, (i % 8) * w, Math.floor(i / 8) * h, w, h, 0, 0, w, h);
@@ -92,7 +138,7 @@ export function inventory({ $, copy, canvas, choose, transfer }) {
     card.dataset.kind = kind;
     name.textContent = copy.names[kind];
     card.append(thumbnail(kind), name, badge);
-    const paired = members(list[0].id).length > 1;
+    const paired = members(list[0].id).length > 1 || list[0].frames?.length > 1;
     if (paired) {
       const tag = document.createElement('em');
       tag.textContent = copy.editGroup;
@@ -107,7 +153,7 @@ export function inventory({ $, copy, canvas, choose, transfer }) {
     closeList();
     const fragment = document.createDocumentFragment();
     const left = cards.scrollLeft, top = cards.scrollTop;
-    const stock = count(pieces);
+    const stock = count(items);
     stored.querySelector('b').textContent = String(stock);
     stored.setAttribute('aria-pressed', String(onlyStock));
     for (const tab of tabs.children) tab.setAttribute('aria-pressed', String(tab.dataset.filter === filter));

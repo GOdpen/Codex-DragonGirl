@@ -480,9 +480,12 @@ export function orbitCamera(canvas, redraw, area = null) {
       origin.set(...area.center);
       fly({ target: origin.clone(), zoom, pitch, yaw }, animate ? 485 : 0);
     },
-    // 只移动观察目标，允许随时打断。
-    reveal(p) {
-      if (p) fly({ target: new T.Vector3(p.x, target.y, p.z), yaw, pitch, zoom }, 275);
+    // 家具只移动观察目标。主动定位挂件时从对应的室内一侧看正面，避免俯视下只剩一条边。
+    reveal(p, face) {
+      if (!p) return;
+      if (face === undefined) return fly({ target: new T.Vector3(p.x, target.y, p.z), yaw, pitch, zoom }, 275);
+      fly({ target: new T.Vector3(p.x, (p.level - 1) * RISE + p.y, p.z),
+        yaw: face, pitch: 0.34, zoom: clamp(zoom, 1.6, 3.2) }, 365);
     },
     // 缓存只保存小型数值快照，重新建模后还原镜头。
     snapshot() {

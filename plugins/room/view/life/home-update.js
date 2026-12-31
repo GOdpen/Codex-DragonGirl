@@ -1,4 +1,5 @@
 import { entrance } from '../layout.js';
+import { mountIds } from '../decoration/mounts.js';
 import { changedFloors, stairLanding } from './home.js';
 import { activityPoint, finishFlight, phase } from './movement.js';
 import { choreStation } from './routines.js';
@@ -86,7 +87,10 @@ function reroute(p, party, nav, changed, displaced) {
 // 只在浅副本上改写受影响的字段。队伍身份、活动时钟、门铃和街区行程原样保留。
 export function reviseHome(state, plan, before) {
   const changed = before && changedFloors(plan.layout, plan.floors, before);
-  if (changed?.size === 0) return state;
+  if (changed?.size === 0 && !mountIds.some(id => {
+    const a = before.mounts?.[id], b = plan.mounts?.[id];
+    return a?.wall !== b?.wall || a?.side !== b?.side || a?.u !== b?.u || a?.y !== b?.y;
+  })) return state;
   function prune(job) {
     if (!job || lost(job.site, before, plan, job)) return null;
     if (!job.next) return job;

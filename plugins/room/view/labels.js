@@ -475,11 +475,19 @@ export function labels(locale) {
   l.names = Object.fromEntries(kinds.map((key, j) => [key, names[j]]));
   for (const [key, row] of Object.entries(newNames)) l.names[key] = row[i] ?? row[3];
   for (const [group, ...row] of fittingNames) for (const id of group.split(' ')) l[id] = row[i] ?? row[3];
+  l.names.guestClock = l.guestClock;
   return Object.assign(l, placeLabels(i));
 }
 
 // 新楼层的家具按稳定品类编号查名，同款家具用序号区分。
 const newNames = {
+  bedArt: ['主卧双画', '主臥雙畫', '主人房雙畫', 'Bedroom pair', '寝室の二枚組', '침실 그림 세트'],
+  diningArt: ['餐厅双画', '餐廳雙畫', '飯廳雙畫', 'Dining pair', '食堂の二枚組', '식당 그림 세트'],
+  guestArt: ['客房山景画', '客房山景畫', '客房山景畫', 'Guest room hills', '客室の山景画', '손님방 산 그림'],
+  loungeArt: ['客厅海景画', '客廳海景畫', '客廳海景畫', 'Lounge seascape', '居間の海景画', '거실 바다 그림'],
+  gymArt: ['健身区海景画', '健身區海景畫', '健身區海景畫', 'Gym seascape', 'ジムの海景画', '운동실 바다 그림'],
+  billiardArt: ['台球区海报', '撞球區海報', '桌球區海報', 'Billiards poster', 'ビリヤードポスター', '당구장 포스터'],
+  libraryArt: ['书房风景画', '書房風景畫', '書房風景畫', 'Study landscape', '書斎の風景画', '서재 풍경화'],
   patioMat: ['黄麻地毯', '黃麻地毯', '黃麻地氈', 'Jute rug', 'ジュートラグ', '황마 러그'],
   swing: ['藤编吊椅', '藤編吊椅', '藤編吊椅', 'Hanging chair', 'ハンギングチェア', '행잉 체어'],
   citrus: ['柠檬树', '檸檬樹', '檸檬樹', 'Lemon tree', 'レモンの木', '레몬나무'],

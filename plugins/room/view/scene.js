@@ -6,7 +6,7 @@ import { elevatorPanels } from './life/lift-view.js';
 import { bathroomEffects } from './life/water.js';
 import { movingFurniture } from './life/mechanisms.js';
 import { workshop, interiorLight, batchDetails } from './materials.js';
-import { architecture } from './apartment.js';
+import { architecture, buildMount } from './apartment.js';
 import { finishes } from './shell.js';
 import { staircase } from './stairs.js';
 import { skyline, storeyWindows } from './city.js';
@@ -16,6 +16,8 @@ import { orbitCamera } from './camera.js';
 import { softwareRenderer } from './motion.js';
 import { editBoard } from './decoration/board.js';
 import { placementGhost } from './decoration/ghost.js';
+import { availableFaces, defaultMounts, mountById, mountLevel, mountWorld, mountWalls } from './decoration/mounts.js';
+import { facing, projectWall, wallGuides, wallHint } from './decoration/wall-view.js';
 import { RISE, levels, flights, pieces, itemById, footprint } from './layout.js';
 
 // 方向光产生连续的建筑投影；局部光源根据所选楼层跟随真实灯具及家具移动。
@@ -225,6 +227,14 @@ export function createScene(canvas, initial, project, editPanel = null) {
   const spare = kit.group(scene), meshes = new Map();
   spare.visible = false;
   const board = editBoard(surfaces), paper = new T.Color('#ebeaf4');
+  const guides = wallGuides(markers, canvas, board, candidates);
+  const mounts = defaultMounts();
+  let faces;
+  function candidates(id) {
+    if (faces?.id !== id || faces.level !== floor)
+      faces = { id, level: floor, set: availableFaces(id, floor, mounts, layout, floors) };
+    return faces.set;
+  }
   let floors = null, realView = false;
   let floor = 1,
     editing = false,
@@ -437,7 +447,8 @@ export function createScene(canvas, initial, project, editPanel = null) {
     const g = kit.group(spare), pickable = [];
     g.name = piece.id;
     groups.set(piece.id, g);
-    decor.makers[piece.kind](g);
+    if (piece.mount) buildMount(g, kit, decor, piece);
+    else decor.makers[piece.kind](g);
     if (g.userData.lamp) lampCircuit(kit, g, piece.id);
     machines.collect(g, { ...piece, level: 0 }, pickable);
     batchDetails(g);
@@ -445,18 +456,17 @@ export function createScene(canvas, initial, project, editPanel = null) {
       if (obj.isMesh && !obj.material.transparent) pickable.push(obj);
     });
     meshes.set(piece.id, pickable);
-    if (!['rug', 'musicRug', 'guestMat', 'patioMat'].includes(piece.kind))
+    if (!piece.mount && !['rug', 'musicRug', 'guestMat', 'patioMat'].includes(piece.kind))
       kit.shade(g, 0, 0.037, 0, piece.w * 1.58, piece.d * 1.63, 0.88);
     interior.extend(g);
     return g;
   }
   // 切换所属楼层时，同时迁移可动部件、灯和拾取对象。尚未打开的楼层按需挂载。
-  function position(piece, pose, preview = true) {
+  function attach(piece) {
     const dest = sets.get(piece.level);
     const g = dest ? ensure(piece) : groups.get(piece.id);
     if (!g) return;
     const parent = dest?.furniture ?? spare;
-    const [x, z, r] = pose, angle = r * Math.PI / 2;
     if (g.parent !== parent) {
       const source = sets.get(g.parent.userData.level);
       if (source) source.pickable = source.pickable.filter((m) => m.userData.piece.id !== piece.id);
@@ -467,14 +477,45 @@ export function createScene(canvas, initial, project, editPanel = null) {
           dest.pickable.push(obj);
         }
       }
-    } else if (g.position.x === x && g.position.z === z && g.rotation.y === angle) return;
+      return { g, changed: true };
+    }
+    return { g, changed: false };
+  }
+  function position(piece, pose, preview = true) {
+    const { g, changed } = attach(piece) ?? {};
+    if (!g) return;
+    const [x, z, r] = pose, angle = r * Math.PI / 2;
+    if (!changed && g.position.x === x && g.position.z === z && g.rotation.y === angle) return;
     g.position.set(x, 0, z);
     g.rotation.y = angle;
     g.updateWorldMatrix(true, true);
-    machines.position(dest ? piece : { ...piece, level: 0 }, g);
+    machines.position(sets.has(piece.level) ? piece : { ...piece, level: 0 }, g);
     if (g.userData.lamp) reposition = true;
     shadow = true;
     if (preview) request();
+  }
+  // 编辑拖动只改显示层的单个位置。正式布局和生活站点等应用时一起发布。
+  function mount(id, pose, preview = true) {
+    mounts[id] = pose;
+    const level = mountLevel(pose);
+    const { g } = attach({ ...mountById.get(id), level }) ?? {};
+    if (!g) return;
+    const center = mountWorld(pose);
+    if (center) {
+      g.position.set(center.x, center.y, center.z);
+      g.rotation.y = center.yaw;
+      g.updateWorldMatrix(true, true);
+    }
+    shadow = true;
+    if (preview) request();
+  }
+  function cutMounts() {
+    for (const [id, pose] of Object.entries(mounts)) {
+      const g = groups.get(id), set = sets.get(mountLevel(pose));
+      if (!g || !set?.root.visible) continue;
+      const section = set.house.sections.find(w => w.id === pose.wall);
+      g.visible = section.full.visible && facing(mountWalls.get(pose.wall), lens.camera.position) === pose.side;
+    }
   }
   function located(piece) {
     const level = floors?.[piece.id] ?? piece.level;
@@ -491,6 +532,7 @@ export function createScene(canvas, initial, project, editPanel = null) {
       const piece = located(original);
       if (piece.level === level) position(piece, layout[piece.id], false);
     }
+    for (const [id, pose] of Object.entries(mounts)) if (mountLevel(pose) === level) mount(id, pose, false);
     interior.extend(root);
     root.updateWorldMatrix(true, true);
   }
@@ -512,16 +554,19 @@ export function createScene(canvas, initial, project, editPanel = null) {
     canvas.dataset.doorOpen = String(sets.get(1)?.house.door?.open ?? false);
   }
   // 更新全部已有模型时跳过未变的位置。新楼层在第一次显示时直接读取最新布局。
-  function place(next, locations = null) {
+  function place(next, locations = null, hanging = defaultMounts()) {
+    faces = null;
     layout = next;
     floors = locations;
     for (const piece of pieces) position(located(piece), next[piece.id], false);
+    for (const id of mountById.keys()) mount(id, hanging[id] ?? null, false);
     request();
   }
   // 一次射线同时取得实例和手抓高度。半透明待放件即使与已有家具重叠，也可从原处抓起。
   function grab(x, y, preferredIds) {
     if (!floor) return null;
-    const hits = lens.cast(x, y).intersectObjects(sets.get(floor).pickable, false);
+    const hits = lens.cast(x, y).intersectObjects(sets.get(floor).pickable, false)
+      .filter(({ object }) => !object.userData.piece.mount || groups.get(object.userData.piece.id).visible);
     const preferred = preferredIds?.length && hits.find((h) => preferredIds.includes(h.object.userData.piece.id));
     const hit = preferred || hits[0];
     return hit ? { piece: hit.object.userData.piece, point: hit.point } : null;
@@ -589,6 +634,8 @@ export function createScene(canvas, initial, project, editPanel = null) {
           });
           set.house.casters.visible = shadow && !grid;
         }
+      cutMounts();
+      guides.update(lens, grid && floor);
       if (reposition) {
         ambient.intensity = time === 'night' ? 0.945 : 1.77;
         lightKey.color.set(time === 'night' ? '#bcb9ff' : time === 'golden' ? '#fdc884' : '#fff0dc');
@@ -679,7 +726,10 @@ export function createScene(canvas, initial, project, editPanel = null) {
     if (editing === value) return;
     editing = value;
     realView = false;
-    if (!editing) showGhost(null);
+    if (!editing) {
+      showGhost(null);
+      guides.select(null);
+    }
     pauseLife();
     residents?.setEditing(value);
     editSurface(value);
@@ -697,7 +747,8 @@ export function createScene(canvas, initial, project, editPanel = null) {
   // 选中角标不参与阴影计算。
   function highlight(piece, pose, valid, paired, warning) {
     showGhost(piece && valid === false ? piece : null, paired);
-    selection.show(piece, pose, valid, warning);
+    guides.select(piece, pose, valid, warning);
+    selection.show(piece?.mount ? null : piece, pose, valid, warning);
     companion.show(paired?.piece, paired?.pose, valid, warning);
     request();
   }
@@ -779,6 +830,12 @@ export function createScene(canvas, initial, project, editPanel = null) {
     },
     place,
     position,
+    mount,
+    wallAt: (x, y, id, lock) => projectWall(lens, floor, x, y, id, lock),
+    wallHint: id => wallHint(lens, floor, candidates(id)),
+    hoverWall(x, y) {
+      if (guides.point(lens, floor, x, y)) request();
+    },
     highlight,
     setEditing,
     editView(real) {

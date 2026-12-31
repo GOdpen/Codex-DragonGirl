@@ -2,6 +2,7 @@ import { entrance, flights, pieces } from '../layout.js';
 import { homeNavigator, returnStops, stairLanding, stairPath } from './home.js';
 import { point } from './routes.js';
 import { fittings, stations } from './stations.js';
+import { defaultMounts, mountById, mountLevel } from '../decoration/mounts.js';
 
 const sites = [...pieces, ...fittings];
 const platforms = flights.flatMap((f) => {
@@ -27,18 +28,20 @@ function passages(nav) {
 }
 
 // 草稿可继续原地编辑。检查结果独立持有坐标，不让后续拖动改写导航依据。
-export function inspectHome(layout, floors = {}, previous) {
+export function inspectHome(layout, floors = {}, previous, mounts = defaultMounts()) {
   layout = structuredClone(layout);
   floors = { ...floors };
+  mounts = structuredClone(mounts);
   const nav = homeNavigator(layout, floors, previous);
-  const find = stations(layout, nav, floors);
+  const find = stations(layout, nav, floors, mounts);
   const errors = passages(nav);
   const warnings = [];
   for (const { id, level } of sites) {
-    const floor = floors[id] ?? level;
+    const hanging = mountById.has(id);
+    const floor = hanging ? mountLevel(mounts[id]) : floors[id] ?? level;
     if (!floor) continue;
-    const same = previous?.warnings && previous.nav.grid(floor) === nav.grid(floor);
+    const same = !hanging && previous?.warnings && previous.nav.grid(floor) === nav.grid(floor);
     if (same ? previous.warnings.includes(id) : !find(id)) warnings.push(id);
   }
-  return { layout, floors, nav, find, errors, warnings };
+  return { layout, floors, mounts, nav, find, errors, warnings };
 }

@@ -20,6 +20,8 @@ import { createInteractionSound } from './interaction/sound.js';
 import { homeStore } from './decoration/storage.js';
 import { decorationSession } from './decoration/session.js';
 import { decorationPanel } from './decoration/panel.js';
+import { mountWorld, mountById } from './decoration/mounts.js';
+import { floorOf } from './decoration/placement.js';
 
 // 隔离视图只读取属于本插件的存档和显示状态。
 const api = window.officialPlugin;
@@ -369,7 +371,7 @@ function switchLevel(next, manual = true, preserve = false) {
   scene.floor(level, preserve);
   if (editor) {
     editor.floor(next, manual);
-    scene.active.lens.top();
+    if (!mountById.has(editor.state().selected)) scene.active.lens.top();
   }
   document.body.dataset.floor = String(next);
   for (const b of $('floors').children) b.setAttribute('aria-pressed', String(+b.dataset.level === next));
@@ -427,6 +429,7 @@ function hover(via) {
 }
 // 触控板或高回报率鼠标一帧内可能送来多次移动。悬停只用最后一点，正式按下仍立即精测。
 function cancelHover() {
+  editor?.leaveCanvas();
   if (hoverFrame) cancelAnimationFrame(hoverFrame);
   hoverFrame = 0;
 }
@@ -613,7 +616,10 @@ function keyboard(e) {
     if (e.target.closest?.('select,input,textarea,[contenteditable=true]')) return;
     editor.keyboard(e);
     if (!editor || editor.dragging || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === 'Home') scene.home();
+    if (e.key === 'Home') {
+      scene.home();
+      refreshWallHint();
+    }
     if (e.key === '+' || e.key === '-') scene.zoomBy(e.key === '+' ? 1.18 : 0.85);
     return;
   }
@@ -663,6 +669,12 @@ async function refresh() {
   if (editor) $('back').setAttribute('aria-label', copy.editExit);
   life?.start();
 }
+// 镜头动画结束时刷新一次俯视引导。静止时不轮询，也不改变挂件位置。
+function refreshWallHint() {
+  if (!editor || !mountById.has(editor.state().selected)) return;
+  if (scene.active.lens.moving) requestAnimationFrame(refreshWallHint);
+  else editor.refreshWallHint();
+}
 // 隔离插件内的交互与宿主事件绑定。
 function bind() {
   travel.display('home', origin);
@@ -672,22 +684,24 @@ function bind() {
     enter: enterEdit,
     exit: (mode) => editor?.leave(mode),
     trial: (id) => {
-      if (editor || !canEdit() || !store.current.floors[id]) return;
+      if (editor || !canEdit() || !floorOf(store.current, id)) return;
       locate();
       life.interact(id);
     },
     // 选中已摆出的实例只移动视角。收纳中的实例由编辑会话在落位时更新归属。
     locate: (id) => {
-      const target = editor?.state().floors[id];
+      const target = editor && floorOf(editor.state(), id);
       if (!target) return;
       editor.cancel();
       if (target !== level) switchLevel(target, false);
       editor.command('select', id);
-      scene.active.lens.reveal(scene.groups.get(id).position);
+      const mount = mountWorld(editor.state().mounts[id]);
+      scene.active.lens.reveal(mount ?? scene.groups.get(id).position, mount?.yaw);
+      if (mount) refreshWallHint();
       canvas.focus({ preventScroll: true });
     },
     transfer: (id, e) => {
-      if (!editor || editor.state().floors[id] !== 0) return;
+      if (!editor || floorOf(editor.state(), id) !== 0) return;
       editor.command('take', id);
       editor.down(e);
     },
@@ -738,6 +752,7 @@ function bind() {
     if (editor?.dragging || editor?.busy) return;
     follow(false);
     scene.home();
+    refreshWallHint();
   };
   // 叠层状态先进入上次的单层，再切到俯视。
   $('top').onclick = () => {
@@ -745,6 +760,7 @@ function bind() {
     follow(false);
     if (place === 'home' && !level) switchLevel(lastFloor);
     scene.top();
+    refreshWallHint();
   };
   // 放大按钮采用以画面中心为准的缓动。
   $('plus').onclick = () => {
@@ -760,7 +776,8 @@ function bind() {
   };
   canvas.onpointerdown = down;
   canvas.onpointermove = slide;
-  canvas.onpointerleave = cancelHover;
+  // 触屏抬手也会触发 pointerleave，保留刚刚点开的墙面。
+  canvas.onpointerleave = (e) => { if (!editor || e.pointerType !== 'touch') cancelHover(); };
   canvas.onpointerup = canvas.onpointercancel = canvas.onlostpointercapture = up;
   // 右键拖动由相机处理，不弹出浏览器菜单。
   canvas.oncontextmenu = (e) => e.preventDefault();
@@ -901,8 +918,8 @@ function bind() {
       await interruptedSave;
       if (disposed || canvas.getContext('webgl2').isContextLost()) return;
       interruptedSave = null;
-      const { layout, floors, draft } = store.current;
-      scene.place(layout, floors);
+      const { layout, floors, mounts, draft } = store.current;
+      scene.place(layout, floors, mounts);
       panel.resume(!!draft);
     }
     warning(null);
@@ -967,9 +984,9 @@ async function start() {
     await api.ready();
     return;
   }
-  const { layout, floors } = store.current;
+  const { layout, floors, mounts } = store.current;
   scene = createScene(canvas, layout, travel.project, $('room-edit-panel'));
-  scene.place(layout, floors);
+  scene.place(layout, floors, mounts);
   curtain = presentation(
     canvas,
     () => scene.present(),
@@ -1006,6 +1023,7 @@ async function start() {
     }, () => status('interactionFailed', true));
     life = residents(scene, layout, initial, {
       floors,
+      mounts,
       controller,
       $,
       canvas,
