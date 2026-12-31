@@ -434,7 +434,19 @@ async function verifyWaitInbox() {
   });
   await count(1);
   await list.waitForFunction(() => document.querySelectorAll('li').length === 1);
-  await list.locator('[data-event="approval"] .dismiss').click();
+  // 最后一项移除会立即销毁窗口，先捕捉该窗口发出的真实点击请求并等待关闭。
+  await application.evaluate(({ ipcMain }) => {
+    const expected = globalThis.__dragonGirlApp.companion.windows.get('wait-list').webContents;
+    ipcMain.prependOnceListener('dg:dismiss-wait', (event, id) => {
+      globalThis.__dismissReceipt = { fromList: event.sender === expected, id };
+    });
+  });
+  const closed = list.waitForEvent('close', { timeout: 8000 });
+  await Promise.all([closed, list.locator('[data-event="approval"] .dismiss').click().catch(error => {
+    // 点击回执晚于销毁只允许这一种错误，仍须核对来源、编号、待处理计数和保留气泡。
+    if (!list.isClosed() || !error.message.includes('Target page, context or browser has been closed')) throw error;
+  })]);
+  assert.deepEqual(await application.evaluate(() => globalThis.__dismissReceipt), { fromList: true, id: Number(idToKeep) });
   await count(0);
   assert.deepEqual(await application.evaluate(() => {
     const { companion:pet, monitor } = globalThis.__dragonGirlApp;
