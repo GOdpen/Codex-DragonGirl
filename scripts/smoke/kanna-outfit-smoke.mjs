@@ -135,7 +135,7 @@ async function auditOutfit(captures, artwork) {
 }
 
 // 点真实服饰按钮，验证桌宠即时切换、表情不中断和所选款式写入偏好。
-export async function verifyKannaOutfits(pet, dashboard, clickMenu, data, artifacts) {
+export async function verifyKannaOutfits(pet, dashboard, clickMenu, data, artifacts, settings) {
   await dashboard.getByRole('button', { name: '陪伴配置', exact: true }).click();
   await dashboard.getByRole('button', { name: '服饰', exact: true }).click();
   const options = dashboard.getByRole('group', { name: '选择服饰', exact: true });
@@ -167,6 +167,7 @@ export async function verifyKannaOutfits(pet, dashboard, clickMenu, data, artifa
 
     const captures = await watchKannaLinework(pet, KANNA_PORTRAIT);
     try {
+      await settings({ blinkEnabled: true });
       await clickMenu('完成', '动作');
       await pet.locator('#character[data-kanna-frame="happy"]').waitFor();
       await clickMenu('失败', '动作');
@@ -177,6 +178,7 @@ export async function verifyKannaOutfits(pet, dashboard, clickMenu, data, artifa
       changedPixels.push(changed);
     } finally {
       await captures.dispose();
+      await settings({ blinkEnabled: false });
     }
     // 通过应用内设置固定身体和视线，等真实眨眼完全睁开再比较头部。
     await pet.locator('.kanna-face:not([hidden])').waitFor({ state: 'hidden' });
@@ -184,6 +186,8 @@ export async function verifyKannaOutfits(pet, dashboard, clickMenu, data, artifa
     assert.ok(difference.largest <= 1, name + '在实际桌宠尺寸下改变了头部线条 ' + JSON.stringify(difference));
   }
 
+  // 恢复眨眼，覆盖下方从管理页实际保存关闭偏好的流程。
+  await settings({ blinkEnabled: true });
   await originalOption.click();
   const restored = pet.locator('#portrait[data-outfit="original"]');
   await restored.waitFor();

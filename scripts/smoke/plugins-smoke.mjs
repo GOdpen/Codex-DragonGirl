@@ -29,6 +29,25 @@ delete env.ELECTRON_RUN_AS_NODE;
 const errors = [];
 let application, page;
 
+// DOM 排版就绪后，系统气泡还需完成绘制回执。只等待本次打开的两个真实窗口，避免后续消息代替它通过验收。
+async function waitForBubbleWindows() {
+  await application.evaluate(async () => {
+    const pet = globalThis.__dragonGirlApp.companion;
+    const system = pet.windows.get('bubble'), plugin = pet.windows.get('plugin-bubble');
+    const showId = pet.bubbleModel.showId;
+    const deadline = Date.now() + 5000;
+    while (pet.bubbleVisible && pet.pluginBubbleVisible && pet.bubbleModel.showId === showId &&
+      !system.isDestroyed() && !plugin.isDestroyed()) {
+      if (system.isVisible() && plugin.isVisible()) return;
+      if (Date.now() >= deadline) {
+        throw new Error(`气泡显示超时，系统 ${system.isVisible()}，插件 ${plugin.isVisible()}，排版 ${pet.bubbleModel.measuredRevision}/${pet.bubbleModel.revision}`);
+      }
+      await new Promise(resolve => setTimeout(resolve, 16));
+    }
+    throw new Error('等待原生窗口期间气泡被关闭或重新打开');
+  });
+}
+
 // 使用空白账号与隔离配置，源码和安装后的测试共用同一组真实窗口操作。
 async function launch() {
   await installRoleFixtures(env);
@@ -544,7 +563,7 @@ try {
   );
   assert.equal(await bubble.locator('img').count(), 0);
   await bubble.waitForFunction(() => document.body.dataset.ready === 'true');
-  await bubble.waitForTimeout(250);
+  await waitForBubbleWindows();
   const layout = await application.evaluate(() => {
     const pet = globalThis.__dragonGirlApp.companion;
     return { system: pet.bubbleVisible && pet.windows.get('bubble').isVisible(),
@@ -754,6 +773,7 @@ try {
   // 两个窗口独立排版。插件已移回上方时，系统气泡仍可能在等自己的首帧测量回执。
   await systemBubble.waitForFunction(() => document.body.dataset.ready === 'true' &&
     document.querySelector('#message').textContent === '系统任务完成提示', null, { timeout:5000 });
+  await waitForBubbleWindows();
   assert.equal(await application.evaluate(() => {
     const pet = globalThis.__dragonGirlApp.companion;
     return pet.frontBubble === 'plugin-bubble' && pet.bubbleVisible && pet.pluginBubbleVisible &&

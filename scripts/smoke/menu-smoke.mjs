@@ -16,11 +16,32 @@ const errors = [];
 let application, page;
 const menuProbe = path.join(temporary, 'menu-probe');
 
-// 用系统菜单窗口的真实尺寸验收完整展开，不能只凭 JavaScript 中存在菜单对象判断成功。
-function nativeMenus() {
-  const result = spawnSync(menuProbe, [String(application.process().pid)], { encoding: 'utf8', timeout: 5000 });
+// 默认只取原生菜单。检查角色时显式传入该进程的窗口编号。
+function nativeWindows(...ids) {
+  const result = spawnSync(menuProbe, [String(application.process().pid), ...ids], { encoding: 'utf8', timeout: 5000 });
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
+}
+
+// 用系统菜单窗口的真实尺寸验收完整展开，不能只凭 JavaScript 中存在菜单对象判断成功。
+function nativeMenus() {
+  return nativeWindows();
+}
+
+// AppKit 收起、再次显示和移动透明窗都是异步的，等待系统窗口列表与 Electron 的目标状态一致。
+async function waitForNativeCharacter(visible) {
+  if (process.platform !== 'darwin') return;
+  const { id, bounds } = await application.evaluate(() => {
+    const win = globalThis.__dragonGirlTest.windows.get('character');
+    return { id: win.getMediaSourceId().split(':')[1], bounds: win.getBounds() };
+  });
+  assert.match(id, /^[1-9]\d*$/);
+  await until(() => {
+    const [window] = nativeWindows(id);
+    if (!visible) return !window;
+    return window && window.alpha >= 0.9 &&
+      ['x', 'y', 'width', 'height'].every(key => Math.abs(window[key] - bounds[key]) <= 1);
+  }, visible ? '系统尚未在目标位置显示角色' : '系统尚未收起角色');
 }
 
 // 依据正式 IPC、窗口与绘制状态等待，未打开的菜单或未播放的动画不能误判为已经恢复。
@@ -569,6 +590,8 @@ try {
   await verifyNativeMenu(beforeHide);
   await application.evaluate(() => globalThis.__dragonGirlTest.hide());
   await until(async () => !(await snapshot()).menuOpen, '收起角色没有关闭菜单');
+  if (process.platform === 'darwin') await until(() => nativeMenus().length === 0, '收起角色后原生菜单仍在屏幕上');
+  await waitForNativeCharacter(false);
   const hidden = await snapshot();
   assert.equal(hidden.visible, false);
   assert.equal(hidden.interactive, false);
@@ -591,12 +614,15 @@ try {
     trayMenu.items.find((item) => item.label === '动作').submenu.items.find((item) => item.label === '祈祷').click();
   });
   await until(async () => (await snapshot()).visible && await page.locator('#prayer-portrait').isVisible(), '收起后从托盘选择祈祷没有显示');
+  await waitForNativeCharacter(true);
   await application.evaluate(() => globalThis.__dragonGirlTest.hide());
   await until(() => page.locator('#character').getAttribute('data-expression').then((value) => value === null), '收起后没有结束祈祷');
+  await waitForNativeCharacter(false);
   await application.evaluate(() => globalThis.__dragonGirlTest.show());
   assert.equal(await page.locator('#character').getAttribute('data-expression'), null);
   // 等待原生窗口和渲染器都已恢复可见，不能把仍处于隐藏状态的窗口当成一次有效右击。
   await page.waitForFunction(() => document.visibilityState === 'visible', null, { timeout: 10000 });
+  await waitForNativeCharacter(true);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   // 四角连续开关必须保持人物窗口与屏幕位置不变，尤其覆盖靠右时菜单向左展开的情况。
   for (const corner of [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }]) {
@@ -608,6 +634,7 @@ try {
       globalThis.__menuGeometryCalls = [];
     }, corner);
     const positioned = await snapshot();
+    await waitForNativeCharacter(true);
     await openMenu();
     await verifyNativeMenu(await snapshot());
     assert.deepEqual((await snapshot()).bounds, positioned.bounds, '角落菜单移动或缩放了人物窗口');
