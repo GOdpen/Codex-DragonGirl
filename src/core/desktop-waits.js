@@ -58,6 +58,18 @@ export function desktopWait(line) {
   } catch { return; }
 }
 
+// 手动压缩的会话日志可能只写结束事件。只认桌面端发出的成功回执，不读消息正文或请求内容。
+export function desktopCompactStart(line) {
+  const match = /^(\S+) (?:\w+ )?\[AppServerConnection\] response_routed (.+)$/.exec(line);
+  if (!match) return;
+  const [, stamp, fields] = match;
+  if (!/(?:^| )method=thread\/compact\/start(?: |$)/.test(fields) ||
+      !/(?:^| )errorCode=null(?: |$)/.test(fields)) return;
+  const thread = /(?:^| )conversationId=(\S+)/.exec(fields)?.[1];
+  const time = Date.parse(stamp);
+  if (thread && THREAD_ID.test(thread) && Number.isFinite(time)) return { thread, time };
+}
+
 // 点开通知与提问工具的 accepted 都不代表已处理。只取明确答复或已结束操作的标识，不传出内容。
 export function waitResolutions(line, thread, approvals) {
   if (!line || (!line.includes('<send_user_message_question_reply>') &&
@@ -132,7 +144,7 @@ export class DesktopWaitReader {
   }
 
   // 限制一次读取量，轮转或截断后从新文件尾部恢复。半行保持原偏移，等待下次写完。
-  async readFile(file, now, result) {
+  async readFile(file, now, result, compactStarts) {
     const stat = await fs.lstat(file);
     if (!stat.isFile()) return;
     const identity = [stat.dev, stat.ino, stat.birthtimeMs].join(':');
@@ -151,7 +163,14 @@ export class DesktopWaitReader {
     for await (const entry of readLogLines(stream, start)) {
       const partial = offset < start;
       offset = entry.offset;
-      if (partial || !entry.line?.includes('[desktop-notifications]')) continue;
+      if (partial || !entry.line) continue;
+      // 复用同一个文件游标。压缩无需等待卡片的名称查询，也不能进入通知队列。
+      if (compactStarts && entry.line.includes('method=thread/compact/start')) {
+        const start = desktopCompactStart(entry.line.toString('utf8'));
+        if (start && start.time > this.startedAt && start.time <= now + 1000 && now - start.time < 5000)
+          compactStarts.push(start);
+      }
+      if (!entry.line.includes('[desktop-notifications]')) continue;
       const wait = desktopWait(entry.line.toString('utf8'));
       if (wait && wait.time > this.startedAt && wait.time >= now - WAIT_MAX_AGE && wait.time <= now + 1000) result.push(wait);
     }
@@ -159,7 +178,7 @@ export class DesktopWaitReader {
   }
 
   // 日志目录不存在、数据库忙或客户端格式不匹配时，跳过该来源，不影响完成提醒。
-  async scan(sources, now = Date.now()) {
+  async scan(sources, now = Date.now(), compactStarts) {
     const events = [];
     const current = new Set();
     for (const root of this.roots) for (const dir of folders(root, now)) {
@@ -168,7 +187,7 @@ export class DesktopWaitReader {
         if (!file.isFile() || !/^codex-desktop-.*\.log$/i.test(file.name)) continue;
         const target = path.join(dir, file.name);
         current.add(target);
-        await this.readFile(target, now, events).catch(() => {});
+        await this.readFile(target, now, events, compactStarts).catch(() => {});
       }
     }
     for (const file of this.positions.keys()) if (!current.has(file)) this.positions.delete(file);

@@ -1,3 +1,4 @@
+import { nextTaskBatch } from '../fixtures/task-batch.js';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
@@ -119,7 +120,7 @@ test('子代理继承父会话的历史不会误报主任务停止或占用真�
   monitor.on('notice', (notice) => notices.push(notice.dialogueKind));
   monitor.startTaskWorker();
   // 每批都含有真实结果，用 Worker 回执确认扫描完成，避免因为检查过早而误判没有提醒。
-  const nextTasks = async () => (await once(monitor.taskWorker, 'message', { signal: AbortSignal.timeout(5000) }))[0].tasks;
+  const nextTasks = async () => (await nextTaskBatch(monitor.taskWorker)).tasks;
   const initial = await nextTasks();
   assert.deepEqual(initial.map(({ thread, turn, status, source }) => [thread, turn, status, source]),
     [['child', '', 'complete', '子代理']]);
@@ -183,7 +184,7 @@ test('打开侧边聊天不会把父轮次的中断边界当作任务停止', { 
   monitor.on('notice', (notice) => notices.push(notice.dialogueKind));
   monitor.startTaskWorker();
   // 每批都用一个真实结果确认扫描已完成，精确断言 Worker 没有发出额外结果。
-  const nextTasks = async () => (await once(monitor.taskWorker, 'message', { signal: AbortSignal.timeout(5000) }))[0].tasks;
+  const nextTasks = async () => (await nextTaskBatch(monitor.taskWorker)).tasks;
   const initial = await nextTasks();
   assert.deepEqual(initial.map(({ thread, turn, status }) => [thread, turn, status]),
     [['parent', 'parent-turn', 'complete']]);

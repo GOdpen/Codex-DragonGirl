@@ -10,7 +10,7 @@
 
 消消乐页面可另跑 `npm run test:match3:headless`。首次使用可用 `npx playwright install --only-shell chromium` 安装无头运行时。该测试读取当前源码生成的插件文件，以静音的内存棋局检查布局、重玩、冰封换位限制、碎冰、补位和音效调度。它无法验证 Electron 窗口层级、宿主通信或真实扬声器。无头启动失败时禁止改用有界面模式。
 
-状态表情可运行 `npm run test:status:headless`。追加 `-- --styles` 检查内置龙娘六种画风、六款发型和十套服装的组合。仅使用上述静音的 Chromium Headless Shell。设置 `DRAGONGIRL_STATUS_SCREENSHOTS` 为输出目录可保存预览。测试仅在内存中模拟任务和表单，不验证原生窗口。
+[工作与待机动作](docs/actions/guide.md)可运行 `npm run test:status:headless`。追加 `-- --styles` 检查内置龙娘六种画风、六款发型和十套服装的组合。仅使用上述静音的 Chromium Headless Shell。设置 `DRAGONGIRL_STATUS_SCREENSHOTS` 为输出目录可保存预览。测试仅在内存中模拟任务和表单，不验证原生窗口。
 
 ### 独立桌面上的验收
 

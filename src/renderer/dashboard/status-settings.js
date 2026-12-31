@@ -196,7 +196,7 @@ function actionTitle(name) {
 // 分开任务状态和动作名称，避免把工作读文件和待机魔法书混为一项。
 function actionLabel(name) {
   if (isWorkAction(name)) return 'companion.' + name;
-  return (['think', 'wink', 'command', 'computer', 'search', 'success', 'badge', 'random'].includes(name)
+  return (['think', 'wink', 'command', 'computer', 'search', 'read', 'write', 'paint', 'compact', 'skill', 'success', 'badge', 'random'].includes(name)
     ? 'actions.' : 'status.') + name;
 }
 
@@ -326,7 +326,10 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
     help.textContent = t(help.dataset.i18n);
     help.hidden = !supported;
     form.querySelector('#idle-face-options').hidden = !form.elements.idleFaceCycle.checked;
-    form.querySelector('#idle-options').hidden = !form.elements.idleActionCycle.checked;
+    // 只有启用待机动作时才会发生两种打断。隐藏后不改变用户已保存的方向。
+    const idleActions = form.elements.idleActionCycle.checked;
+    form.querySelector('#idle-options').hidden = !idleActions;
+    form.querySelector('#action-switching').hidden = !idleActions;
     if (!dragon || !active || document.hidden) preview.cancel(true);
     else select(selected, true);
   }

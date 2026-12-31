@@ -45,7 +45,7 @@ async function verify(expected, round) {
       actionRead: 'read', actionWrite: 'write', actionCompact: 'compact', actionPaint: 'paint', actionSkill: 'skill',
       actionSearch: 'search', actionComputer: 'computer', actionWaiting: 'badge', actionSuccess: 'success',
       idleFaceCycle: false, idleFaceBlinks: 3, idleFaceRandom: false, idleActionRandom: false,
-      idleActionBlinks: 3, idleOverridesStatus: false,
+      idleActionBlinks: 3, idleOverridesStatus: false, statusOverridesIdle: true, statusSessionPriority: false,
       statusWink: true, statusThink: true, statusStopped: false, statusCooldown: true,
       statusRead: true, statusWrite: true, statusCompact: false, statusPaint: true,
       statusSweat: false, statusCircles: false,

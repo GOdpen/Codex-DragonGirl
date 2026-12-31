@@ -1,5 +1,5 @@
+import { nextTaskBatch } from '../fixtures/task-batch.js';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -418,7 +418,7 @@ test('真实任务日志在免打扰期间触发刷新，通用错误与子代�
     await fs.rm(directory, { recursive: true, force: true });
   });
   // 每次等待批次处理完才追加下一个边界，独立验证开始与完成消息。
-  const readBatch = async () => (await once(monitor.taskWorker, 'message', { signal: AbortSignal.timeout(5000) }))[0];
+  const readBatch = async () => nextTaskBatch(monitor.taskWorker);
   // 所有日志文件与设置只使用刚建立的临时实例目录。
   const line = (type, payload) => JSON.stringify({ type, payload, timestamp: new Date().toISOString() }) + '\n';
   const id = homeId(home);

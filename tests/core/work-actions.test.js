@@ -10,7 +10,7 @@ import { SettingsStore, normalizeSettings } from '../../src/core/settings.js';
 import { StatusCycle } from '../../src/shared/status-cycle.js';
 import { activityMode, enabledToolActions } from '../../src/shared/status-expressions.js';
 import { ACTION_CHOICES, actionKey, chooseAction } from '../../src/shared/work-actions.js';
-import { StatusActivity } from '../../src/core/status-activity.js';
+import { StatusActivity, petStatus } from '../../src/core/status-activity.js';
 import { Monitor } from '../../src/main/monitor.js';
 import { releaseFiles } from '../../scripts/release/release-payload.mjs';
 
@@ -83,6 +83,53 @@ test('手势保留召唤与工具优先级，停用命令后不触发键盘兜�
   opening.tick(10, active, settings);
   opening.tick(100, { ...active, summon:{ ...summon,time:90 } },settings);
   assert.equal(opening.tick(1700,active,settings).pose.name,'summon');
+});
+
+// 关闭动画后只在实际动作边界重绘，手势有独立时长，等待确认和持续敲键不需要轮询。
+test('手势预设在静态模式按时接替，等待不轮询，关闭键盘后仍唤醒思考', () => {
+  const options = { ...gestures, motion:false };
+  const cycle = new StatusCycle(0);
+  const opening = cycle.tick(10, active, options).pose;
+  assert.equal(opening.name, 'thinking');
+  assert.equal(cycle.nextDelay(10, active, options, opening), 2500);
+  const keyboard = cycle.tick(2510, active, options).pose;
+  assert.equal(keyboard.name, 'typing');
+  assert.equal(cycle.nextDelay(2510, active, options, keyboard), Infinity);
+  const wait = cycle.tick(2600, active, options, true).pose;
+  assert.equal(wait.name, 'waiting');
+  assert.equal(cycle.nextDelay(2600, active, options, wait), Infinity);
+  for (const statusCommand of [false, true]) {
+    const fresh = new StatusCycle(0);
+    const flags = { ...options, statusWink:false, statusCommand };
+    assert.equal(fresh.tick(10, active, flags).pose, null);
+    const delay = fresh.nextDelay(10, active, flags, null);
+    assert.equal(delay, statusCommand ? 2500 : 3000);
+    assert.equal(fresh.tick(10 + delay, active, flags).pose.name, statusCommand ? 'typing' : 'thinking');
+  }
+});
+
+// 手动压缩回执与待办快照使用独立参数，压缩和等待不能互相覆盖，最后一轮完成才庆祝。
+test('手动压缩、审批等待与手势庆祝跨批次互不串用', () => {
+  const tracker = new StatusActivity(), homes = new Set(['home']);
+  const first = { home:'home', thread:'a', turn:'one', start:true, time:100 };
+  const second = { ...first, thread:'b', turn:'two' };
+  const wait = { home:'home', thread:'a', turn:'one', time:110, event:'approval', request:'request' };
+  const row = tracker.update([first,second,wait],homes,120,[],[{thread:'b',time:102}]);
+  const status = petStatus(row, {id:'home'}, true, 120, { ...gestures, statusCompact:true });
+  assert.equal(status.turns.length,1);
+  assert.equal(status.turns[0].manualCompact,true);
+  assert.deepEqual(status.tool.actions,['compact']);
+  assert.equal([...tracker.pendingApprovals()].length,1);
+  const done = {...second, start:false, terminal:true, time:200, status:'complete'};
+  tracker.update([done],homes,200,[],[]);
+  assert.equal(tracker.completed.size,0);
+  const after = tracker.update([{...wait,time:210,resolved:true}],homes,220,[],[{thread:'a',time:101}]);
+  assert.equal(after.rows.length,1);
+  assert.equal(after.rows[0].manualCompact,undefined);
+  assert.equal(after.rows[0].tool,null);
+  const last = {...first, start:false, terminal:true, time:240, status:'complete'};
+  tracker.update([last],homes,240,[],[]);
+  assert.equal(tracker.completed.get('home'),last);
 });
 
 // 工具续时不重复抽取；禁用某个场景时不会用另一个场景替代。

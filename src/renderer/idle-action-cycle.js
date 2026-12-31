@@ -1,3 +1,4 @@
+import { leaveWeight } from '../shared/work-transition.js';
 import { DRAGON_ACTIONS } from '../shared/expression.js';
 import { DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 
@@ -13,8 +14,7 @@ export function acceptsFace(name,pose,prop) {
 
 // 利用原有 900 毫秒停顿的最后 360 毫秒平滑淡出，道具、眼睑与背景共用同一进度。
 export function statusFade(remaining) {
-  const t = Math.min(1, Math.max(0,remaining / 360));
-  return t*t*(3-2*t);
+  return leaveWeight(360-remaining,360);
 }
 
 // 只数自然眨眼，用户打断时重新计数，下一次继续轮到的动作。

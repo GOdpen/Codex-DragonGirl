@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { STATUS_DEFAULTS } from '../../src/shared/status-expressions.js';
 import { DURATIONS } from '../../src/shared/status-cycle.js';
+import { LEAVE_MS } from '../../src/shared/work-transition.js';
 
 // 只载入工作区内的静态资源。用内存里的任务与额度驱动真实角色页，不启动桌宠、不读用户数据。
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -94,10 +95,15 @@ try {
   assert.equal(await switches.count(),13);
   const cooldown = page.locator('#statusCooldown');
   assert.equal(await cooldown.isChecked(),true);
+  const priority = page.locator('#statusSessionPriority');
+  assert.equal(await priority.isChecked(),false);
+  await priority.check();
   await cooldown.uncheck();
+  assert.ok(await priority.isChecked());
   assert.equal(await page.locator('.status-heading button').count(),0);
   assert.equal(await page.locator('#idle-options').isHidden(),true);
   await page.locator('#idle-face-cycle').check();
+  assert.ok(await page.locator('#action-switching').isHidden());
   await page.locator('#idle-face-random').check();
   await pick('idle-face-frequency', 2);
   await page.locator('#idle-action-cycle').check();
@@ -105,10 +111,21 @@ try {
   assert.equal(await page.locator('#idle-frequency').inputValue(),'3');
   assert.deepEqual(await page.locator('#idle-frequency option').evaluateAll(rows=>rows.map(r=>r.value)),['3','4','5','6']);
   assert.equal(await page.locator('#idle-overrides-status').isChecked(),false);
+  const workOverride = page.locator('#status-overrides-idle');
+  assert.equal(await workOverride.isChecked(),true);
+  await workOverride.uncheck();
+  await page.locator('#idle-face-cycle').uncheck();
+  assert.ok(await page.locator('#action-switching').isVisible());
+  await page.locator('#idle-action-cycle').uncheck();
+  assert.ok(await page.locator('#action-switching').isHidden());
+  await page.locator('#idle-action-cycle').check();
+  await page.locator('#idle-face-cycle').check();
+  assert.equal(await workOverride.isChecked(),false);
   // 各个开关有统一对齐线；右侧预览在左列滚动时保持可见。
   const columns = await page.locator('article .switch').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().x));
   assert.ok(columns.length >= 14 && columns.every(x => Math.abs(x - columns[0]) < 1));
   await page.locator('#idle-overrides-status').check();
+  assert.equal(await workOverride.isChecked(),false);
   await basic.first().uncheck();
   assert.equal(await page.locator('#task-actions input:checked,#status-extras input:checked').count(),8);
   for (const input of await switches.all()) await input.check();
@@ -143,6 +160,8 @@ try {
   assert.equal(await page.locator('#idle-face-random').isChecked(),true);
   assert.equal(await page.locator('#idle-action-cycle').isChecked(),true);
   assert.equal(await page.locator('#idle-overrides-status').isChecked(),true);
+  assert.equal(await workOverride.isChecked(),false);
+  await workOverride.check();
   assert.equal(await page.locator('#task-actions input:checked,#status-extras input:checked').count(),13);
   assert.equal(await circles.isChecked(),true);
   assert.equal(await cooldown.isChecked(),false);
@@ -488,7 +507,8 @@ try {
             }
             frames++;
             for (const [name,time] of Object.entries(moments)) {
-              const frame=name==='circles'?{darkness:.9}:previewFrame(name==='idea'?'think':name,time);
+              // 实色道具检查统一用睁眼帧，避免把闭眼底图当成前景；双帧检查另覆盖闭眼。
+              const frame=name==='circles'?{darkness:.9}:previewFrame(name==='idea'?'think':name,time,name!=='compact');
               checkPair(id, name, tick => {
                 // 阴影由额度驱动，两个采样点对应剩余 25% 与 5%，和动作时间无关。
                 const current = name === 'circles' ? { darkness: quotaDarkness({ remaining:tick === time ? 5 : 25 }, tick) }
@@ -699,7 +719,7 @@ try {
     window.model.statusActivity={turns:[],level:0,quota:{remaining:0}};
     window.layout(window.model);
     await window.expression('stopped');
-    if (getComputedStyle(document.querySelector('#quota-shade')).opacity !== '0') throw Error('中止首帧残留黑眼圈');
+    // 收起命令时眼睑仍有阴影。等 X 眼接管后再验证遮罩。
   });
   await page.waitForTimeout(400);
   assert.equal(await page.locator('#code-rain').isHidden(),true);
@@ -816,6 +836,7 @@ try {
   assert.equal(await page.locator('#status-art').isHidden(),true);
 
   // 用虚拟时钟驱动真实眨眼，固定每次间隔为 3.2 秒。
+  console.log('独立画笔及原生尺寸眼睑通过，开始虚拟时钟下的动作交接');
   const clockStart = new Date('2026-01-01T00:00:00Z');
   await page.clock.install({time:clockStart});
   await page.clock.pauseAt(new Date(+clockStart+1000));
@@ -860,6 +881,40 @@ try {
   assert.equal(await page.locator('#status-art').isHidden(),true);
   // 读取渲染器实际提交的表情名称。
   const expression = () => page.locator('#character').getAttribute('data-expression');
+  // 桌面端手动压缩只有任务边界，法阵应接在开工眨眼后，收起后不再用思考代替。
+  await page.goto(origin+'/src/renderer/character.html');
+  await page.waitForFunction(()=>window.ready,null,{polling:50});
+  await page.evaluate(defaults=>{
+    const m=window.model, now=Date.now();
+    window.layout({...m,statusActivity:null});
+    m.appearance.settings={...defaults,characterId:'dragon',expressionsEnabled:true,motion:true,
+      statusWink:true,statusCompact:true,statusThink:true,statusCooldown:true};
+    m.statusActivity={turns:[{id:1,since:now,started:true,manualCompact:true}],level:0,
+      tool:{id:2,turn:1,time:now,actions:['compact']}};
+    window.layout(m);
+  },isolated);
+  await page.clock.runFor(DURATIONS.wink+2200);
+  assert.equal(await page.locator('#status-art[data-expanded]').isVisible(),true);
+  if (target) await page.screenshot({clip:{x:0,y:0,width:340,height:300},path:path.join(target,'manual-compact.png')});
+  await page.clock.runFor(DURATIONS.compact);
+  assert.equal(await page.locator('#status-art').isHidden(),true);
+  // 关闭动画反馈后，静态工作动作应只绘制一次，仍须准时收起并响应下一次状态更新。
+  await page.evaluate(()=>{
+    const m=window.model;
+    Object.assign(m.appearance.settings,{motion:false,statusCooldown:false,statusCommand:true,statusThink:false});
+    m.statusActivity={level:0,turns:[{id:2,since:Date.now()}],
+      tool:{id:3,turn:2,time:Date.now(),actions:['command']}};
+    const c=document.querySelector('#status-art').getContext('2d');
+    const clear=c.clearRect.bind(c);
+    window.statusDraws=0;
+    c.clearRect=(...args)=>{ window.statusDraws++; clear(...args); };
+    window.layout(m);
+  });
+  await page.clock.runFor(DURATIONS.command-10);
+  assert.ok(await page.locator('#code-rain').isVisible());
+  assert.equal(await page.evaluate(()=>window.statusDraws),1);
+  await page.clock.runFor(20);
+  assert.ok(await page.locator('#code-rain').isHidden());
   // 全开时，在第三次眨眼即将触发待机前确认创建子代理。召唤必须完整播放，
   // 同批命令不覆盖召唤，三只分身分别经过真实角色层的前后两侧。
   await page.goto(origin+'/src/renderer/character.html');
@@ -914,7 +969,8 @@ try {
   if (target) await page.locator('#stage').screenshot({path:path.join(target,'summon-rear.png')});
   await page.clock.runFor(6050);
   assert.equal(await page.locator('#summon-art').isVisible(),true);
-  await page.clock.runFor(330);
+  // 召唤接回思考时，旧道具还需走完退场过渡。
+  await page.clock.runFor(330 + LEAVE_MS);
   assert.equal(await page.locator('#summon-art').isHidden(),true);
   assert.equal(await page.locator('#summon-back').isHidden(),true);
   // 分身退出后前后画布都要释放，不给隐藏角色保留全尺寸像素。
@@ -1009,7 +1065,19 @@ try {
       return alpha;
     });
     assert.ok(await opacity()>200);
+    // 同一回调既要降低前景透明度，也要在立绘坐标中向下收起工作道具。
+    await page.evaluate(()=>{
+      const ctx=document.querySelector('#status-art').getContext('2d');
+      const translate=ctx.translate.bind(ctx);
+      window.propOffsets=[];
+      ctx.translate=(x,y)=>{
+        if (x===0 && y>0 && y<=66) window.propOffsets.push(y);
+        translate(x,y);
+      };
+    });
     await page.clock.runFor(340);
+    const offsets=await page.evaluate(()=>window.propOffsets);
+    if (override) assert.ok(offsets.length>1 && offsets.at(-1)>offsets[0],outfit+' 工作道具要边下移边淡出');
     const mid = await opacity();
     if (override && outfit === 'pine-plaid') {
       // 在淡出完成后拦住第一次盘面解码，验证等待期间工具不会闪回或吞掉最新调用。
@@ -1218,6 +1286,176 @@ try {
   assert.equal(await liveGesture(), null);
   assert.deepEqual(await page.locator('#status-art').evaluate(c => [c.width,c.height,c.hidden]),[0,0,true]);
   await metrics.detach();
+  console.log('召唤退场、眨眼计数、画布释放及并行手势交接通过');
+
+  // 两边都开时，第三次眨眼后的停顿不能吞掉刚发出的命令。关闭冷却时也不能重播旧命令。
+  for (const statusCooldown of [false,true]) {
+    await page.goto(origin+'/src/renderer/character.html');
+    await page.waitForFunction(()=>window.ready,null,{polling:50});
+    await page.evaluate(({defaults,statusCooldown})=>{
+      const m=window.model;
+      window.layout({...m,statusActivity:null});
+      Math.random=()=>0;
+      m.appearance.settings={...defaults,characterId:'dragon',expressionsEnabled:true,motion:true,
+        blinkEnabled:false,idleActionCycle:true,idleOverridesStatus:true,statusOverridesIdle:true,
+        statusCommand:true,statusCooldown};
+      m.statusActivity={turns:[{id:1,since:Date.now()}],level:0};
+      window.layout(m);
+      m.appearance.settings.blinkEnabled=true;
+      window.layout(m);
+    },{defaults:isolated,statusCooldown});
+    await page.clock.runFor(10800);
+    await page.evaluate(()=>{
+      window.model.statusActivity.tool={id:2,time:Date.now(),turn:1,actions:['command']};
+      window.layout(window.model);
+    });
+    await page.clock.runFor(1400);
+    assert.ok(await page.locator('#code-rain').isVisible(),'停顿期间的新命令应优先播放');
+    assert.ok(await page.locator('#dragon-prop').isHidden());
+    await page.clock.runFor(DURATIONS.command);
+    assert.ok(await page.locator('#code-rain').isHidden());
+  }
+  // 读取道具画布的立绘坐标，验证下移量与当前透明度一一对应，不受缩放与镜像影响。
+  async function expectPropExit(layer) {
+    const {opacity,dy}=await layer.evaluate(el=>{
+      const t=el.getContext('2d').getTransform();
+      return {opacity:Number(el.style.opacity),dy:t.f/t.d};
+    });
+    assert.ok(opacity>0 && opacity<1 && dy>0);
+    assert.ok(Math.abs(dy-66*(1-opacity))<.01,'道具退场的位移与透明度应同步');
+  }
+  // 工作接管与循环接管独立。等三次真实眨眼后分别检查让位、保留以及退场中的最新调用。
+  for (const [action,reverse,forward,draw] of [
+    ['omurice',true,false,0], ['read',false,false,.25], ['sleep',true,true,.45],
+    ['prayer',true,false,.65], ['bonk',false,true,.85],
+  ]) {
+    await page.goto(origin+'/src/renderer/character.html');
+    await page.waitForFunction(()=>window.ready,null,{polling:50});
+    await page.evaluate(({defaults,reverse,forward})=>{
+      const m=window.model;
+      window.layout({...m,statusActivity:null});
+      Math.random=()=>0;
+      m.appearance.settings={...defaults,characterId:'dragon',expressionsEnabled:true,motion:true,
+        blinkEnabled:false,idleActionCycle:true,idleActionRandom:true,idleOverridesStatus:forward,
+        statusOverridesIdle:reverse,statusPaint:true,statusCommand:true,statusCooldown:false,statusSweat:true};
+      m.statusActivity={turns:[{id:1,since:Date.now()}],level:forward?0:2};
+      window.layout(m);
+      m.appearance.settings.blinkEnabled=true;
+      window.layout(m);
+    },{defaults:isolated,reverse,forward});
+    await page.clock.runFor(10800);
+    await page.evaluate(draw=>{Math.random=()=>draw;},draw);
+    // 计时器使用虚拟时间，但首次解码图集和载入字体仍用真实时间。停在接管宽限期内等素材就绪。
+    await page.clock.runFor(650);
+    const idle = page.locator(action==='prayer'?'#prayer-hands':'#dragon-prop[data-action="'+action+'"]');
+    await idle.waitFor({state:'visible'});
+    await page.clock.runFor(700);
+    assert.ok(await idle.isVisible(),action+' 应先播放循环动作');
+    if (!forward) assert.ok(await page.locator('#status-art').isVisible(),'单独出汗时循环动作仍可播放');
+    // 向当前模拟主任务发送一次新的工具反馈。
+    const tool = (name,id)=>page.evaluate(({name,id})=>{
+      window.model.statusActivity.tool={id,time:Date.now(),turn:1,actions:[name]};
+      window.layout(window.model);
+    },{name,id});
+    await tool('command',2);
+    await page.clock.runFor(90);
+    assert.ok(await idle.isVisible(),action+' 不应瞬间消失');
+    if (action==='omurice') await expectPropExit(idle);
+    await tool('paint',3);
+    await page.clock.runFor(520);
+    assert.equal(await idle.isHidden(),reverse,action);
+    assert.equal(await page.locator('#status-art[data-file-prop]').isVisible(),reverse,action);
+    assert.equal(await page.locator('#code-rain').isHidden(),true);
+  }
+  // 收起待机和工作动作再交给结果表情。模拟快照先到、通知先到以及退场期间更新结果。
+  const resultCases = [
+    ['omurice','stopped',0],['read','happy',.25],['sleep','sad',.45],['prayer','happy',.65],['bonk','stopped',.85],
+    ['command','sad'],['computer','happy'],['compact','stopped'],['summon','happy'],['think','happy'],
+    ['skill','stopped'],['search','sad'],['read','happy'],['write','stopped'],['paint','sad'],
+  ];
+  for (const [action,result,draw] of resultCases) {
+    const idle = draw != null;
+    await page.goto(origin+'/src/renderer/character.html');
+    await page.waitForFunction(()=>window.ready,null,{polling:50});
+    await page.evaluate(({defaults,action,idle})=>{
+      const m=window.model, now=Date.now();
+      window.layout({...m,statusActivity:null});
+      Math.random=()=>0;
+      m.appearance.settings={...defaults,characterId:'dragon',expressionsEnabled:true,motion:true,
+        blinkEnabled:false,idleActionCycle:idle,idleActionRandom:true,statusCircles:true,statusStopped:true,
+        ['status'+action[0].toUpperCase()+action.slice(1)]:!idle};
+      const status=m.statusActivity={level:0,turns:[{id:7,since:now-4000}],quota:{remaining:0}};
+      if (action==='summon') status.summon={time:now,id:2,turn:7};
+      else if (!idle && action!=='think') status.tool={id:2,time:now,turn:7,actions:[action]};
+      window.layout(m);
+      if (idle) {
+        m.appearance.settings.blinkEnabled=true;
+        window.layout(m);
+      }
+    },{defaults:isolated,action,idle});
+    const selector=idle ? action==='prayer'?'#prayer-hands':'#dragon-prop[data-action="'+action+'"]'
+      : action==='summon'?'#summon-art':'#status-art';
+    const layer=page.locator(selector);
+    if (idle) {
+      await page.clock.runFor(10800);
+      await page.evaluate(draw=>{Math.random=()=>draw;},draw);
+      await page.clock.runFor(650);
+      await layer.waitFor({state:'visible'});
+    }
+    await page.clock.runFor(action==='bonk'?8100:action==='summon'?3600:1200);
+    assert.ok(await layer.isVisible(),action+' 应在播放');
+    // 转圈取右上角，分身取前景层。比较同一帧的重心和像素总量，防止只改透明度或直接跳到片尾。
+    const floating = action==='summon' || action==='think' || action==='skill';
+    // 比较退场期间的道具高度、亮度和透明度。
+    const measure=()=>layer.evaluate((el,name)=>{
+      const w=el.width,h=el.height;
+      const data=el.getContext('2d').getImageData(0,0,w,h).data;
+      let alpha=0, y=0;
+      for(let i=3;i<data.length;i+=4){
+        const row=Math.floor(i/4/w);
+        if(name==='think' && row>h*.36) break;
+        alpha+=data[i];
+        y+=row*data[i];
+      }
+      return {alpha,y:y/alpha};
+    },action);
+    const before=floating && await measure();
+    // 模拟当前任务结束，仅清空临时页面内的活动快照。
+    const finish=()=>page.evaluate(()=>{
+      const m=window.model;
+      m.statusActivity={level:0,turns:[],quota:{remaining:0}};
+      window.layout(m);
+    });
+    // 通过测试桥触发当前页面的任务结果，不使用系统通知。
+    const notify=name=>page.evaluate(name=>window.expression(name),name);
+    if (result==='happy') await notify('sad');
+    else await finish();
+    await page.clock.runFor(35);
+    await notify(result);
+    if (result==='happy') await finish();
+    await page.clock.runFor(55);
+    assert.ok(await layer.isVisible(),action+' 退场不应硬切');
+    if (floating) {
+      const mid=await measure();
+      assert.ok(mid.alpha>0 && mid.alpha<before.alpha && mid.y>before.y,
+        action+' 被打断时应从当前位置下沉并淡出 '+JSON.stringify({before,mid}));
+    }
+    if (idle && ['omurice','read'].includes(action)) await expectPropExit(layer);
+    if (idle && action==='bonk') {
+      const alpha=await layer.evaluate(el=>Number(el.style.opacity));
+      assert.ok(alpha>0 && alpha<1,action+' 退场应有中间帧');
+    }
+    if (action==='command') assert.ok(await page.locator('#code-rain').isVisible());
+    await page.clock.runFor(170);
+    assert.ok(await page.locator('#dragon-prop').isHidden());
+    assert.ok(await page.locator('#prayer-hands').isHidden());
+    assert.ok(await page.locator('#code-rain').isHidden());
+    assert.ok(await page.locator('#summon-art').isHidden());
+    assert.equal(await page.locator('#status-art').isVisible(),result==='stopped',action);
+    assert.equal(await shade.evaluate(el=>el.hasAttribute('data-masked')),result==='stopped',action);
+    await page.clock.runFor(650);
+    assert.equal(await expression(),result==='stopped'?null:result,action+' 接入任务结果');
+  }
   // 通过真实窗口桥的回调驱动角色页，检查不同材质下的双层叠加与倒计时。
   await page.goto(origin+'/src/renderer/character.html');
   await page.waitForFunction(()=>window.ready,null,{polling:50});
@@ -1236,6 +1474,17 @@ try {
     Math.random=()=>0;
     window.layout(m);
   },isolated);
+  // 手动魔法书与其他道具一样让位于任务结果，退场结束才开始计中止时长。
+  await previewProp('read');
+  await page.clock.runFor(1200);
+  await page.evaluate(()=>window.expression('stopped'));
+  await page.clock.runFor(90);
+  assert.ok(await prop.isVisible());
+  await page.clock.runFor(DURATIONS.stopped);
+  assert.ok(await prop.isHidden());
+  assert.ok(await page.locator('#status-art').isVisible());
+  await page.clock.runFor(150);
+  assert.ok(await page.locator('#status-art').isHidden());
   // 手动动作自带初始眼神。之后再选表情只更新眼睛，盘面和书页按原时间继续。
   await previewProp('spiral-eyes');
   await page.clock.runFor(220);
@@ -1248,7 +1497,10 @@ try {
   assert.ok(await shown('#dragon-prop'));
   if (target) await page.locator('#character').screenshot({path:path.join(target,'omurice-heart.png')});
   await previewProp('read');
-  await page.clock.runFor(750);
+  await page.clock.runFor(90);
+  await expectPropExit(prop);
+  assert.equal(await prop.getAttribute('data-action'),'omurice');
+  await page.clock.runFor(660 + LEAVE_MS);
   assert.equal(await expression(),null);
   assert.equal(await prop.getAttribute('data-action'),'read');
   assert.ok(await shown('#dragon-prop'));
@@ -1276,7 +1528,6 @@ try {
     m.statusActivity.turns=[{id:72,since:Date.now(),started:true}];
     m.statusActivity.tool={id:17,time:Date.now(),turn:72,actions:['skill','command']};
     window.layout(m);
-    return window.expression('stopped');
   });
   assert.equal(await page.locator('#status-art').isHidden(),true);
   await page.clock.runFor(4050);
@@ -1321,10 +1572,34 @@ try {
   }
   await page.clock.runFor(2600);
   assert.equal(await page.locator('#status-art').isHidden(),true);
+  // 关闭自然眨眼时，翻页不能再自行闭眼。用随眼睑移动的阴影核对双眼位置。
+  const readingEyes = () => page.evaluate(() => [491,833].map(x => {
+    const c = document.querySelector('#quota-shade').getContext('2d');
+    // 项目只分配眼区的画布。按实际偏移取样，保留原来的双眼位移断言。
+    const {e, f} = c.getTransform();
+    return c.getImageData(x+e,660+f,1,250).data.findIndex((v,i) => i%4===3 && v>40);
+  }));
   await previewProp('read');
-  await page.clock.runFor(3600);
+  await page.clock.runFor(500);
+  const openEyes = await readingEyes();
+  assert.ok(openEyes.every(edge => edge >= 0));
+  await page.clock.runFor(3100);
+  assert.deepEqual(await readingEyes(),openEyes,'读书中段不应强制闭眼');
   assert.ok(await shown('#dragon-prop'));
-  if (target)await page.locator('#character').screenshot({path:path.join(target,'book-closed.png')});
+  if (target)await page.locator('#character').screenshot({path:path.join(target,'book-open.png')});
+  // 此处随机源固定为 0，自然眨眼在开启后 3.2 秒开始，260 毫秒后恢复。
+  // 只在当前无头页面开关自然眨眼。
+  const setReadingBlink = enabled => page.evaluate(enabled => {
+    window.model.appearance.settings.blinkEnabled = enabled;
+    window.layout(window.model);
+  },enabled);
+  await setReadingBlink(true);
+  await page.clock.runFor(3330);
+  assert.ok((await readingEyes()).every((edge,i) => edge >= 0 && edge < openEyes[i]-80),'阅读时仍应自然眨眼');
+  await page.clock.runFor(270);
+  assert.deepEqual(await readingEyes(),openEyes,'自然眨眼后应及时睁开');
+  assert.equal(await prop.getAttribute('data-action'),'read');
+  await setReadingBlink(false);
   await previewProp('prayer');
   await page.clock.runFor(450);
   assert.equal(await expression(),'prayer');
@@ -1335,7 +1610,9 @@ try {
   if (target) await page.locator('#character').screenshot({path:path.join(target,'pray-action.png')});
   // 瞌睡独占眼区，普通表情不能唤醒。十二秒后应自行恢复。
   await previewProp('sleep');
-  await page.clock.runFor(1500);
+  await page.clock.runFor(LEAVE_MS/2);
+  assert.equal(await expression(),'prayer','合掌应先收手再进入瞌睡');
+  await page.clock.runFor(LEAVE_MS/2+1500);
   await previewProp('heart');
   assert.equal(await expression(),null);
   assert.equal(await prop.getAttribute('data-action'),'sleep');
@@ -1347,7 +1624,7 @@ try {
   await page.clock.runFor(600);
   // 「降智」沿用第三只分身。前后景、撞击时间和表情均由本地动作驱动，不伪造主任务召唤。
   await previewProp('bonk');
-  await page.clock.runFor(600);
+  await page.clock.runFor(LEAVE_MS+600);
   assert.ok(await shown('#dragon-prop'));
   assert.equal(await page.locator('#summon-art').isHidden(),true);
   await previewProp('heart');
@@ -1381,6 +1658,7 @@ try {
   await previewProp('bonk');
   await page.clock.runFor(4050);
   await previewProp('read');
+  await page.clock.runFor(LEAVE_MS+10);
   assert.equal(await prop.getAttribute('data-behind'),null);
   await page.clock.runFor(4140);
   assert.equal(await prop.getAttribute('data-action'),'read');

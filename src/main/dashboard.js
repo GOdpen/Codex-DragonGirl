@@ -258,7 +258,7 @@ export class Dashboard {
     const tracking = activityMode(this.monitor.settings);
     const circles = shadeEnabled(this.monitor.settings);
     const status = tracking || circles
-      ? petStatus(tracking ? this.statusActivity : null, instance, this.separatePets) : null;
+      ? petStatus(tracking ? this.statusActivity : null, instance, this.separatePets, Date.now(), this.monitor.settings) : null;
     if (status && !circles) status.quota = null;
     if (!status && !pet.statusActivity) return;
     if (JSON.stringify(status) === JSON.stringify(pet.statusActivity)) return;

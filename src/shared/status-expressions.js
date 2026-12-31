@@ -1,4 +1,4 @@
-// 共用「动态表情」总开关。首次开启常用工作反馈，升级时明确保存的开关优先。
+// 共用「表情与动作」总开关。首次开启常用工作反馈，升级时明确保存的开关优先。
 export const BASIC_EXPRESSIONS = ['tap', 'success', 'failure'];
 export const IDLE_FREQUENCIES = [3, 4, 5, 6];
 export const DEFAULT_IDLE_BLINKS = 3;

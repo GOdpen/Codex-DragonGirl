@@ -1,4 +1,5 @@
 import { WAIT_MAX_AGE } from './desktop-waits.js';
+import { toolPriority } from '../shared/status-cycle.js';
 import { loadLevel, statusQuota } from '../shared/status-expressions.js';
 
 // 只配对当前主轮次的创建请求与成功回执。缓存不含参数、任务名或代理消息。
@@ -33,6 +34,36 @@ export class StatusActivity {
   samples = [];
   sequence = 0;
   previous = '';
+  compactStarts = [];
+
+  // 两份日志可能先后落盘。桌面回执没有轮次号，只匹配同一会话、时间相近且归属唯一的主任务。
+  matchCompactStarts(starts, homes, events, now, batch) {
+    if (!starts) {
+      this.compactStarts = [];
+      return;
+    }
+    // 同一时间可能收到大量重试回执。限定待配对数量，避免一次扫描无限增长。
+    for (const start of starts) this.compactStarts.push(start);
+    if (this.compactStarts.length > 256) this.compactStarts.splice(0, this.compactStarts.length - 256);
+    this.compactStarts = this.compactStarts.filter(({ thread, time }) => {
+      // 已经结束的短轮次不能把回执带到下一条排队消息。
+      if (now - time >= 5000 || events.some(e => e.thread === thread && e.terminal && e.time >= time)) return false;
+      const matches = [];
+      for (const home of homes) {
+        const row = this.threads.get(JSON.stringify([home, thread]));
+        if (row?.startedAt != null && Math.abs(row.since - time) <= 1000) matches.push(row);
+      }
+      if (!matches.length) return true;
+      const [row] = matches;
+      if (matches.length !== 1 || row.manualCompact || row.waited || row.pending.size) return false;
+      row.manualCompact = true;
+      if (!row.tool?.actions.includes('compact')) {
+        row.tool = { id: ++this.sequence, batch, turn: row.id, time: Math.max(time, row.since),
+          actions: ['compact'], latest: ['compact'] };
+      }
+      return false;
+    });
+  }
 
   // 信封可以手动移除或被免打扰隐藏。仅在工作线程内保留仍须匹配的审批编号。
   *pendingApprovals() {
@@ -67,7 +98,7 @@ export class StatusActivity {
   }
 
   // 按事件时间处理同批的开始、快照、等待和结束。中途开启功能只建立用量基线。
-  update(events, homes, now = Date.now(), visibleWaits = []) {
+  update(events, homes, now = Date.now(), visibleWaits = [], compactStarts) {
     // 同批扫描可能先读到答复、再读到本轮第一份活动。只在当前批次暂存这些边界。
     const beforeBatch = this.sequence;
     const earlier = [...visibleWaits];
@@ -107,11 +138,13 @@ export class StatusActivity {
       // 待答期间照常更新用量基线，但不让并行工具解除等待或在恢复时补播。
       if (!row.pending.size) {
         if (e.summon) row.summon = { id: ++this.sequence, turn: row.id, time: e.time };
-        if (e.actions?.length && now - e.time < 5000) {
+        // 手动压缩独占一个轮次。开始已展示后，摘要和完成回执不再重播。
+        const incoming = row.manualCompact ? e.actions?.filter(name => name !== 'compact') : e.actions;
+        if (incoming?.length && now - e.time < 5000) {
           // 同一主轮次在一次扫描中可能有多条工具记录。合并本批候选，交给桌宠按开关和冷却选择。
           const actions = row.tool?.id > beforeBatch
-            ? [...new Set([...row.tool.actions, ...e.actions])] : e.actions;
-          row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions, latest:e.actions };
+            ? [...new Set([...row.tool.actions, ...incoming])] : incoming;
+          row.tool = { id: ++this.sequence, batch: beforeBatch, turn: row.id, time: e.time, actions, latest:incoming };
         }
       }
       if (e.usage) {
@@ -126,6 +159,7 @@ export class StatusActivity {
       }
       row.last = Math.max(row.last, e.time);
     }
+    this.matchCompactStarts(compactStarts, homes, events, now, beforeBatch);
     // 等待中的轮次不能按普通空闲任务清理。旧答复只需覆盖桌面通知可能重放的时间段。
     for (const [key, row] of this.threads) {
       // 其它主任务还在运行或等待审批时，不能提前庆祝。
@@ -138,6 +172,7 @@ export class StatusActivity {
       home: r.home, id: r.id, since: r.since, output: r.usage?.output ?? null,
       // 只标记实际读到的主任务开始。中途接入和等待后恢复都不算新任务。
       started: r.startedAt != null && !r.waited && now - r.since < 5000,
+      ...(r.manualCompact && { manualCompact: true }),
       tool: r.tool && now - r.tool.time < 5000 ? r.tool : null,
       summon: r.summon && now - r.summon.time < 5000 ? r.summon : null,
     }));
@@ -149,8 +184,26 @@ export class StatusActivity {
   }
 }
 
+// 默认只按时间选择。开启跨会话优先级后，仅比较同一轮扫描中的调用，不让上次的高优先级动作压住新事件。
+function sessionTool(rows,settings) {
+  const ranked = settings?.statusSessionPriority && rows.length > 1;
+  let best = null, bestRank = 0, lastId = 0;
+  for (const {tool} of rows) {
+    if (!tool) continue;
+    lastId = Math.max(lastId,tool.id);
+    const rank = ranked ? toolPriority(tool,settings) : 0;
+    const batch = ranked && best ? (tool.batch ?? 0) - (best.batch ?? 0) : 0;
+    if (!best || (batch || rank - bestRank || tool.time - best.time || tool.id - best.id) > 0) {
+      best = tool;
+      bestRank = rank;
+    }
+  }
+  // 画面归属仍取获选的主任务，消费编号覆盖整批。该任务先结束时，不补播同批落选的调用。
+  return ranked && best && lastId > best.id ? {...best,id:lastId} : best;
+}
+
 // 同一桌宠汇总所代表的主任务；额度始终只看当前选中的实例。
-export function petStatus(snapshot, instance, separate, now = Date.now()) {
+export function petStatus(snapshot, instance, separate, now = Date.now(), settings) {
   // 中断或关闭采集时仍可显示额度。省略轮次表，让渲染端丢弃旧线程的事件编号和冷却时间。
   if (!snapshot) return { quota: statusQuota(instance, now) };
   // 分实例模式只统计当前目录；单角色模式汇总全部已发现的目录。
@@ -158,9 +211,10 @@ export function petStatus(snapshot, instance, separate, now = Date.now()) {
   const rows = snapshot.rows.filter(accepts);
   const samples = snapshot.samples.filter(accepts);
   return {
-    turns: rows.map(({ id, since, output, started }) => ({ id, since, output, started })),
+    turns: rows.map(({ id, since, output, started, manualCompact }) =>
+      ({ id, since, output, started, ...(manualCompact && { manualCompact }) })),
     level: loadLevel(rows.length, samples),
-    tool: rows.map(r => r.tool).filter(Boolean).sort((a, b) => b.time - a.time || b.id - a.id)[0] ?? null,
+    tool: sessionTool(rows,settings),
     summon: rows.map(r => r.summon).filter(Boolean).sort((a,b)=>b.id-a.id)[0] ?? null,
     quota: statusQuota(instance, now),
   };

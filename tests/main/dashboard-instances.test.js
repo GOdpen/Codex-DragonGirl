@@ -56,6 +56,8 @@ test('附属角色及时刷新别名，PID 绑定到另一目录时回收旧角�
   // 主角色在本例只作为跟随入口，不创建真实窗口。
   const primary = {
     updateMenu() {}, setAppearance() {}, refreshUsageBubble() {},
+    // 真实主角色会同步任务快照；此处只收集刷新次数。
+    sendCharacterLayout() { this.layouts = (this.layouts ?? 0) + 1; },
     // 只保留真正交给主角色的字段，检查切换账户后的重新分配。
     setWaits(waits) { this.waits = waits; },
   };
@@ -74,6 +76,7 @@ test('附属角色及时刷新别名，PID 绑定到另一目录时回收旧角�
   t.mock.method(Companion.prototype, 'stop', async function () { this.stopping = true; Companion.registry.delete(this); });
   t.mock.method(Companion.prototype, 'setAppearance', () => {});
   await dashboard.syncPets();
+  assert.ok(primary.layouts > 0);
   const old = dashboard.pets.get(2);
   t.after(() => {
     Companion.registry.delete(old);

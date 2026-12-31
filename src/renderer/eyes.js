@@ -1,3 +1,4 @@
+import { leaveWeight } from '../shared/work-transition.js';
 import { requestMotionFrame, cancelMotionFrame, dragonFrameDue } from './motion-frame.js';
 import { EYE_ARTWORK, eyeTrackingEnabled, eyeWarpWeight, gazeTarget, stepGaze, bodyFollowPose } from '../shared/gaze.js';
 import { isDragonAsset } from '../shared/characters.js';
@@ -333,6 +334,7 @@ export class EyeTracker {
       this.blinkTimer = 0;
     }
     this.expressionTime = 0;
+    this.release = null;
     this.expressionStarted = started ?? performance.now();
     this.expressionName = name;
     this.dragonFace = dragonFace;
@@ -343,15 +345,28 @@ export class EyeTracker {
     return true;
   }
 
+  // 结果反馈接管时，从实际画出的眼神和身体姿态退回原画。静止的白眼也要唤醒。
+  releaseExpression(now) {
+    if (this.expressionStarted === null || this.release) return;
+    this.release = { start:now, from:this.expression };
+    this.wake();
+  }
+
   // 三种动态画面和白圆眼共用退出机制，原有开心、伤心沿用自己的节奏。
   expressionFrame() {
     const { expressionName, expressionTime, expressionFrom } = this;
+    if (this.release) {
+      const { start, from } = this.release;
+      const k = leaveWeight(this.expressionStarted + expressionTime - start);
+      return { amount:from.amount*k, hop:from.hop*k, tuck:(from.tuck ?? 0)*k, finished:k===0 };
+    }
     if (this.dragonFace) return dragonFaceFrame(expressionName, expressionTime, expressionFrom);
     return (expressionName === 'sad' ? sadFrame : happyFrame)(expressionTime, expressionFrom);
   }
 
   // 隐藏、换图、按压和关闭表情时立即恢复，旧完成事件不在稍后重新显示时重放。
   cancelExpression() {
+    this.release = null;
     if (this.dragonFace) this.onFace?.(null, 0, 0);
     clearTimeout(this.expressionTimer);
     this.expressionTimer = 0;
@@ -500,6 +515,7 @@ export class EyeTracker {
       this.expression = this.expressionFrame();
       if (this.expression.finished) {
         if (this.expressionPreview && this.expressionMotion) this.previewRestUntil = time + PREVIEW_REST_MS;
+        this.release = null;
         this.expressionStarted = null;
         this.expressionName = null;
         this.expressionPreview = false;

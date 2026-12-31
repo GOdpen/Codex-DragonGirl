@@ -254,6 +254,13 @@ async function verifyLayout() {
     // 展开待机子项后检查其默认值和控件对齐，随后撤回草稿。
     await page.locator('[data-settings-tab="actions"]').click();
     assert.equal(await page.locator('#statusCooldown').isChecked(),true);
+    // 新增排序功能默认关闭，常用工作动作保留项目默认值。每次检查后恢复草稿。
+    for (const [id, enabled] of Object.entries({statusSessionPriority:false, statusRead:true, statusWrite:true, statusCompact:false, statusPaint:true})) {
+      const input = page.locator('#'+id);
+      assert.equal(await input.isChecked(),enabled);
+      await input.setChecked(!enabled);
+      await input.setChecked(enabled);
+    }
     assert.equal(await page.locator('#idle-face-cycle').isChecked(),false);
     await page.locator('#idle-face-cycle').check();
     assert.equal(await page.locator('#idle-face-frequency').inputValue(),'3');
@@ -261,6 +268,7 @@ async function verifyLayout() {
     await page.locator('#idle-action-cycle').check();
     await page.locator('#idle-options').waitFor({state:'visible'});
     assert.equal(await page.locator('#idle-overrides-status').isChecked(), false);
+    assert.equal(await page.locator('#status-overrides-idle').isChecked(), true);
     assert.equal(await page.locator('#idle-frequency').inputValue(), '3');
     await page.locator('[data-settings-tab="appearance"]').click();
     const geometry = await page.evaluate(() => {

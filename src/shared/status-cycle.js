@@ -25,8 +25,21 @@ export function selectTool(actions, enabled) {
   return best;
 }
 
-// 实时模式的待机接管没有动作队列。结束时只重新检查当前快照的最新事件。
-const holdsWork = settings => settings?.statusCooldown === false && settings.idleOverridesStatus === true;
+// 跨会话选取与桌宠播放使用相同的候选和分项开关。实时模式只看各会话最近一次调用。
+function preferredTool(tool,settings) {
+  const choices = settings.statusCooldown === false ? tool.latest ?? tool.actions : tool.actions;
+  return selectTool(choices, name => settings[statusKey(name)] !== false);
+}
+
+// 返回当前启用的最高工具优先级，禁用的工具不能抢占其他会话。
+export function toolPriority(tool,settings) {
+  return TOOL_RANK[preferredTool(tool,settings)] ?? 0;
+}
+
+// 没有独立开关的旧快照沿用原先的反向关系。实时模式下只保留最新快照，不另设队列。
+const workInterrupts = settings => settings.statusOverridesIdle ?? !settings.idleOverridesStatus;
+// 仅在实时模式保留正在等待交接的工作快照。
+const holdsWork = settings => settings?.statusCooldown === false && !workInterrupts(settings);
 
 // 每个角色独立计时。一次调用只消耗一次，关闭开关、隐藏或手动接管后均不追播。
 export class StatusCycle {
@@ -41,13 +54,61 @@ export class StatusCycle {
   }
 
   // 记录各通道的结束时刻。切换开关即时生效，不再有独立的技能或随机休息计时器。
+  readyAt(channel,settings) {
+    return settings.statusCooldown === false ? -Infinity : (this.ends.get(channel) ?? -Infinity) + COOLDOWN_MS;
+  }
+
+  // 根据开关与通道的最早可用时刻判断本次能否播放。
   ready(channel,now,settings) {
-    return settings.statusCooldown === false || now >= (this.ends.get(channel) ?? -Infinity) + COOLDOWN_MS;
+    return now >= this.readyAt(channel,settings);
   }
 
   // 工作线程的事件编号递增。多任务切换时只前进，不倒退到旧快照的编号。
   consumeTool(tool) {
     if (tool) this.lastTool = Math.max(this.lastTool, tool.id);
+  }
+
+  // 预判待机是否让位和实际播放用同一套时效、轮次与开关，避免先收起道具才发现没有动作可播。
+  toolChoice(now, { tool, turns }, settings) {
+    if (!tool || tool.id <= this.lastTool || now - tool.time >= 5000) return;
+    const turn = tool.turn ?? turns[0]?.id;
+    if (!turns.some(t => t.id === turn)) return;
+    return preferredTool(tool,settings);
+  }
+
+  // 同一工具续时、较高优先级的道具接管和普通冷却使用同一判断，待机预判不能抢先消费事件。
+  toolAvailable(name, now, settings) {
+    if (!name) return false;
+    const current = this.pose?.name;
+    return settings.statusCooldown === false || current === name || TOOL_RANK[name] > TOOL_RANK[current]
+      || ((!current || current === 'think' || current === 'idea') && this.ready('tool', now, settings));
+  }
+
+  // 只有已通过冷却检查的新调用能打断循环。思考、汗珠和重复快照不会抢占。
+  canInterruptIdle(now, status, settings) {
+    return workInterrupts(settings) && this.toolAvailable(this.toolChoice(now,status,settings),now,settings);
+  }
+
+  // 待机动作占用道具时，只有汗珠需要独立唤醒。没有负载就等新快照。
+  nextSweatAt(settings) {
+    if (this.busyAt == null) return Infinity;
+    return Math.max(this.busyAt + 5000, this.readyAt('sweat',settings));
+  }
+
+  // 没有画面变化时只等下一次思考或出汗。工具、任务结束和设置变化由新快照主动唤醒。
+  nextDelay(now, { turns }, settings, pose, eyesBusy = false) {
+    // 静态动作只需在时长届满时收起，期间开始出汗仍要及时唤醒。
+    const end = pose?.end ?? (DURATIONS[pose?.name] ? pose.start + DURATIONS[pose.name] : Infinity);
+    if (pose?.name === 'waiting') return Infinity;
+    if (pose?.name === 'stopped') return Math.max(1, end - now);
+    const keyboard = this.intro && settings.statusCommand !== false;
+    const turn = !pose && !keyboard && settings.statusThink && turns.find(t => !t.manualCompact || !settings.statusCompact);
+    // 旧表情正在收尾时不按毫秒空转，只在仍需等待眼部的短时间内复查。
+    const retry = eyesBusy && this.ends.has('think') ? now + 250 : -Infinity;
+    const think = turn ? Math.max(turn.since + 3000, this.readyAt('think',settings), retry) : Infinity;
+    // 关闭开场眨眼时也要给手势预设留一次从思考到敲键盘的唤醒。
+    const intro = !pose && keyboard && now < this.intro.start + 2500 ? this.intro.start + 2500 : Infinity;
+    return Math.max(1, Math.min(think, intro, this.nextSweatAt(settings), end) - now);
   }
 
   // 区分主动操作与自动待机，后者不取消即将到达的主任务反馈。
@@ -206,21 +267,17 @@ export class StatusCycle {
       this.consumeTool(tool);
     }
     // 已到眨眼阈值，淡出时不再抬起新道具。开工、召唤、中止仍走上面的优先通道。
-    const yielding = idlePending && holdsWork(settings) && !this.protectsFeedback;
+    const yielding = idlePending && holdsWork(settings) && settings.idleOverridesStatus && !this.protectsFeedback;
     if (!yielding && tool && tool.id > this.lastTool && (live || this.pose?.name !== 'wink')) {
+      const name = this.toolChoice(now,status,settings);
       this.consumeTool(tool);
       const current = this.pose;
-      const name = selectTool(live ? tool.latest ?? tool.actions : tool.actions,on);
       const renew = name && current?.name === name;
-      const promote = current && TOOL_RANK[name] > TOOL_RANK[current.name];
       const turn = tool.turn ?? turns[0]?.id;
-      // 具体工具可直接接替思考与灵感，工具之间仍保留冷却，避免多个调用频繁切换。
-      const thinking = current?.name === 'think' || current?.name === 'idea';
-      const available = live || renew || promote || ((!current || thinking) && this.ready('tool', now, settings));
-      if (name && available && now - tool.time < 5000 && turns.some(t => t.id === turn)) {
+      if (this.toolAvailable(name,now,settings)) {
         const end = now + DURATIONS[name];
         const next = { name, start: renew ? current.start : now, turn, end };
-        if (canCloseEyes(name)) next.closed = renew ? current.closed : this.random() < CLOSED_EYE_CHANCE;
+        if (canCloseEyes(name)) next.closed = renew ? current.closed : !eyesBusy && this.random() < CLOSED_EYE_CHANCE;
         if (renew) {
           // 若已开始淡出，从当前透明度平滑回升，闭眼动作的眼睑也不会突然重闭。
           next.fadeStart = Math.max(current.fadeStart ?? current.start, now - (current.end - now));
@@ -248,9 +305,12 @@ export class StatusCycle {
       // 只延长这一轮开场，真实工具或召唤已抵达时仍按经典开场时长交接。
       this.pose.end = intro.start + 2500;
     }
-    // 背景思考会重新闭眼，先让已经达到眨眼阈值的表情播完。真实任务信号不受此限制。
-    if (!eyesBusy && !yielding && !fallback && !this.pose && active && on('think') && this.ready('think', now, settings) && now - turns[0].since >= 3000) {
-      this.pose = { name: 'think', start: now, turn: turns[0].id, closed: this.random() < CLOSED_EYE_CHANCE };
+    // 手动压缩可能持续几十秒，法阵收起后不再为这一轮转圈。并行的普通任务仍可思考。
+    const thinkingTurn = turns.find(turn => !turn.manualCompact || !on('compact'));
+    // 首轮思考可以睁眼叠加。循环思考让已触发的表情先播完，真实工具反馈仍立即接手。
+    const deferThink = eyesBusy && this.ends.has('think');
+    if (!deferThink && !yielding && !fallback && !this.pose && thinkingTurn && on('think') && this.ready('think',now,settings) && now - thinkingTurn.since >= 3000) {
+      this.pose = { name: 'think', start: now, turn: thinkingTurn.id, closed: !eyesBusy && this.random() < CLOSED_EYE_CHANCE };
       this.ends.set('think',now + DURATIONS.think);
     }
     return this.frame(now,settings,fallback);
