@@ -1,12 +1,14 @@
 # 参与 Codex 龙娘开发
 
-开发需要 Node.js 24 或更高版本。先阅读[项目架构](docs/architecture/README.md)和[构建说明](README_CN.md#开发与构建)。社区插件作者可以直接使用[插件开发指南](docs/plugins/README.md)，离线导出的模板不需要安装开发依赖。
+开发需要 Node.js 24 或更高版本。先阅读[项目架构](docs/architecture/README.md)和[构建说明](docs/guide/development.md)。社区插件作者可以直接使用[插件开发指南](docs/plugins/README.md)，离线导出的模板不需要安装开发依赖。
 
 ## 开发与检查
 
 ### 工作桌面上的检查
 
 本机默认不启动桌面验收。首次检查前用 `node scripts/tools/fetch-reference-audio.mjs --offline` 从仓库内的固定 Git 对象准备音效缓存。日常运行 `npm run check` 和 `npm run test:quiet`。普通终端里的 `npm test` 同样保持静默。测试报告会列出未执行的原生用例，平台不适用和需要独立测试桌面是两种不同的原因。
+
+插件列表用 `npm run test:plugin-list:headless` 验证。它使用内置签名目录、内存中的演示账户和示例角色，检查六种语言、来源与类型筛选、更新提示和窄屏。设置 `DG_GALLERY_SHOTS` 后会额外保存测试截图。
 
 消消乐页面可另跑 `npm run test:match3:headless`。首次使用可用 `npx playwright install --only-shell chromium` 安装无头运行时。该测试读取当前源码生成的插件文件，以静音的内存棋局检查布局、重玩、冰封换位限制、碎冰、补位和音效调度。它无法验证 Electron 窗口层级、宿主通信或真实扬声器。无头启动失败时禁止改用有界面模式。
 

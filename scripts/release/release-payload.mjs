@@ -14,6 +14,7 @@ const runtimeFolders = [
   ['locales', /^[A-Za-z0-9-]+\.json$/],
   ['src', /\.(?:js|cjs|html|css)$/],
   ['docs/plugins', /\.md$/],
+  ['docs/guide', /\.md$/],
   ['examples/plugins/eye-break', /\.json$/],
   ['examples/plugins/focus', /\.json$/],
   ['examples/plugins/character', /\.(?:json|webp)$/],
@@ -126,7 +127,7 @@ export function* dragonStyleLayers() {
 }
 
 // 构建和验收共用收录规则。独立桌面版不打包其他系统的原生组件。
-async function releaseFiles(root, nativeExtension) {
+export async function releaseFiles(root, nativeExtension) {
   // 汇总六个安装包时无需加载 ZIP 依赖。
   const { portraitOwner } = await import('../../src/core/official-channel.js');
   // 源码目录仍核对全部角色，正式分发在完成校验后移除可选素材。
@@ -168,15 +169,14 @@ async function releaseFiles(root, nativeExtension) {
   ];
 }
 
-// 保留离线说明和音效出处链接，移除只用于仓库首页的海报引用。
-async function releaseReadme(root, name) {
+// 随包首页保留图文卡片的文字、离线指南和署名，避免引用未打包的截图或自动请求外站图片。
+export async function releaseReadme(root, name) {
   const text = await fs.readFile(path.join(root, name), 'utf8');
-  // 两张画风和动作对比图仅在仓库中保存，随包说明提供对应版本的在线链接。
-  const version = await readReleaseVersion(root);
-  return text.replace(/^!\[[^\r\n]*\]\(assets\/readme\/[^)\r\n]+\)\r?\n/m, '')
-    .replace(/^\[.*\]\(docs\/architecture\/README\.md\).*\n/m, '')
-    .replace(/!?\[([^\]\r\n]+)\]\((assets\/readme\/white-[\w-]+\.webp)\)/g,
-      `[$1](https://github.com/InhamiRei/Codex-DragonGirl/blob/v${version}/$2)`);
+  return text
+    .replace(/^!\[[^\r\n]*\]\(assets\/readme\/[^)\r\n]+\)\r?\n/gm, '')
+    .replace(/<br><br>\s*<a href="assets\/readme\/[^"]+"><img [^>]+><\/a>/g, '')
+    .replace(/<img src="https:\/\/avatars\.githubusercontent\.com\/[^"]+"[^>]*alt="(@[^"]+)"[^>]*>/g, '$1')
+    .replace(/\[!\[([^\]]+)\]\(https:\/\/api\.star-history\.com\/[^)]+\)\]\(([^)]+)\)/g, '[$1]($2)');
 }
 
 // 用文件清单构建应用目录，避免整个目录复制把本机临时文件带进安装包。
