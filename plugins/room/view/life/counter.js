@@ -117,6 +117,7 @@ export function serviceCounter(ctx, world, place) {
   open(false);
   return {
     open,
+    position: booths[place],
     // 位置使用真实台面，不利用抬高角色缩放的方式拉长四肢。
     pose(rig, id, clock, time, emotion) {
       rig.root.position.set(x, y, z);

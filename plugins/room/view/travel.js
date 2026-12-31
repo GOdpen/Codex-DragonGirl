@@ -45,6 +45,7 @@ export function travelUI($, copy) {
       $('villa-floors'),
       $('qa'),
       $('people'),
+      $('follow'),
       $('prefs'),
       $('floors'),
       $('lighting'),

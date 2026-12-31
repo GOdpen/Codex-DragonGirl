@@ -123,6 +123,25 @@ test('小屋软件渲染识别不影响硬件加速和受限环境', () => {
     assert.equal(softwareRenderer(context(driver)), false);
 });
 
+test('跟随访客时自动换层保留闲置时间，菜单关闭后重新计时，只有跟随龙娘不回切', () => {
+  let count = 0;
+  const input = cameraInput({ locate: () => count++ });
+  input.frame(0, false, false);
+  input.frame(21000, false, false);
+  input.reset(true);
+  input.frame(29999, false, false);
+  assert.equal(count, 0);
+  input.frame(30000, false, false);
+  assert.equal(count, 1);
+  input.frame(90000, false, true);
+  input.frame(92000, true, false);
+  input.frame(124000, false, false);
+  input.frame(153999, false, false);
+  assert.equal(count, 1);
+  input.frame(154000, false, false);
+  assert.equal(count, 2);
+});
+
 // 所有用例只检查无界面的数学状态，使用本地模型，不调用系统设备或真实窗口。
 test('自由相机只累计可操作的三十秒，按键、暂停和失焦均重新计时', () => {
   let locks = 0,
@@ -157,6 +176,7 @@ test('自由相机只累计可操作的三十秒，按键、暂停和失焦均�
     assert.equal(input.press({ ...key, [mod]: true }, 31000), false);
   assert.equal(input.press({ ...key, target: { isContentEditable: true } }, 31000), false);
   assert.ok(input.press(key, 31000));
+  assert.equal(input.active, true);
   assert.ok(key.consumed);
   assert.ok(input.press({ ...key, code: 'KeyW' }, 31000));
   input.frame(31016, false, false);
@@ -177,6 +197,7 @@ test('自由相机只累计可操作的三十秒，按键、暂停和失焦均�
   assert.equal(locks, 1);
   input.release(key, 95260);
   input.release({ code: 'KeyW' }, 95261);
+  assert.equal(input.active, false);
   input.frame(125260, false, false);
   assert.equal(locks, 1);
   input.frame(125261, false, false);

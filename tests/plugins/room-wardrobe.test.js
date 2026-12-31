@@ -9,9 +9,17 @@ import * as T from '../../plugins/room/view/vendor/three.module.min.js';
 
 const html = await fs.readFile(new URL('../../plugins/room/view/index.html', import.meta.url), 'utf8');
 
+function profileDialog() {
+  const start = html.indexOf('<dialog id="profiles"');
+  assert.ok(start >= 0, '缺少人物图鉴对话框');
+  const end = html.indexOf('</dialog>', start);
+  assert.ok(end > start, '缺少人物图鉴对话框的结束标签');
+  return html.slice(start, end);
+}
+
 // 纯 Node 核对初始 HTML 的可见范围、服装名和无障碍名称，不启动浏览器或真实窗口。
 test('轮盘不显示状态和货币，独立详情区提供四件穿搭、五项状态和空背包', () => {
-  const dialog = html.slice(html.indexOf('<dialog id="profiles"'), html.indexOf('</dialog>'));
+  const dialog = profileDialog();
   const [carousel, sheet] = dialog.split('<section id="profile-sheet"');
   assert.match(carousel, /id="view-profile"[^>]*aria-controls="profile-sheet"/);
   assert.doesNotMatch(carousel, /id="wallet"|id="player-stats"|<progress|data-garment/);
@@ -33,7 +41,8 @@ test('轮盘不显示状态和货币，独立详情区提供四件穿搭、五�
 
 // 纯 Node 按文档顺序检查，避免只靠样式翻转分区导致读屏和窄窗的阅读顺序不同。
 test('详情先读五项状态，再读背包容量、龙娘币与物品格', () => {
-  const sheet = html.slice(html.indexOf('<section id="profile-sheet"'), html.indexOf('</dialog>'));
+  const dialog = profileDialog();
+  const sheet = dialog.slice(dialog.indexOf('<section id="profile-sheet"'));
   const regions = Array.from(sheet.matchAll(/<section [^>]*aria-labelledby="([^"]+)"/g), (m) => m[1]);
   // 外层详情用角色名标注，内部的两个区域依次为状态和背包。
   assert.deepEqual(regions, ['profile-title', 'stats-heading', 'bag-heading']);

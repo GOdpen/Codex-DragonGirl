@@ -64,6 +64,14 @@
           <path d="m14 2 2 4-2 3-2-3zM6 9l4 3m12-3-4 3" />
         </svg>
       </button>
+      <button id="follow" class="icon tool" data-label="follow" aria-controls="follow-menu"
+        aria-haspopup="dialog" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4" />
+          <circle cx="12" cy="9" r="3" />
+          <path d="M6.5 17.5c.4-2.6 2.3-4 5.5-4s5.1 1.4 5.5 4" />
+        </svg>
+      </button>
       <button id="map" class="icon tool" data-label="map">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3ZM9 3v15m6-12v15" />
@@ -78,6 +86,10 @@
         </svg>
       </button>
     </header>
+    <dialog id="follow-menu" aria-labelledby="follow-title">
+      <h2 id="follow-title" data-text="follow"></h2>
+      <div role="menu" aria-labelledby="follow-title"></div>
+    </dialog>
     <main id="scene">
       <canvas id="apartment" tabindex="0" data-label="help"></canvas>
       <!-- 可操作的地标跟随各自的建筑投影，键盘也能直接选择目的地。 -->

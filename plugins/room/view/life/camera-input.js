@@ -14,11 +14,12 @@ export function cameraInput({ manual, move, orbit, locate }) {
     lastAction = now;
   }
   // 切层、放弃手势、弹窗、失焦和页面隐藏都释放方向键。
-  function reset() {
+  function reset(keepIdle = false) {
     held.clear();
     acceleration = 0;
     fast = false;
-    previous = lastAction = null;
+    previous = null;
+    if (!keepIdle) lastAction = null;
   }
   // 快速点按也按实际按下时间移动。斜向组合保持相同速度，长帧不会飞过一栋楼。
   function advance(now) {
@@ -85,14 +86,14 @@ export function cameraInput({ manual, move, orbit, locate }) {
     if (!held.size) acceleration = 0;
   }
   // 正在操作、查看弹窗或加载时不抢镜头，恢复可操作状态后重新计满三十秒。
-  function frame(now, blocked, following) {
+  function frame(now, blocked, followingHero) {
     if (blocked) return reset();
     if (held.size) return advance(now);
     if (lastAction === null) touch(now);
-    if (!following && now - lastAction >= followDelay) {
+    if (!followingHero && now - lastAction >= followDelay) {
       touch(now);
       locate();
     }
   }
-  return { touch, reset, press, release, frame };
+  return { touch, reset, press, release, frame, get active() { return held.size > 0; } };
 }
