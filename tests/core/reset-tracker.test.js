@@ -21,8 +21,10 @@ function feed(events, scheduled = null) {
 }
 
 // 相对时间、平均和最长等待刻意与样本间隔不同，验证应用逐字使用站点原值。
-function summary(at, count, age = '6天前') {
-  return new Response(`# Codex Resets\n\n## 最近重置\n\n**${age}** · \`${at}\` · 常规重置\n\n## 当前状态\n\n- **重置次数:** ${count}\n- **平均重置间隔:** 5.9天\n- **距上次重置:** 5.8天\n- **最长等待:** 67.7天\n\n## Codex 重置公告\n`);
+function summary(at, count, age = '6天前', planned = null) {
+  // 站点会把已安排的预告放在最近一次重置前面，两行的时间格式相同。
+  const scheduled = planned ? `## 已安排重置\n\n**1天后** · \`${planned}\` · 即将重置 · 常规重置\n\n` : '';
+  return new Response(`# Codex Resets\n\n${scheduled}## 最近重置\n\n**${age}** · \`${at}\` · 常规重置\n\n## 当前状态\n\n- **重置次数:** ${count}\n- **平均重置间隔:** 5.9天\n- **距上次重置:** 5.8天\n- **最长等待:** 67.7天\n\n## Codex 重置公告\n`);
 }
 
 // 每个测试只使用隔离目录，重启时从同一目录读提醒去重状态。
@@ -58,6 +60,28 @@ test('公告和展示统计直接使用站点公布的内容', async (t) => {
   assert.equal(tracker.postUrl(observedId), x);
   assert.equal(tracker.postUrl('2092311059197808936'), null);
   assert.equal(resetPostUrl('https://x.com.example.com/thsottiaux/status/1'), null);
+});
+
+// 无界面回归：预告独立展示，不能覆盖已完成重置的相对时间或计入总数。
+test('预告排在最近一次重置之前时仍能同步统计', async (t) => {
+  const at = '2026-12-30T01:37:03.000Z', planned = '2027-01-01T08:00:00.000Z';
+  const records = [event('2138086935554113935', at)];
+  const scheduled = { ...event('2138488687654748540', '2026-12-31T04:13:28.000Z'), scheduled_for: planned };
+  let count = 1;
+  const { tracker, snapshots } = await fixture(t, async (url) =>
+    url.endsWith('.md') ? summary(at, count, '1天前', planned) : feed(records, scheduled));
+  tracker.setVisible(true);
+  await tracker.refresh();
+  const snapshot = snapshots.at(-1);
+  assert.equal(snapshot.error, null);
+  assert.equal(snapshot.scheduled.plannedAt, Date.parse(planned));
+  assert.deepEqual(snapshot.summary, { at: Date.parse(at), relative: '1天前', count: '1', average: '5.9天', longest: '67.7天' });
+
+  // 时间匹配但统计总数不符时，仍应拒绝与公告不同批次的统计。
+  count = 2;
+  await tracker.refresh();
+  assert.equal(snapshots.at(-1).summary, null);
+  assert.equal(snapshots.at(-1).error, 'summary');
 });
 
 // 同一批记录重复同步时只更新统计显示，页面重新进入也沿用已经安排好的检查时间。

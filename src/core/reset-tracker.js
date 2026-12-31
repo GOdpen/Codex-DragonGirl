@@ -15,20 +15,22 @@ const summaries = {
 };
 
 // 读取来源站公开 Markdown 中已经格式化的展示值，绝不把持续时间或间隔重新换算。
-function readSummary(markdown, language) {
+function readSummary(markdown, language, latestAt) {
   const [heading, countLabel, averageLabel, longestLabel] = summaries[language];
   const source = markdown.replaceAll('\r\n', '\n');
+  // 预告也有相同格式的时间行，按公告中最近一次实际重置的时间匹配，不依赖栏目顺序或译名。
+  const latest = source.matchAll(/^\*\*([^*\n]+)\*\* · `([^`\n]+)` · .+$/gm)
+    .find((row) => Date.parse(row[2]) === latestAt);
+  if (!latest) return null;
   const sections = source.split('\n## ');
   const status = sections.find((section) => section.startsWith(heading + '\n'));
-  // 最近一次重置使用 Markdown 中独立的时间行，栏目标题改名时仍能读取原值。
-  const latest = source.match(/^\*\*([^*\n]+)\*\* · `([^`\n]+)` · .+$/m);
   const lines = status?.split('\n') ?? [];
   // 按标题匹配已发布字段，保留原有单位、空格和数值精度。
   const field = (label) => {
     const prefix = `- **${label}:** `;
     return lines.find((line) => line.startsWith(prefix))?.slice(prefix.length).trim() || null;
   };
-  return { at: Date.parse(latest?.[2]), relative: latest?.[1] ?? null,
+  return { at: latestAt, relative: latest[1],
     count: field(countLabel), average: field(averageLabel), longest: field(longestLabel) };
 }
 
@@ -194,9 +196,9 @@ export class ResetTracker extends EventEmitter {
     this.error = null;
     if (display && records.length) {
       // 两个来源端点短暂不同步时标记缺失，不拼接来自不同时点的统计。
-      const summary = document.status === 'fulfilled' ? readSummary(document.value, language) : null;
-      if (summary && summary.at === this.latest?.at && summary.count !== null
-        && Number(summary.count.replace(/[,\s]/g, '')) === records.length) this.summary = summary;
+      const summary = document.status === 'fulfilled' && this.latest
+        ? readSummary(document.value, language, this.latest.at) : null;
+      if (summary?.count && Number(summary.count.replace(/[,\s]/g, '')) === records.length) this.summary = summary;
       if (!this.summary?.relative || !this.summary?.average || !this.summary?.longest) this.error = 'summary';
     }
     if (!this.error) this.syncedAt = this.now();
