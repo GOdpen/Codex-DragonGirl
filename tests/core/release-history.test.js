@@ -29,7 +29,10 @@ test('语言目录自动列出已安装语言并覆盖离线发布历史', () =>
     for (const [locale, label] of titles) {
       useLanguage(languageFor(locale));
       assert.equal(t('changelog.title'), label);
-      // 逐一核对本版动作设置与随附角色的本地译文，不接受中文回退掩盖翻译缺失。
+      // 表情轮播修复提供本地化标题和说明，保留上一版的动作设置与角色记录。
+      const cycleNotes = languageFor(locale).catalog.releases['1.11.2'];
+      assert.equal(cycleNotes.length, 2, locale);
+      assert.deepEqual(releaseTranslation('1.11.2'), cycleNotes);
       const notes = languageFor(locale).catalog.releases['1.11.1'];
       assert.equal(notes.length, 5, locale);
       assert.ok(notes[1].includes(t('actions.tab')), locale);

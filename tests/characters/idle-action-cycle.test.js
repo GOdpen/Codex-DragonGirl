@@ -22,6 +22,7 @@ test('待机动作默认关闭，与自然眨眼和点击表情的开关互相�
   assert.equal(settings.expressionsEnabled, false);
 });
 
+// 遍历同频循环的每个合法起步偏移，确保轮播顺序不被重置。
 test('同频循环只在一起起步时随机错开，不重置已在进行的计数或改变顺序',t=>{
   const random=t.mock.method(Math,'random',()=>0);
   for(const interval of [3,4,5,6]){

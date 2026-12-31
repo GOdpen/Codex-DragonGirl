@@ -1335,6 +1335,10 @@
     "ui.tokens": "Tokens"
   },
   "releases": {
+    "1.11.2": [
+      "Idle expression and action timing",
+      "Expressions and idle actions now start at different times when set to the same blink interval. If an action needs its own eye animation, the expression waits for the next available blink."
+    ],
     "1.11.1": [
       "Work actions and plugin filters",
       "Choose Classic, Gestures or Custom under System Settings → Actions. Changes preview immediately on the right. Common work actions are on by default.",
