@@ -7,6 +7,7 @@ import { stations } from '../../plugins/room/view/life/stations.js';
 import { roster, modelFor } from '../../plugins/room/view/life/roster.js';
 import { characterRig } from '../../plugins/room/view/life/rig.js';
 import { poseActor } from '../../plugins/room/view/life/poses.js';
+import { propLibrary } from '../../plugins/room/view/life/props.js';
 import { person } from '../../plugins/room/view/life/movement.js';
 import { offset } from '../../plugins/room/view/life/routes.js';
 import { interval, keystroke, strokeCount, writing, scriptPoint } from '../../plugins/room/view/life/keys.js';
@@ -14,6 +15,7 @@ import { heldQuilt } from '../../plugins/room/view/life/quilt.js';
 import { bedding } from '../../plugins/room/view/life/bedding.js';
 import { mechanism, movingFurniture } from '../../plugins/room/view/life/mechanisms.js';
 import { cups, serving } from '../../plugins/room/view/life/contact.js';
+import { bench, benchTop, swingPose } from '../../plugins/room/view/life/support.js';
 
 const layout = defaults(),
   find = stations(layout, homeNavigator(layout));
@@ -101,12 +103,77 @@ function checkCovers(rig, id) {
     }
   }
 }
+// 用蒙皮顶点量接触，不能把骨盆或解算目标当作衣服和鞋的实际表面。
+function checkSupport(rig) {
+  const v = new T.Vector3();
+  function gap(id, name, surface, tolerance, depth = tolerance) {
+    const { center, level } = find(id);
+    const local = new T.Matrix4().makeRotationY(center.yaw)
+      .setPosition(center.x, (level - 1) * RISE, center.z).invert();
+    const mesh = rig.actor.model.getObjectByName(name);
+    let min = Infinity;
+    for (let i = 0; i < mesh.geometry.attributes.position.count; i++) {
+      mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).applyMatrix4(local);
+      const height = surface(v);
+      if (height != null) min = Math.min(min, v.y - height);
+    }
+    assert.ok(min > -depth && min < tolerance, id + ' ' + name + ' 距支撑面 ' + min * 1000 + ' mm');
+  }
+  pose(rig, 'skyA', 1);
+  gap('skyA', 'Shoes', ({ x, z }) => Math.abs(x) < 0.4 && z > 0 && z < 1 ? 0.408 + 0.185 / 2 : null, 0.001);
+  const footrest = ({ x, z }) => Math.abs(x) < 0.16 && z > 0.51 && z < 0.975 ? bench.foot : null;
+  for (const phase of [0.65, 0.8]) {
+    pose(rig, 'station', 0, phase);
+    gap('station', 'Shoes', footrest, 0.025, 0.001);
+  }
+  pose(rig, 'station', 1);
+  gap('station', 'Bodice', ({ x, z }) => Math.abs(x) < 0.15 && z < 0.37 ? benchTop(z) : null, 0.006);
+  gap('station', 'Shoes', footrest, 0.002);
+  // 默认吊椅旋转了 270°，逆变换后比较椅篮坐标系中的支撑位置。
+  const { center, level } = find('swing');
+  const local = new T.Matrix4().makeRotationY(center.yaw)
+    .setPosition(center.x, (level - 1) * RISE, center.z).invert();
+  let rest;
+  for (const time of [0, Math.PI / 3.68, 3 * Math.PI / 3.68]) {
+    pose(rig, 'swing', time);
+    const { pitch, y, z } = swingPose(time, 1);
+    const hip = rig.bones.Pelvis.getWorldPosition(new T.Vector3()).applyMatrix4(local).sub(new T.Vector3(0, y, z));
+    hip.applyAxisAngle(new T.Vector3(1, 0, 0), -pitch);
+    if (!rest) rest = hip;
+    else check(hip, rest, '吊椅 ' + time);
+  }
+}
+// 同一时刻重采不能漂移；叶子随手降低，离开后道具从人物节点撤下。
+function checkLeaf(rig) {
+  const props = propLibrary({ ...kit, surface: color => color });
+  const show = props.attach(rig), holder = rig.root.children.at(-1);
+  function sample(time) {
+    pose(rig, 'gardenTree', time);
+    show({ mode: 'use', phase: 1, time }, find('gardenTree'));
+    return holder.children[0];
+  }
+  const leaf = sample(1.13), high = leaf.position.clone();
+  assert.ok(holder.visible && leaf.visible && leaf.children[0].isMesh);
+  assert.equal(sample(2.23), leaf);
+  assert.ok(high.y - leaf.position.y > 0.075);
+  check(sample(1.13).position, high, '再次采样接叶');
+  assert.ok(!sample(4).visible);
+  sample(1.6);
+  show({ mode: 'idle', phase: 0 }, null);
+  assert.ok(!holder.visible && holder.children.length === 0);
+  holder.removeFromParent();
+  props.dispose();
+}
 test('九个真实骨架的指腹、琴键、笔尖和床品均在实际空间内相接', async () => {
   for (const { id } of roster) {
     const lib = await modelFor(id);
     const rig = characterRig(lib.createActor(T, { detail: 0.445, height: 1.25 }));
     try {
       rig.id = id;
+      if (id === 'dragon-girl') {
+        checkSupport(rig);
+        checkLeaf(rig);
+      }
       checkKeys(rig, 'desk');
       checkKeys(rig, 'grand');
       checkInk(rig);

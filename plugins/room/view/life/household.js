@@ -461,8 +461,8 @@ export function household(state, { nav, find, random, event, depart, shifts, hel
     if (p.mode === 'use' && (p.site === id || seated)) {
       if (p.site !== id) p.job.service = id;
       else delete p.job.service;
-      // 连点只保留本轮操作，不能把已经喝下的茶倒回杯子或重复洗同一批。
-      if (!s.cup && !isChore(s)) p.time = 0;
+      // 已拨动的球、唱片不倒转，同一轮不重复摘果。换物件后再来仍从头开始。
+      if (!s.cup && !isChore(s) && !['spin', 'listen', 'pick'].includes(s.action)) p.time = 0;
       return true;
     }
     if (s.action === 'out') return leave(true, true);

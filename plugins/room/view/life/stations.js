@@ -1,6 +1,7 @@
-import { artStand, cups } from './contact.js';
+import { artStand, cups, controls } from './contact.js';
 import { pieces, itemById, entrance } from '../layout.js';
 import { office, grand, writing } from './keys.js';
+import { bench, cradle } from './support.js';
 import { sleeper, bedSide } from './movement.js';
 import { point, offset } from './routes.js';
 import {
@@ -166,7 +167,7 @@ const heights = {
   sofa: 0.599,
   loungeSeat: 0.599,
   deckChair: 0.47,
-  swing: 0.866,
+  swing: cradle.seat,
   gymBench: 0.445,
   barSeat: 0.827,
   studyChair: 0.649,
@@ -260,7 +261,7 @@ export function stations(layout, navigator, floors) {
         goals = [at(side, -0.061), at(-side, -0.061), at(0, -front)];
         sit = at(0, -0.055);
       } else if (kind === 'deckChair') sit = at(0, 0.306);
-      else if (kind === 'swing') sit = at(0, 0.336);
+      else if (kind === 'swing') sit = at(0, cradle.hipZ);
       else if (kind === 'gymBench') sit = at(0.036, 0.143);
       if (['chair', 'officeSeat', 'studyChair', 'deckChair', 'loungeSeat', 'swing'].includes(kind))
         goals.pop(); // 有靠背的座椅只从侧面或正面进入。
@@ -278,9 +279,9 @@ export function stations(layout, navigator, floors) {
       settle(pick([at(0, 1.415), at(0.86, 0.74)], goal), goal, 0.196, yaw + Math.PI, 'Walk');
     } else if (action === 'press') {
       settle(
-        pick([at(0, 1.403), at(0.65, 1.114), at(-0.65, 1.114)], at(0, 0.37)),
-        at(0, 0.37),
-        0.607,
+        pick([at(0, 1.403), at(0.65, 1.114), at(-0.65, 1.114)], at(0, bench.hipZ)),
+        at(0, bench.hipZ),
+        bench.seat,
         yaw,
         'Lie',
       );
@@ -304,12 +305,12 @@ export function stations(layout, navigator, floors) {
             return openSegment(grid, q, at(edge, -0.077), slot) &&
               openSegment(grid, at(edge, -0.077), at(edge, 0.317), slot);
           })
-        : pick([at(side, 0.094), at(-side, 0.094), at(0, p.d * 0.5 + 0.31)], at(0, 0.325));
+        : pick([at(side, 0.094), at(-side, 0.094), at(0, p.d * 0.5 + 0.31)], at(0, 0.212));
       if (!entry) return null;
       settle(
         entry,
-        bed ? at(bedSide(entry, center) * sleeper.x, sleeper.z) : at(0, 0.325),
-        bed ? sleeper.height : 0.504,
+        bed ? at(bedSide(entry, center) * sleeper.x, sleeper.z) : at(0, 0.212),
+        bed ? sleeper.height : 0.5005,
         yaw,
         'Lie',
       );
@@ -340,6 +341,18 @@ export function stations(layout, navigator, floors) {
       if (!frontOnly.has(kind)) locations.push(at(w, 0), at(-w, 0), at(0, -d));
       if (kind === 'easel') locations.unshift(at(0, 0.576));
       if (kind === 'cues') locations.unshift(at(0.04, d));
+      const control = controls[kind];
+      // 踏凳半宽 0.228m，沿本件轴线留 0.25m。候选格点同时验证最后半步，
+      // 正面被占时树和地球仪可从其它三侧操作。床头柜够不到时仍可远控灯。
+      function operation(q) {
+        const side = Math.round((Math.atan2(q.x - x, q.z - z) - yaw) / (Math.PI / 2));
+        if (side % 4 && kind !== 'globe' && kind !== 'citrus') return null;
+        const angle = yaw + side * Math.PI / 2;
+        const goal = offset(center, control.x ?? 0, control.distance, angle);
+        if (Math.hypot(goal.x - q.x, goal.z - q.z) > 0.55 ||
+            !openSegment(grid, q, goal, slot, undefined, control.step ? 0.25 : 0.19)) return null;
+        return { goal, yaw: angle + Math.PI, height: control.step ?? 0 };
+      }
       const cup = cups[kind];
       const target = cup ? at(cup.x, cup.z + cup.reach + cup.pull) :
         kind === 'easel' ? at(artStand.x, artStand.z) : center;
@@ -347,6 +360,7 @@ export function stations(layout, navigator, floors) {
         if (frontOnly.has(kind) && (q.z - z) * Math.cos(yaw) + (q.x - x) * Math.sin(yaw) < p.d / 2) return false;
         if (target !== center && (Math.hypot(q.x - target.x, q.z - target.z) > 0.68 ||
             !openSegment(grid, q, target, slot))) return false;
+        if (control && kind !== 'bedside' && !operation(q)) return false;
         return openSegment(grid, q, center, slot, undefined, 0.09);
       });
       if (!contact) return null;
@@ -356,6 +370,7 @@ export function stations(layout, navigator, floors) {
         contact,
         at(Math.max(-p.w * 0.47, Math.min(p.w * 0.47, rx)), Math.max(-p.d * 0.47, Math.min(p.d * 0.47, rz))),
       );
+      if (control) Object.assign(s, operation(contact));
     }
     if (!s.access) return null;
     // 保留原本可达的接近点，站定后的精细动作则对准实际的机器、桌沿或颜料。
