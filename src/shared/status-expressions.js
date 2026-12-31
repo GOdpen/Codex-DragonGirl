@@ -5,10 +5,10 @@ export const DEFAULT_IDLE_BLINKS = 3;
 export const statusKey = name => 'status' + name[0].toUpperCase() + name.slice(1);
 export const BASIC_DEFAULTS = Object.freeze(Object.fromEntries(BASIC_EXPRESSIONS.map(name => [statusKey(name), true])));
 export const STATUS_GROUPS = [
+  ['basic', 'wink', 'stopped', 'summon'],
   ['idle'],
-  ['rhythm', 'wink', 'think', 'stopped'],
+  ['tools', 'think', 'compact', 'paint', 'search', 'read', 'write', 'command', 'skill', 'computer'],
   ['load', 'sweat'],
-  ['tools', 'compact', 'paint', 'search', 'read', 'write', 'command', 'skill', 'computer', 'summon'],
 ];
 export const STATUS_DEFAULTS = Object.freeze({
   statusCircles: false,

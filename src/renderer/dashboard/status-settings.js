@@ -170,44 +170,37 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
   const extras = element('fieldset');
   extras.id = 'status-dragon';
   list.append(extras);
-  for (const [group, ...names] of [['basic', ...BASIC_EXPRESSIONS], ...STATUS_GROUPS]) {
+  for (const [group, ...names] of STATUS_GROUPS) {
+    // 基础表情和任务反馈展示在同一组，仍分别沿用原设置的默认值。
+    if (group === 'basic') names.unshift(...BASIC_EXPRESSIONS);
     const container = group === 'basic' ? list.querySelector('#status-basic') : extras;
     const heading = element('div',null,'status-heading');
     heading.append(element('strong',group));
     container.append(heading);
     if (group === 'idle') container.append(form.querySelector('#idle-settings'));
-    if (group === 'rhythm') {
-      const row = element('div',null,'status-option');
-      const copy = element('div',null,'setting-copy');
-      const label = element('label','cooldown');
-      const help = element('p','cooldown-help');
-      const input = element('input',null,'switch');
-      input.type='checkbox';
-      input.name=input.id=label.htmlFor='statusCooldown';
-      input.setAttribute('role','switch');
-      help.id='statusCooldown-help';
-      input.setAttribute('aria-describedby',help.id);
-      copy.append(label,help);
-      row.append(copy,input);
-      container.append(row);
-    }
-    for (const name of names) {
+    // 工作状态的调度开关共用普通设置行，不提供单独的动画预览。
+    const controls = group === 'tools' ? ['cooldown','session-priority'] : [];
+    for (const name of [...controls,...names]) {
       const row = element('div',null,'status-option');
       const label = element('label',name);
-      const button = element('button','preview');
       const input = element('input',null,'switch');
-      input.name = input.id = statusKey(name);
+      input.name = input.id = name === 'session-priority' ? 'statusSessionPriority' : statusKey(name);
       input.type = 'checkbox';
       input.setAttribute('role','switch');
       label.htmlFor = input.id;
-      button.type = 'button';
-      button.onclick = () => preview(name);
       const desc = element('p',name + '-help');
       desc.id = input.id + '-help';
       input.setAttribute('aria-describedby',desc.id);
       const copy = element('div',null,'setting-copy');
       copy.append(label,desc);
-      row.append(copy,button,input);
+      row.append(copy);
+      if (!controls.includes(name)) {
+        const button = element('button','preview');
+        button.type = 'button';
+        button.onclick = () => preview(name);
+        row.append(button);
+      }
+      row.append(input);
       container.append(row);
     }
   }
@@ -225,7 +218,10 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
     list.disabled = !dragon || !master.checked;
     list.hidden = !expanded;
     form.querySelector('#idle-face-options').hidden = !form.elements.idleFaceCycle.checked;
-    form.querySelector('#idle-options').hidden = !form.elements.idleActionCycle.checked;
+    // 打断规则只控制自动播放的待机动作，和表情循环无关。
+    const actions = form.elements.idleActionCycle.checked;
+    form.querySelector('#idle-options').hidden = !actions;
+    form.querySelector('#action-switching').hidden = !actions;
     toggle.setAttribute('aria-expanded',String(expanded));
   }
   toggle.onclick = () => sync(list.hidden);

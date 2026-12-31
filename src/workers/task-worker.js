@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { isInheritedEvent, parserState, parseUsageEvent, TASK_END_EVENTS, tokens } from '../core/usage-parser.js';
-import { readLogLines, compactedEvent } from '../core/log-lines.js';
+import { readLogLines, compactedEvent, CompactedEnvelope } from '../core/log-lines.js';
 import { waitResolutions, DesktopWaitReader } from '../core/desktop-waits.js';
 
 // 定期检查近期日志，目录监听跟踪旧会话的追加，低频核对补齐漏掉的系统事件。
@@ -23,9 +23,79 @@ const desktopWaits = new DesktopWaitReader(workerData.startedAt, workerData.wait
 let interval, timer, scanning = false;
 let activity, enabledTools, trackTools = false, trackSummon = false;
 
-const TOOL_MARKERS = ['custom_tool_call','function_call','item_started','item_completed','context_compacted',
+// 分项关闭时不采集桌面压缩回执，仍保留原有的通知读取。
+function trackCompact() {
+  return trackTools && (!enabledTools || enabledTools.has('compact'));
+}
+
+const TOOL_TYPES = new Set(['custom_tool_call','function_call','item_started','item_completed','context_compacted',
   'compacted','compaction','compaction_summary','context_compaction','image_generation_begin',
-  'image_generation_end','image_generation_call'].map(type => '"' + type + '"');
+  'image_generation_end','image_generation_call']);
+const TOOL_MARKERS = [...TOOL_TYPES].map(type => '"' + type + '"');
+
+// 只对标准外层字段顺序走快速路径。不同版本、未知字段及用户答复仍交给完整解析器。
+const LOG_HEADER = /^\{(?:"timestamp":"[0-9T:Z.+-]+",)?(?:"ordinal":\d+,)?"type":"(response_item|event_msg|compacted)","payload":\{(?:"type":"(\w+)"(?:,"role":"(\w+)")?)?/;
+function logHeader(line) {
+  return LOG_HEADER.exec(line.toString('utf8', 0, 512));
+}
+
+// 压缩记录只留下外层元数据。损坏的记录在任务线程中跳过，账本仍执行自己的严格校验。
+function compactReader() {
+  const envelope = new CompactedEnvelope();
+  let invalid = false;
+  return {
+    write(bytes) {
+      if (invalid) return;
+      try { envelope.write(bytes); } catch { invalid = true; }
+    },
+    finish() {
+      if (invalid) return;
+      try { return Buffer.from(JSON.stringify(envelope.event())); } catch { return; }
+    },
+  };
+}
+
+// 生图结果的 Base64 不含引号。流式略过图像，保留前后的编号、状态及错误字段，最后仍由 JSON 解析器验证。
+function imageReader(prefix) {
+  const parts = [Buffer.from(prefix)];
+  let remaining = prefix.length, ended = false, tail = 0, length = 0;
+  return {
+    write(bytes) {
+      length += bytes.length;
+      if (remaining) {
+        const n = Math.min(remaining, bytes.length);
+        remaining -= n;
+        bytes = bytes.subarray(n);
+      }
+      if (!ended) {
+        const end = bytes.indexOf(34);
+        if (end < 0) return;
+        bytes = bytes.subarray(end);
+        ended = true;
+      }
+      tail += bytes.length;
+      if (tail <= 1024 * 1024) parts.push(bytes);
+    },
+    finish() {
+      // 沿用完整解析的大小上限。小记录允许带较长的修订提示，超大结果只保留短回执。
+      if (ended && (length <= 1024 * 1024 || tail <= 65536)) return Buffer.concat(parts);
+    },
+  };
+}
+
+// 创建子代理只匹配小于 8 KiB 的回执；用户消息可能携带等待卡片的答复，不能一并跳过。
+function largeLineReader(head) {
+  const header = logHeader(head);
+  if (header?.[1] === 'compacted') return trackCompact() ? compactReader() : null;
+  if (header?.[1] !== 'response_item') return;
+  const kind = header[2];
+  if (kind === 'custom_tool_call_output' || kind === 'function_call_output' || kind === 'reasoning'
+    || (kind === 'message' && ['assistant','developer','system'].includes(header[3]))) return null;
+  if (kind === 'image_generation_call') {
+    const match = /"result"\s*:\s*"/.exec(head.toString('latin1'));
+    if (match) return imageReader(head.subarray(0,match.index + match[0].length));
+  }
+}
 
 // 结果记录中的大图只保留元数据，其他超长工具输出仍然跳过。
 function parseActivity(line) {
@@ -47,15 +117,23 @@ function parseActivity(line) {
 }
 
 // 仅在有待确认的创建请求时读取对应的小型回执，不解析普通对话和其它工具输出。
-function activityEvent(line, state, event, home) {
+function activityEvent(line, state, event, home, kind) {
   if (!state.thread || state.source !== '主任务' || !state.turn || state.turnFinished) return;
   if (!event) {
     if (!line) return;
-    const spawn = trackSummon && line.length <= 1024 * 1024 && (line.includes('"spawn_agent"') && line.includes('"function_call"')
+    const spawn = trackSummon && (!kind || kind === 'function_call' || kind === 'function_call_output')
+      && line.length <= 1024 * 1024 && (line.includes('"spawn_agent"') && line.includes('"function_call"')
       || (line.length < 8192 && line.includes('"function_call_output"') && state.spawn?.pending.size
         && [...state.spawn.pending.keys()].some(id=>line.includes(id))));
-    const header = line.subarray(0,65536);
-    if (!spawn && !(trackTools && TOOL_MARKERS.some(mark => header.includes(mark)))) return;
+    if (!spawn) {
+      if (!trackTools) return;
+      if (kind) {
+        if (!TOOL_TYPES.has(kind)) return;
+      } else {
+        const header = line.subarray(0,65536);
+        if (!TOOL_MARKERS.some(mark => header.includes(mark))) return;
+      }
+    }
     event = parseActivity(line);
     if (!event) return;
   }
@@ -100,7 +178,7 @@ function taskEvent(line) {
 function logLines(file, offset, size) {
   if (offset >= size) return [];
   const stream = createReadStream(file, { start: offset, end: size - 1, highWaterMark: CONTEXT_BYTES });
-  return readLogLines(stream, offset);
+  return readLogLines(stream, offset, { largeLineReader });
 }
 
 // 校验完整的轮次计数，只把显示需要的输入、输出和缓存分项交给主进程。
@@ -266,18 +344,29 @@ async function checkFile(source, file, changedByWatch) {
     }
     for await (const entry of logLines(file, start, stat.size)) {
       offset = entry.offset;
+      if (!entry.line?.length) continue;
+      const header = logHeader(entry.line);
+      const response = header?.[1] === 'response_item';
+      const compressed = header?.[1] === 'compacted';
+      const kind = compressed ? 'compacted' : header?.[2];
+      // 工具返回值和模型推理内容不产生任务边界。已知压缩记录只读取外层，避免扫描替换历史里的旧通知。
+      if (response && (kind === 'custom_tool_call_output' || kind === 'reasoning'
+        || (kind === 'function_call_output' && !state.spawn?.pending.size))) continue;
+      if (compressed && !trackCompact()) continue;
       // 任务继续执行时也可撤销已处理的卡片。没有对应审批时跳过操作结果，避免反序列化工具输出。
-      if (state.source === '主任务' && state.thread) {
+      if (state.source === '主任务' && state.thread && (!kind || kind === 'message'
+        || (kind === 'item_completed' && source.approvals.size))) {
         const approvals = source.approvals.get(state.thread);
         for (const answer of waitResolutions(entry.line, state.thread, approvals)) {
           if (answer.time > workerData.startedAt && !isInheritedEvent(answer, state, answer.time))
             tasks.push({ home: source.id, thread: state.thread, request: answer.request, time: answer.time, event: answer.event, resolved: true });
         }
       }
-      const event = taskEvent(entry.line);
+      if (response && kind === 'message') continue;
+      const event = !kind || (header[1] === 'event_msg' && EVENT_TYPES.includes(kind)) ? taskEvent(entry.line) : null;
       const task = applyTaskEvent(event, state, source.id);
       if (activity && !task) {
-        const signal = activityEvent(entry.line, state, event, source.id);
+        const signal = activityEvent(entry.line, state, event, source.id, kind);
         if (signal) tasks.push(signal);
       }
       if (!task) continue;
@@ -416,14 +505,16 @@ async function scan() {
   scanning = true;
   try {
     // 先读通知，再查同一批会话的答复和结束边界，已经处理的卡片无需进入展示队列。
-    const waits = await desktopWaits.scan(sources).catch(() => []);
+    const compactStarts = trackCompact() ? [] : undefined;
+    const waits = await desktopWaits.scan(sources, Date.now(), compactStarts).catch(() => []);
     trackApprovals(waits);
     const batches = await Promise.allSettled([...sources.values()].map(checkSource));
     const events = batches.flatMap((batch) => batch.status === 'fulfilled' ? batch.value : []);
     const starts = events.filter((task) => task.start);
     const tasks = events.filter((task) => !task.start && !task.resolved && !task.activity);
     if (activity) {
-      const snapshot = activity.update([...events, ...waits], new Set(sources.keys()));
+      const snapshot = activity.update([...events, ...waits], new Set(sources.keys()), Date.now(),
+        trackCompact() ? compactStarts : undefined);
       if (snapshot) parentPort.postMessage({ type: 'status-activity', snapshot });
     }
     waits.push(...events.filter(task => task.resolved));

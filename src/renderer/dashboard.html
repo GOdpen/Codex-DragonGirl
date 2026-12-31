@@ -642,6 +642,7 @@
                   <fieldset id="status-options" aria-labelledby="status-toggle" hidden>
                     <div id="status-basic"></div>
                     <div id="idle-settings">
+                      <div class="setting-copy"><p data-i18n="status.idle-help"></p></div>
                       <div class="status-option">
                         <div class="setting-copy">
                           <label for="idle-face-cycle" data-i18n="ui.idle-face-cycle"></label>
@@ -691,6 +692,10 @@
                           <label class="setting-copy setting-label" for="idle-action-random" data-i18n="status.random"></label>
                           <input id="idle-action-random" name="idleActionRandom" type="checkbox" class="switch" role="switch" />
                         </div>
+                      </div>
+                      <div id="action-switching" hidden>
+                        <div class="status-heading"><strong data-i18n="status.switching"></strong></div>
+                        <div class="setting-copy"><p data-i18n="status.switching-help"></p></div>
                         <div class="status-option">
                           <div class="setting-copy">
                             <label for="idle-overrides-status" data-i18n="status.override"></label>
@@ -698,6 +703,14 @@
                           </div>
                           <input id="idle-overrides-status" name="idleOverridesStatus" type="checkbox"
                             class="switch" role="switch" aria-describedby="idle-override-help" />
+                        </div>
+                        <div class="status-option">
+                          <div class="setting-copy">
+                            <label for="status-overrides-idle" data-i18n="status.interrupt-idle"></label>
+                            <p id="status-override-help" data-i18n="status.interrupt-idle-help"></p>
+                          </div>
+                          <input id="status-overrides-idle" name="statusOverridesIdle" type="checkbox" checked
+                            class="switch" role="switch" aria-describedby="status-override-help" />
                         </div>
                       </div>
                     </div>

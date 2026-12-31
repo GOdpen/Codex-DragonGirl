@@ -92,9 +92,10 @@ function bulb(c,t,{shape,gradient,oval,ink}) {
   oval(-43,-53,14,21,'#fff');
 }
 
-function bubble(c,t,{shape,gradient,oval}) {
+function bubble(c,t,{shape,gradient,oval},_flipped,exitProgress=0) {
   const r = 34 + 54 * (.5-.5*Math.cos(t*4*Math.PI));
-  const x=635-r*.7, y=842+r*.52;
+  // 鼻泡退场时只移泡体，细线的起点仍在鼻尖。
+  const x=635-r*.7, y=842+r*.52+32*exitProgress;
   shape(`M635 842 Q${x+6} 861 ${x} ${y}`,null,'#6682a9',11);
   oval(x,y,r,r,gradient(y-r,y+r,'#f6ffffee','#89ddffbd','#dad1ffed'),'#55709a',8);
   oval(x-r*.4,y-r*.45,r*.19,r*.14,'#fff');
@@ -353,14 +354,16 @@ export function paintStatus(canvas, frame, now, art = {}) {
           right.height*2,eye.width,eye.height,eye.x,eye.y,eye.width,eye.height);
       }
     }
-    if (art.drop && ['command','read','write','computer','search','skill','paint'].includes(name)) c.translate(0,art.drop);
+    // 手持物跟随抬手与放手。悬浮提示只在被打断时轻落，眼睑和汗珠不偏移。
+    if (art.drop && ['command','read','write','computer','search','paint'].includes(name)) c.translate(0,art.drop);
+    else if (art.exitProgress && ['wink','idea','think','skill'].includes(name)) c.translate(0,32*art.exitProgress);
     if (name === 'command' && art.hands) c.drawImage(art.hands,0,0,1330,1182);
     const brush = statusBrush(c,art.portrait);
     if (name === 'compact' || name === 'paint') {
       const idx = ART_STYLES.indexOf(brush.style);
       if (name === 'compact') {
         const remaining = art.still ? 1 : ((action.end ?? start + DURATIONS.compact)-now)/1000;
-        compact(c,brush,art.still ? 2.2 : t,idx,art.hands,art.width ?? 260,art.compactRoom ?? 0,remaining);
+        compact(c,brush,art.still ? 2.2 : t,idx,art.hands,art.width ?? 260,art.compactRoom ?? 0,remaining,art.drop);
       } else paint(c,brush,t % (DURATIONS.paint/1000),idx);
     } else if (name === 'skill') {
       // 菜单和书名永远正向显示；角色翻转时仍固定在画面右上角。
@@ -370,7 +373,7 @@ export function paintStatus(canvas, frame, now, art = {}) {
         : Math.min(action.end-now, action.fadeStart == null ? Infinity : now-action.fadeStart)/1000;
       drawMenu(c,art.still ? 3.5 : t,brush,locale,remaining);
     } else if (name === 'sweat') sweat(c,t,brush,frame.sweatIntensity ?? 1);
-    else draw[name](c,t,brush,art.flipped);
+    else draw[name](c,t,brush,art.flipped,art.exitProgress);
     c.restore();
   }
   // 前景道具盖住汗珠和眼部阴影，预览和桌宠保持同一顺序。

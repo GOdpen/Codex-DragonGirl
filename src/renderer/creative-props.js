@@ -150,10 +150,11 @@ function gem(c,b,t){
   b.star(-22,-23,20+6*sin(t*7),'#fff');
   c.restore()
 }
-export function compact(c,b,t,idx,hands,width,room,remaining) {
+export function compact(c,b,t,idx,hands,width,room,remaining,drop=0) {
   const [color,gold]=tone[idx],base=ease(remaining/.64);
   const prayer=ease(t/.48)*base;
-  c.save();c.globalAlpha*=prayer;if(hands)c.drawImage(hands,0,95*(1-prayer),1330,1182);c.restore();
+  // 退场只放下双手，魔法阵和水晶保持各自的运动轨迹。
+  c.save();c.globalAlpha*=prayer;if(hands)c.drawImage(hands,0,95*(1-prayer)+drop,1330,1182);c.restore();
   // 展开速度与召唤相同，延长阵面停留，直到纸片开始汇聚。
   const clock = t < .7 ? t : t < 3.85 ? .7+(t-.7)*1.78/3.15 : 2.48+(t-3.85)*.82;
   c.save();

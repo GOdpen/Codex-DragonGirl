@@ -368,7 +368,7 @@ export class Companion extends CompanionBase {
     // 信封提示只传声音事件，不占用正在显示的气泡。
     if (event) this.windows.get('character')?.webContents.send('dg:sound', event);
     // 祷文与震荡波期间暂停显示任务通知，提示音仍然照常播放。
-    if (content && this.state.speechEnabled && !(this.readingUntil > Date.now()) && !this.prayerWave && !(this.bubbleVisible && this.bubbleKind === 'prayer'))
+    if (content && this.state.speechEnabled && !this.prayerWave && !(this.bubbleVisible && this.bubbleKind === 'prayer'))
       return this.showBubble(content, 'notice', { focusOnClick });
   }
 

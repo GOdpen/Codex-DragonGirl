@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizeSettings} from '../../src/core/settings.js';
 import {COOLDOWN_MS,DURATIONS,StatusCycle,selectTool} from '../../src/shared/status-cycle.js';
-import {WorkTransition,ENTER_MS,LEAVE_MS} from '../../src/shared/work-transition.js';
+import {WorkTransition,ENTER_MS,LEAVE_MS,leaveWeight,propDrop} from '../../src/shared/work-transition.js';
 import {classify} from '../../src/core/file-action.js';
 import {ToolActivity,predictActions} from '../../src/core/status-tools.js';
 import {activityMode} from '../../src/shared/status-expressions.js';
@@ -10,6 +10,90 @@ const work={turns:[{id:1,since:0}],level:0};
 const flags={statusThink:false,statusSweat:false,statusWink:false,statusSummon:true};
 const live={...flags,statusCooldown:false};
 const at=(c,t,name,s=live,id=t+1)=>c.tick(t,{...work,tool:{id,time:t,turn:1,actions:[name]}},s).pose;
+test('双向打断的停顿期间，新调用接管一次，过期和重复调用不拦住循环',()=>{
+  for (const statusCooldown of [true,false]) {
+    const cycle=new StatusCycle(0);
+    const s={...flags,statusCooldown,idleOverridesStatus:true,statusOverridesIdle:true};
+    const status={...work,tool:{id:1,time:350,turn:1,actions:['command']}};
+    assert.equal(cycle.canInterruptIdle(400,status,s),true);
+    assert.equal(cycle.tick(400,status,s,false,true).pose.name,'command');
+    assert.equal(cycle.canInterruptIdle(450,status,s),false);
+    assert.equal(cycle.tick(6500,status,s).pose,null);
+    assert.equal(cycle.canInterruptIdle(6500,{...status,tool:{...status.tool,id:2}},s),false);
+  }
+});
+
+test('待机动作不轮询任务，汗珠按负载开始与冷却时间唤醒',()=>{
+  const cycle=new StatusCycle(0);
+  const s={...flags,statusSweat:true,statusThink:true};
+  cycle.interrupt(10,null,true,s,0);
+  assert.equal(cycle.nextSweatAt(s),Infinity);
+  cycle.interrupt(100,null,true,s,2);
+  assert.equal(cycle.nextSweatAt(s),5100);
+  assert.equal(cycle.interrupt(5100,null,true,s,2).sweat,5100);
+  assert.equal(cycle.interrupt(10100,null,true,s,2).sweat,null);
+  assert.equal(cycle.nextSweatAt(s),15100);
+  cycle.interrupt(10150,null,true,s,0);
+  assert.equal(cycle.nextSweatAt(s),Infinity);
+});
+
+test('静态和空闲状态只在动作结束、思考或汗珠到期时唤醒',()=>{
+  const cycle=new StatusCycle(0);
+  const busy={...work,level:2};
+  assert.equal(cycle.nextDelay(100,work,flags),Infinity);
+  assert.equal(cycle.nextDelay(100,work,{...flags,statusThink:true}),2900);
+  const s={...flags,statusSweat:true};
+  const frame=cycle.tick(100,{...busy,tool:{id:1,time:100,turn:1,actions:['command']}},s);
+  assert.equal(cycle.nextDelay(100,busy,s,frame.pose),5000);
+  assert.equal(cycle.tick(5100,busy,s).sweat,5100);
+  const idle=cycle.tick(10100,busy,s);
+  assert.equal(idle.sweat,null);
+  assert.equal(cycle.nextDelay(10100,busy,s),5000);
+  cycle.tick(11000,{turns:[],level:0},s);
+  assert.equal(cycle.nextDelay(11000,{turns:[]},s),Infinity);
+});
+test('旧设置沿用原打断方向，独立设置保存后四种组合互不改写',()=>{
+  assert.equal(normalizeSettings().statusOverridesIdle,true);
+  for (const idleOverridesStatus of [true,false]) {
+    assert.equal(normalizeSettings({idleOverridesStatus}).statusOverridesIdle,!idleOverridesStatus);
+    for (const statusOverridesIdle of [true,false]) {
+      const s=normalizeSettings(normalizeSettings({idleOverridesStatus,statusOverridesIdle,statusPaint:true}));
+      assert.equal(s.idleOverridesStatus,idleOverridesStatus);
+      assert.equal(s.statusOverridesIdle,statusOverridesIdle);
+      const status={...work,tool:{id:2,time:100,turn:1,actions:['paint']}};
+      const cycle=new StatusCycle(0);
+      assert.equal(cycle.canInterruptIdle(150,status,s),statusOverridesIdle);
+      assert.equal(cycle.canInterruptIdle(150,status,{...s,statusCooldown:false}),statusOverridesIdle);
+    }
+  }
+});
+
+test('冷却、禁用、跨轮、过期与重复的调用不会先清空待机道具',()=>{
+  const cycle=new StatusCycle(0);
+  const s={...flags,statusOverridesIdle:true,statusPaint:true};
+  const tool={id:2,time:150,turn:1,actions:['paint']};
+  const status={...work,tool};
+  assert.equal(cycle.canInterruptIdle(200,status,{...s,statusPaint:false}),false);
+  assert.equal(cycle.canInterruptIdle(200,{...status,turns:[]},s),false);
+  assert.equal(cycle.canInterruptIdle(5150,status,s),false);
+  at(cycle,0,'read',s,1);
+  cycle.interrupt(100,null,true,s);
+  assert.equal(cycle.canInterruptIdle(200,status,s),false);
+  assert.equal(cycle.canInterruptIdle(200,status,{...s,statusCooldown:false}),true);
+  cycle.consumeTool(tool);
+  assert.equal(cycle.canInterruptIdle(200,status,{...s,statusCooldown:false}),false);
+});
+
+test('已有表情时思考、命令和压缩选择睁眼版本，同一动作续时不换眼神',()=>{
+  for (const name of ['think','command','compact']) {
+    const cycle=new StatusCycle(0,()=>0);
+    const status={...work,tool:name==='think'?null:{id:1,time:3000,turn:1,actions:[name]}};
+    const pose=cycle.tick(3000,status,{...live,statusThink:true},false,false,true).pose;
+    assert.equal(pose.name,name);
+    assert.equal(pose.closed,false);
+    if (status.tool) assert.equal(at(cycle,3100,name,live,2).closed,false);
+  }
+});
 test('新开关默认开启，不会单独启用任务线程，关闭后可保存',()=>{
  assert.equal(normalizeSettings().statusCooldown,true);
  assert.equal(activityMode(normalizeSettings()),false);
@@ -40,6 +124,33 @@ test('实时模式按最新事件，同一个事件仍按工具优先级选择',
  assert.equal(selectTool(['command','write','read'],()=>true),'write');
  assert.equal(selectTool(['read','skill','command'],()=>true),'skill');
 });
+test('任务结果从当前强度退场，眼睑、道具与工作切换共用同一条曲线',()=>{
+ const s=new WorkTransition();
+ s.frame({name:'command',start:0},0);
+ const target={name:'computer',start:500};
+ assert.equal(leaveWeight(-1),1);
+ assert.equal(leaveWeight(LEAVE_MS/2),.5);
+ assert.deepEqual([0,85,170].map(ms=>propDrop(leaveWeight(ms))),[0,33,66]);
+ // 退到一半又收到结果通知时，从当前高度继续收起。
+ assert.equal(propDrop(leaveWeight(85)*leaveWeight(85)),49.5);
+ assert.equal(leaveWeight(LEAVE_MS+1),0);
+ for (const ms of [0,33,66,99,132,165,LEAVE_MS])
+   assert.equal(s.frame(target,500+ms).weight,leaveWeight(ms));
+});
+test('分身与悬浮提示只在打断时下沉，正常结束、新动作入场和静态模式不额外下沉',()=>{
+ for(const name of ['summon','idea','think','skill']){
+   const s=new WorkTransition(),pose={name,start:0},next={name:'computer',start:500};
+   assert.equal(s.frame(pose,0).exitProgress,0);
+   assert.equal(s.frame(null,400).exitProgress,0);
+   s.frame(pose,410);
+   s.frame(next,500);
+   assert.equal(s.frame(next,585).exitProgress,.5);
+   assert.equal(s.frame(next,670).exitProgress,0);
+   assert.equal(s.frame(next,760).exitProgress,0);
+   assert.equal(s.frame(pose,770,true).exitProgress,0);
+ }
+});
+
 test('退场时多次插入只进场最后的动作，动画曲线连续，不保留过期目标',()=>{
  const s=new WorkTransition(),read={name:'read',start:0},write={name:'write',start:500},last={name:'command',start:580};
  s.frame(read,0);

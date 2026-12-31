@@ -13,7 +13,7 @@ function oversizedError() {
 }
 
 // 超长 compacted 只需要外层时间、序号和类型。保留外层 JSON，流式略过嵌套容器的内容。
-class CompactedEnvelope {
+export class CompactedEnvelope {
   bytes = Buffer.allocUnsafe(256);
   size = 0;
   closers = [];
@@ -53,6 +53,15 @@ class CompactedEnvelope {
         if (this.escaped) this.escaped = false;
         else if (byte === BACKSLASH) this.escaped = true;
         else if (byte === QUOTE) this.quoted = false;
+        else {
+          // 大图和历史正文常有很长的字符串。直接定位下一处引号，只回查紧邻的转义符。
+          const end = bytes.indexOf(QUOTE, i + 1);
+          const limit = end < 0 ? bytes.length : end;
+          let pos = limit;
+          while (pos > i && bytes[pos - 1] === BACKSLASH) pos--;
+          this.escaped = (limit - pos) % 2 === 1;
+          i = limit - 1;
+        }
         continue;
       }
       if (byte === QUOTE) {
@@ -100,8 +109,8 @@ export function compactedEvent(bytes) {
 }
 
 // 明文和解压流共用换行边界。普通行最多拼接一次，任务提醒可直接略过超长行。
-export async function* readLogLines(input, offset = 0, { compactedMetadata = false } = {}) {
-  let parts = [], length = 0, lastByte, envelope;
+export async function* readLogLines(input, offset = 0, { compactedMetadata = false, largeLineReader } = {}) {
+  let parts = [], length = 0, lastByte, envelope, reader;
   for await (const chunk of input) {
     let start = 0;
     while (start < chunk.length) {
@@ -111,7 +120,19 @@ export async function* readLogLines(input, offset = 0, { compactedMetadata = fal
       length += fragment.length;
       // CR 和 LF 可能分属两个数据块。终止符计入文件偏移，不占用 JSON 正文的大小限额。
       const contentLength = length - (lastByte === CR ? 1 : 0);
-      if (contentLength <= MAX_LINE_BYTES) {
+      // 任务线程只需部分大记录的元数据。undefined 沿用正常解析，null 整行跳过，其余按块交给专用读取器。
+      if (largeLineReader && length > 8192 && length - fragment.length <= 8192) {
+        const head = parts.length ? Buffer.concat([...parts, fragment], 512) : fragment.subarray(0, 512);
+        reader = largeLineReader(head);
+        if (reader !== undefined) {
+          for (const part of parts) reader?.write(part);
+          parts.length = 0;
+        }
+      }
+      if (reader && contentLength > MAX_LINE_BYTES) reader = null;
+      if (reader !== undefined) {
+        reader?.write(fragment);
+      } else if (contentLength <= MAX_LINE_BYTES) {
         if (fragment.length) parts.push(fragment);
       } else {
         if (compactedMetadata && !envelope) {
@@ -126,11 +147,12 @@ export async function* readLogLines(input, offset = 0, { compactedMetadata = fal
       offset += length + 1;
       const bytes = parts.length > 1 ? Buffer.concat(parts, length) : parts[0];
       const line = lastByte === CR ? bytes?.subarray(0, contentLength) : bytes;
-      yield { offset, line, compacted: envelope?.event() };
+      yield { offset, line: reader ? reader.finish() : line, compacted: envelope?.event() };
       parts = [];
       length = 0;
       lastByte = undefined;
       envelope = undefined;
+      reader = undefined;
       start = newline + 1;
     }
   }

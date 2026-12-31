@@ -73,6 +73,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   ...BASIC_DEFAULTS,
   ...STATUS_DEFAULTS,
   statusCooldown: true,
+  statusSessionPriority: false,
   expressionsEnabled: true,
   idleFaceCycle: false,
   idleFaceRandom: false,
@@ -81,6 +82,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   idleActionCycle: false,
   idleActionBlinks: DEFAULT_IDLE_BLINKS,
   idleOverridesStatus: false,
+  statusOverridesIdle: true,
   characterAsset: '',
   characterId: 'dragon',
   kannaOutfitId: kannaOutfit().id,
@@ -134,7 +136,7 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
     'blinkEnabled',
     ...Object.keys(BASIC_DEFAULTS),
     ...Object.keys(STATUS_DEFAULTS),
-    'statusCooldown',
+    'statusCooldown', 'statusSessionPriority',
     'expressionsEnabled',
     'idleFaceCycle', 'idleFaceRandom', 'idleActionRandom',
     'idleActionCycle',
@@ -143,6 +145,8 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
   ])
     if (typeof v[key] === 'boolean') d[key] = v[key];
   d.locale = normalizeLocale(v.locale);
+  // 旧版只用一个开关决定双向优先级。升级时继承原行为，保存后两项可独立调整。
+  d.statusOverridesIdle = typeof v.statusOverridesIdle === 'boolean' ? v.statusOverridesIdle : !d.idleOverridesStatus;
   // 兼容下拉框的字符串值。无效值和已取消的频率沿用原版三次眨眼。
   if (IDLE_FREQUENCIES.some(n => v.idleActionBlinks === n || v.idleActionBlinks === String(n)))
     d.idleActionBlinks = Number(v.idleActionBlinks);

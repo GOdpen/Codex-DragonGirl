@@ -127,11 +127,13 @@ function drawHelper(c, sheet, i) {
   c.drawImage(sheet, left, 0, right - left, sheet.height, -353, -362, right - left, 724);
 }
 // 远处先画、近处后画。转向发生在本体之外，不用额外的裁剪蒙版。
-export function drawAgent(c, a, e) {
-  const { x, y, facing, i, s } = e;
+// 正常飞离仍由轨道控制。被打断时在当前层轻落、缩小，避免强跳到轨道终点。
+export function drawAgent(c, a, e, exitProgress=0) {
+  const { x, y, facing, i } = e;
+  const s = e.s * (1 - .24*exitProgress);
   c.save();
   c.globalAlpha *= e.alpha;
-  c.translate(x, y);
+  c.translate(x, y + 32*exitProgress);
   if (e.tilt) c.rotate(e.tilt);
   c.scale(facing * s * (0.48 + 0.52 * ease(Math.abs(e.depth) * 4)), s);
   c.shadowColor = ['#47365ca8', '#844d7899', '#493554aa', '#684373cc', '#764775cc', '#82511fa6'][a.i];
@@ -146,7 +148,7 @@ export function paintSummon(
   canvas,
   art,
   elapsed,
-  { back, portrait, width = 260, room = SUMMON_TOP, still = false, strength = 1 } = {},
+  { back, portrait, width = 260, room = SUMMON_TOP, still = false, strength = 1, exitProgress = 0 } = {},
 ) {
   const t = still ? 2.46 : (clamp(elapsed / duration) * duration) / 1000;
   const agents = [0, 1, 2]
@@ -171,12 +173,15 @@ export function paintSummon(
   const compact = clamp(room / SUMMON_TOP);
   // 靠近屏幕上沿时压缩飞行范围，让分身避开眼睛。
   function agent(ctx, e) {
-    if (compact === 1) return drawAgent(ctx, art, e);
-    drawAgent(ctx, art, { ...e, y: e.y * (0.76 + 0.24 * compact), s: e.s * (0.83 + 0.17 * compact) });
+    if (compact === 1) return drawAgent(ctx, art, e, exitProgress);
+    drawAgent(ctx, art, { ...e, y: e.y * (0.76 + 0.24 * compact), s: e.s * (0.83 + 0.17 * compact) }, exitProgress);
   }
   for (const e of agents) if (e.hiddenByHead) agent(rear, e);
   if (portrait) c.drawImage(portrait, 0, SUMMON_TOP - MAGIC_ORIGIN, 1000, 889);
+  c.save();
+  c.translate(0,32*exitProgress);
   drawMagic(c, art, t, width);
+  c.restore();
   for (const e of agents) if (!e.hiddenByHead) agent(c, e);
   if (back) rear.restore();
   c.restore();

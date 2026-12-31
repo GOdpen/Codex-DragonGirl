@@ -255,7 +255,7 @@ async function verifyLayout() {
     const statusToggle = page.locator('#status-toggle');
     if (await statusToggle.getAttribute('aria-expanded') === 'false') await statusToggle.click();
     assert.equal(await page.locator('#statusCooldown').isChecked(),true);
-    for (const id of ['statusRead','statusWrite','statusCompact','statusPaint']) {
+    for (const id of ['statusSessionPriority','statusRead','statusWrite','statusCompact','statusPaint']) {
       const input = page.locator('#'+id);
       assert.equal(await input.isChecked(),false);
       await input.check();
@@ -267,6 +267,7 @@ async function verifyLayout() {
     await page.locator('#idle-action-cycle').check();
     await page.locator('#idle-options').waitFor({state:'visible'});
     assert.equal(await page.locator('#idle-overrides-status').isChecked(), false);
+    assert.equal(await page.locator('#status-overrides-idle').isChecked(), true);
     assert.equal(await page.locator('#idle-frequency').inputValue(), '3');
     const geometry = await page.evaluate(() => {
       const nav = [...document.querySelectorAll('.main-nav button')].map((b) => ({

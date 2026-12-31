@@ -18,6 +18,63 @@ const work = { level: 0, turns: [{ id:1, since:0, output:30 }] };
 const empty = { level: 0, turns: [] };
 const busy = { ...work, level:2, quota:{remaining:5} };
 
+test('跨会话优先级默认关闭，独立保存，不会单独开启任务采集',()=>{
+  assert.equal(normalizeSettings().statusSessionPriority,false);
+  const enabled=normalizeSettings({statusSessionPriority:true,statusCooldown:false});
+  assert.equal(normalizeSettings(enabled).statusSessionPriority,true);
+  assert.equal(activityMode(enabled),false);
+});
+
+test('多个会话同批调用的选择独立于冷却，保留获选任务且不追播落选动作',()=>{
+  const homes=new Set(['a']);
+  const first={home:'a',thread:'A',turn:'turn-a',activity:true,time:10,actions:['computer']};
+  const second={...first,thread:'B',turn:'turn-b',time:20,actions:['command']};
+  for(const statusCooldown of [true,false]){
+    const tracker=new StatusActivity(),cycle=new StatusCycle(0);
+    const opts={...settings,statusWink:false,statusSessionPriority:true,statusCooldown};
+    const data=tracker.update([second,first],homes,25);
+    const latest=petStatus(data,{id:'a'},true,25,{...opts,statusSessionPriority:false});
+    const preferred=petStatus(data,{id:'a'},true,25,opts);
+    assert.equal(latest.level,1);
+    assert.equal(preferred.level,1);
+    assert.equal(cycle.toolChoice(25,latest,opts),'command');
+    assert.equal(cycle.canInterruptIdle(25,preferred,opts),true);
+    const pose=cycle.tick(25,preferred,opts).pose;
+    assert.equal(pose.name,'computer');
+    assert.equal(pose.turn,data.rows[0].id);
+    assert.equal(cycle.toolChoice(26,latest,opts),undefined);
+    const end=tracker.update([{...first,terminal:true,time:30}],homes,30);
+    assert.equal(cycle.tick(30,petStatus(end,{id:'a'},true,30,opts),opts).pose,null);
+    const next=tracker.update([{...second,time:40}],homes,40);
+    const later=petStatus(next,{id:'a'},true,40,opts);
+    assert.equal(cycle.toolChoice(40,later,opts),'command');
+    assert.equal(cycle.tick(40,later,opts).pose?.name,statusCooldown?undefined:'command');
+  }
+});
+
+test('跨会话只比较新批次，同级取最新，禁用项按实际候选回退，不越过实例边界',()=>{
+  const homes=new Set(['a','b']),tracker=new StatusActivity();
+  const a={home:'a',thread:'A',turn:'1',activity:true};
+  const b={home:'b',thread:'B',turn:'2',activity:true};
+  const opts={...settings,statusSessionPriority:true,statusSkill:false};
+  const choose=(snapshot,overrides={},separate=false)=>new StatusCycle(0).toolChoice(100,
+    petStatus(snapshot,{id:'a'},separate,100,{...opts,...overrides}),{...opts,...overrides});
+  const skill=tracker.update([{...a,time:1,actions:['skill','read','command']},
+    {...b,time:2,actions:['write']}],homes,2);
+  assert.equal(choose(skill),'write');
+  assert.equal(choose(skill,{statusSkill:true}),'skill');
+  assert.equal(choose(skill,{},true),'read');
+  const older=tracker.update([{...b,time:5,actions:['paint']}],homes,5);
+  assert.equal(choose(older),'paint');
+  const fresh=tracker.update([{...a,time:10,actions:['command']}],homes,10);
+  assert.equal(choose(fresh),'command');
+  const mixed=tracker.update([{...a,time:15,actions:['computer']},{...a,time:20,actions:['command']},
+    {...b,time:25,actions:['search']}],homes,25);
+  assert.equal(choose(mixed),'computer');
+  assert.equal(choose(mixed,{statusCooldown:false}),'search');
+  assert.equal(choose(mixed,{statusComputer:false}),'search');
+});
+
 test('升级后默认关闭，禁用原表情、换角色或自定义图片都不接管', () => {
   assert.equal(statusEnabled(normalizeSettings()),false);
   for (const key of ['statusTap','statusSuccess','statusFailure']) {
