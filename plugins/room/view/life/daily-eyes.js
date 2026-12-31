@@ -63,6 +63,31 @@ export function eyeSurfaces(g) {
   return parts;
 }
 
+// 眼线细管的首个三角形连接同一截面的头两点和下一截面的起点。
+// 千问的脸部贴合会轻微改变同截面的 x，用索引取截面，绕原闭眼中线加厚。
+function closedLashes(g, blink, { start, end }) {
+  const pos = g.attributes.position, index = g.index.array, k = index.indexOf(start);
+  const step = Math.max(index[k + 1], index[k + 2]) - start;
+  if (k < 0 || step < 3 || (end - start) % step !== 0) return;
+  for (let first = start; first < end; first += step) {
+    let low = Infinity, high = -Infinity, shutLow = Infinity, shutHigh = -Infinity;
+    for (let i = first; i < first + step; i++) {
+      const y = pos.getY(i), shut = y + blink.getY(i);
+      low = Math.min(low, y);
+      high = Math.max(high, y);
+      shutLow = Math.min(shutLow, shut);
+      shutHigh = Math.max(shutHigh, shut);
+    }
+    const open = high - low, closed = shutHigh - shutLow;
+    if (open < 0.002 || closed < 0.35 * open || closed >= 0.82 * open) continue;
+    const center = (shutHigh + shutLow) / 2, gain = 0.82 * open / closed - 1;
+    for (let i = first; i < first + step; i++) {
+      const dy = blink.getY(i);
+      blink.setY(i, dy + (pos.getY(i) + dy - center) * gain);
+    }
+  }
+}
+
 // Face 的 skinMap 三元组只有区域 3 是眉笔。找不到可靠的单侧眉片就不改动这张脸。
 function brows(face, sides) {
   const data = face?.userData?.skinMap;
@@ -125,12 +150,11 @@ export function dailyEyes(actor) {
         form.setXYZ(i, -sign * width * 0.055 * tuck, dy,
           dy * Math.max(-0.14, Math.min(0.14, slope)) - 0.0047 * tuck - inset);
       }
+      closedLashes(g, blink, lash);
     }
     daily = addShape(mesh, 'Daily', form);
     relax = brows(face, sides);
   }
-  return (awake) => {
-    mesh.morphTargetInfluences[daily] = awake;
-    if (relax != null) face.morphTargetInfluences[relax] = awake;
-  };
+  if (relax != null) face.morphTargetInfluences[relax] = 1;
+  return (awake) => { mesh.morphTargetInfluences[daily] = awake; };
 }
