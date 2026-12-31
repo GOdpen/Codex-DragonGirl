@@ -261,6 +261,20 @@ test('消消乐正式目录为 1.10.6 保留原版，1.10.7 可取得冰层版',
   assert.equal(previous.sha256, 'fbeca34ebc814a67838f2a4578c5de611a1db785526949057b08df881d927084');
   const next = versions[1].get('official.match3');
   assert.equal(next.minimum, '1.10.7');
-  assert.equal(next.version, '1.1.0');
+  assert.equal(next.version, '1.1.1');
+  assert.equal(next.sha256, 'bddd95ec0304040500fd9032d1d91520dceee035146656484e3cfe960f0137e2');
   assert.notEqual(previous.sha256, next.sha256);
+});
+
+// 无界面验收固定目录。旧安装不推送不兼容的入口，当前版本必须能看到八项插件。
+test('龙娘小屋与两个格式 3 角色按宿主版本分发，所有现有插件保留', async () => {
+  const config = JSON.parse(await fs.readFile(new URL('../../scripts/release/official-channel.json', import.meta.url)));
+  for (const hostVersion of ['1.10.7', '1.10.8', '1.11.0']) {
+    const { entries } = new OfficialChannel(config,{directory:'.',hostVersion});
+    const ids = ['kanna', 'kokkoro', 'maro', 'match3', 'water'];
+    if (hostVersion === '1.11.0') ids.push('room', 'dafeiyu', 'jiqimao');
+    assert.deepEqual([...entries.keys()].sort(), ids.map(id => 'official.' + id).sort());
+    for (const entry of entries.values()) assert.ok(entry.thumbnail?.length,entry.id);
+    if (hostVersion === '1.11.0') assert.equal(entries.get('official.room').version, '1.5.5');
+  }
 });

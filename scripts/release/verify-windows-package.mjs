@@ -52,13 +52,15 @@ try {
     'official-channel-smoke.mjs', 'character-pack-smoke.mjs', 'plugins-smoke.mjs', 'windows-smoke.mjs', 'theme-smoke.mjs', 'audio-library-smoke.mjs', 'update-smoke.mjs', 'app-smoke.mjs', 'startup-smoke.mjs', 'position-smoke.mjs', 'bubble-smoke.mjs',
     'follow-smoke.mjs', 'bubble-refresh-smoke.mjs', 'facing-smoke.mjs', 'menu-smoke.mjs',
     'eyes-smoke.mjs', 'blink-smoke.mjs', 'expression-smoke.mjs', 'sad-smoke.mjs',
-    'account-tests-smoke.mjs', 'performance-smoke.mjs', 'character-smoke.mjs', 'dragon-config-smoke.mjs',
+    'account-tests-smoke.mjs', 'performance-smoke.mjs', 'character-smoke.mjs',
     'maro-frame-audit.mjs', 'maro-interaction-smoke.mjs', 'maro-gaze-audit.mjs',
   ];
   // 半身角色分别运行，避免两套窗口、动画与换装用例共用一个计时器。
   const portrait = 'portrait-interaction-smoke.mjs';
   // Windows 用同一个便携包分别验收额度重置卡、公开重置检测及中转站会话结算。
   const cases = [...scripts.map(script => script === 'app-smoke.mjs' ? [script, '--reset-tooltip-only'] : [script]),
+    // 配置迁移和逐套动作与源码验收使用相同分组，单独计时，仍逐项运行同一安装包。
+    ['dragon-config-smoke.mjs', 'configuration'], ['dragon-config-smoke.mjs', 'outfits'],
     ['app-smoke.mjs', '--reset-tracker-only'], ['app-smoke.mjs', '--api-sources-only'], ['account-activity-smoke.mjs', '--ledger-only'],
     [portrait, 'kokkoro'], [portrait, 'kanna']];
   for (const [script, ...parameters] of cases) {

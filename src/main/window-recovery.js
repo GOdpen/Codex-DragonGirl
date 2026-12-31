@@ -1,3 +1,15 @@
+// 关闭加载中的窗口时，原生层可能直接销毁页面而不返回导航结果。已取消的关闭仍等待正常导航。
+export async function loadUntilClosed(window, url) {
+  let closed;
+  const destroyed = new Promise(resolve => { closed = resolve; });
+  window.once('closed', closed);
+  try {
+    await Promise.race([window.loadURL(url), destroyed]);
+  } finally {
+    window.removeListener('closed', closed);
+  }
+}
+
 // 渲染器退出后在同一个原生窗口重新载入本地页面，保留窗口的位置、大小和用户选择的显隐状态。
 export function recoverWindowRenderer(window, url, isStopping, onGone) {
   let timer, lastAttempt = 0;

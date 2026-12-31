@@ -76,7 +76,8 @@ async function checkIcons(stage) {
     const cards = [...document.querySelectorAll('#plugin-list [data-plugin^="official."]')];
     return cards.length === ids.length && ids.every(id => cards.some(card => card.dataset.plugin === id)) && cards.every(card => {
       const image = card.querySelector('.plug-icon img');
-      return image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 &&
+      return card.querySelector('.plug-title > .plug-badge:first-child + h2 + .plug-version') &&
+        image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 &&
         image.getBoundingClientRect().width > 0;
     });
   }, officialIds, { timeout: 12000 });
@@ -87,7 +88,7 @@ async function checkIcons(stage) {
     await page.evaluate(() => { document.getElementById('content-scroll').scrollTop = 0; });
     await page.locator('#plugin-list').screenshot({ path: path.join(directory, 'icons-' + stage + '.png'), scale: 'css' });
   }
-  console.log('全部官方插件卡片图片均已解码', stage, officialIds.length);
+  console.log('全部官方插件卡片的标记和图片均已核验', stage, officialIds.length);
 }
 
 // 通过真实按钮触发完整下载、验签和安装。
@@ -191,6 +192,23 @@ try {
     await page.locator('[data-tab=plugins]').click();
     console.log('切换与预览通过', id);
   }
+  // 小屋仅在安装启用后进入侧栏，点击插件列表可关闭整个隔离页面。
+  const shortcut = page.locator('.main-nav [data-tab="room"]');
+  assert.equal(await shortcut.count(), 0);
+  const room = await install('room');
+  await shortcut.waitFor();
+  assert.deepEqual(await shortcut.evaluate(b => [b.previousElementSibling.previousElementSibling.dataset.tab, b.nextElementSibling.dataset.tab]),
+    ['plugins', 'changelog']);
+  await shortcut.click();
+  await page.locator('[data-tab="room"][aria-current="page"]').waitFor();
+  // 侧栏在点击时立即高亮，原生视图的实际挂载需单独确认。
+  await page.locator('#room[data-mounted="true"]').waitFor({ state: 'attached', timeout: 32000 });
+  assert.equal(await application.evaluate(() => globalThis.__dragonGirlApp.dashboard.moduleHost.active.id), 'official.room');
+  await page.locator('[data-tab="plugins"]').click();
+  await room.locator('.plug-enable input').click();
+  await shortcut.waitFor({ state:'detached' });
+  await room.locator('.plug-enable input').click();
+  await shortcut.waitFor();
   const game = await install('match3');
   await checkIcons('installed');
   const checks = await page.evaluate(() => window.iconChecks);

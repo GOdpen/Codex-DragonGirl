@@ -106,7 +106,10 @@ try {
     delete window.__maroWaiting;
   });
   await until(async () => await state() === 'hair', '加载期间的手动捋发请求被丢失');
+  // 第一次用真实时间检查完整时长，另一次用可控的绘制时钟逐帧检查，避免托管机繁忙时漏采。
+  const firstHairStarted = Date.now();
   await until(async () => await state() === 'idle', '麻吕待机没有显示');
+  assert.ok(Date.now() - firstHairStarted >= 4600, '实际播放的慢速捋发过早结束');
   const originalBounds = await application.evaluate(() => globalThis.__dragonGirlTest.windows.get('character').getBounds());
   // 角落透明且脸部可见，保证没有把预览的米白矩形带到桌面。
   const alpha = await page.evaluate(() => {
@@ -120,6 +123,8 @@ try {
   assert.ok(alpha.face > 200);
   assert.equal(await page.locator('.eye-layer:not([hidden])').count(), 0, '套用了龙娘眼睛');
   await page.screenshot({ path: path.join(artifacts, 'idle.png'), omitBackground: true });
+  // 在下一次表情开始前接管时钟，确保表情替换时仍可取消上一轮的计时器。
+  await page.clock.install();
   await expression('happy');
   await until(async () => await state() === 'happy', '完成表情未显示');
   await page.screenshot({ path: path.join(artifacts, 'success.png'), omitBackground: true });
@@ -131,6 +136,8 @@ try {
   await appearance({}, 'working');
   await expression('hair', false);
   assert.equal(await state(), 'sad');
+  // 角色按绝对时间选帧。点击前固定时钟，主进程菜单和工作状态更新仍使用真实 IPC。
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
   const previewEnabled = await application.evaluate(() => {
     const c = globalThis.__dragonGirlTest;
     const item = c.buildMenu().items.find((entry) => entry.label === '动作').submenu.items.find((entry) => entry.label === '捋头发');
@@ -140,27 +147,33 @@ try {
   assert.equal(previewEnabled, true);
   await until(async () => await state() === 'hair', '捋发没有开始');
   await appearance({}, 'working');
-  const hairStarted = Date.now();
-  const playback = await page.evaluate(() => new Promise((resolve) => {
-    const seen = new Set(), rectangles = [];
-    const timer = setInterval(() => {
-      const element = document.getElementById('character');
-      if (element.dataset.spriteState === 'hair') {
-        const frame = Number(element.dataset.spriteFrame);
-        if (!seen.has(frame)) {
-          seen.add(frame);
-          const rect = element.getBoundingClientRect();
-          rectangles.push({ frame, x: rect.x, y: rect.y, width: rect.width, height: rect.height });
-        }
-      } else { clearInterval(timer); resolve({ frames: [...seen], rectangles }); }
-    }, 10);
-  }));
-  const { frames, rectangles } = playback;
-  assert.equal(frames.length, 30, `动画缺帧：${frames}`);
+  // 以短于最短原画帧的步长读取真实画布状态，检查所有帧连续、有序且几何不变。
+  const frames = [], rectangles = [];
+  let elapsed = 0;
+  try {
+    for (; elapsed <= 5100; elapsed += 50) {
+      const sample = await page.evaluate(() => {
+        const element = document.getElementById('character');
+        if (element.dataset.spriteState !== 'hair') return null;
+        const rect = element.getBoundingClientRect();
+        return { frame: Number(element.dataset.spriteFrame), x: rect.x, y: rect.y, width: rect.width, height: rect.height };
+      });
+      if (!sample) break;
+      if (frames.at(-1) !== sample.frame) {
+        frames.push(sample.frame);
+        rectangles.push(sample);
+      }
+      await page.clock.fastForward(50);
+    }
+    assert.equal(await state(), 'idle');
+  } finally {
+    await page.clock.resume();
+  }
+  assert.deepEqual(frames, Array.from({ length: 30 }, (_, index) => index), `动画缺帧：${frames}`);
   // 原生窗口之外，还验证实际 DOM 绘制框没有被身体跟随或缩放动画偷偷改变。
   assert.ok(rectangles.every((rect) => ['x', 'y', 'width', 'height']
     .every((key) => Math.abs(rect[key] - rectangles[0][key]) < 0.01)), '捋发过程中显示位置或整体大小发生变化');
-  assert.ok(Date.now() - hairStarted >= 4600, '慢速捋发过早结束');
+  assert.ok(elapsed >= 4600 && elapsed <= 5100, '慢速捋发时长异常');
   assert.equal(await state(), 'idle');
   assert.deepEqual(await application.evaluate(() => globalThis.__dragonGirlTest.windows.get('character').getBounds()), originalBounds);
   // 隐藏或关闭动画反馈必须及时中断，恢复后仍可播放。

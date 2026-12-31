@@ -210,6 +210,7 @@
     "plugins.install": "Install and enable",
     "plugins.badSignature": "Invalid official plugin signature",
     "plugins.badPackage": "Incomplete or incompatible plugin",
+    "plugins.roomLoading": "Preparing your home…",
     "plugins.launchFailed": "The plugin could not start. Please try again.",
     "plugins.invalidBoard": "The old board is incomplete. You can keep the original file and start a new game.",
     "plugins.recoverBoard": "Keep file and start over",
@@ -1296,6 +1297,13 @@
     "ui.tokens": "Tokens"
   },
   "releases": {
+    "1.11.0": [
+      "Dragon Home and new companions",
+      "Install and enable Dragon Home under Plugins to open your three-floor apartment from the sidebar. Arrange furniture, welcome neighbors and explore town. Your layout and progress stay on this device.",
+      "Dafeiyu and Jiqimao each have six art styles. The current category stays open as you change outfits.",
+      "System Settings → Behavior can resume a chat after a usage limit resets. This is off by default. Once enabled, the default limit is one consecutive auto-resume per chat.",
+      "Quota checks use less bandwidth. Fixed stale quota readings across instances, a jumping Tokens counter in split views, old dialogue flashing in bubbles and missing Match 3 power-up sounds."
+    ],
     "1.10.7": [
       "Ice in Match 3 and fixes for the composer and alerts",
       "Match 3 adds one or two layers of ice. Frozen pieces can fall but cannot swap. Matches and power-ups break one layer per round. You can resume existing games.",

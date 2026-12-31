@@ -19,6 +19,7 @@ import {
 import { readReleaseVersion } from '../release/release-payload.mjs';
 
 const root = path.resolve(fileURLToPath(new URL('../../', import.meta.url)));
+const artifacts = path.join(root, '.artifacts');
 const hairstyleNames = DRAGON_HAIRSTYLES.map(({ name }) => name);
 const outfitNames = DRAGON_OUTFITS.map(({ name }) => name);
 const artStyleNames = ART_STYLES.map((id) => t('white-art.' + id));
@@ -801,6 +802,11 @@ async function switchHairstyleWithoutFlicker(page, option) {
     assert.deepEqual(savingOpacity, idleOpacity, '保存时整排发型卡片的透明度不应变化');
     assert.equal(await option.evaluate((button) => button === document.activeElement), true, '保存期间应保留键盘焦点');
     assert.equal(await option.getAttribute('aria-disabled'), 'true');
+    // 保存尚未结束时送入一次旧的真实快照。回执必须覆盖新状态对象中的旧选择。
+    await application.evaluate(() => {
+      const { dashboard, monitor } = globalThis.__dragonGirlApp;
+      dashboard.window.webContents.send('dg:monitor', monitor.snapshot());
+    });
     // 再触发键盘与点击事件，用同一 IPC 通道确认重复操作没有发出保存请求。
     await page.keyboard.press('Space');
     await option.dispatchEvent('click');
@@ -814,14 +820,16 @@ async function switchHairstyleWithoutFlicker(page, option) {
   }
 }
 
-try {
-  await fs.mkdir(path.join(home, '.codex'), { recursive: true });
-  await fs.mkdir(data);
+// 配置和逐套动作各用独立的临时设置与窗口。
+const settingsFile = path.join(data, 'settings.json');
+const fixture = { locale: 'zh-CN', mode: 'desktop', soundEnabled: false, motion: false, blinkEnabled: false, eyeTracking: false };
+const hairstyleArtifacts = path.join(artifacts, 'dragon-hairstyles');
+
+// 核验旧版设置迁移、部件选择、实际穿戴、像素和重启恢复。
+async function verifyConfiguration() {
   // 使用已移除的发型及旧版配置启动，确认会回到散发并迁移保留的瞳色。
-  const settingsFile = path.join(data, 'settings.json');
   const retiredSettings = { dragonHairId: 'half-up', dragonFrontHairId: 'high-ponytail',
     dragonBackHairId: 'side-braid', dragonHornsVisible: false };
-  const fixture = { locale: 'zh-CN', mode: 'desktop', soundEnabled: false, motion: false, blinkEnabled: false, eyeTracking: false };
   await fs.writeFile(settingsFile, JSON.stringify({
     ...fixture, dragonHairstyleId: 'shoulder-bob', dragonOutfitId: 'retired', dragonEyeId: 'green', ...retiredSettings,
   }));
@@ -934,8 +942,6 @@ try {
   await window.evaluate((dashboardWindow) => dashboardWindow.setSize(1160, 820));
   await dashboard.waitForFunction(() => innerWidth > 1100);
   await waitForGearLinks(dashboard);
-  const artifacts = path.join(root, '.artifacts');
-  await fs.mkdir(artifacts, { recursive: true });
   await dashboard.screenshot({ path: path.join(artifacts, 'dragon-config.png'), animations: 'disabled' });
 
   // 保留原版选中的实机截图，确认六种画风都提供了可解码的独立缩略图。
@@ -961,6 +967,8 @@ try {
   await captureFixedPortrait(preview);
   await verifyStableGear(dashboard);
   await switchHairstyleWithoutFlicker(dashboard, ponytail);
+  await idleOptions.waitFor({ state: 'visible' });
+  assert.equal(await ponytail.getAttribute('aria-pressed'), 'true', '保存期间的后台刷新覆盖了新发型');
   await ponytailPreview.waitFor({ state: 'visible' });
   await waitForPortrait(pet, ponytailAsset);
   await idleOptions.waitFor({ state: 'visible' });
@@ -1183,11 +1191,13 @@ try {
   await application.close();
   application = null;
 
-  // 每款从独立窗口开始，前一款动作、缓存或焦点变化不会影响取样。
-  const hairstyleArtifacts = path.join(artifacts, 'dragon-hairstyles');
-  await fs.mkdir(hairstyleArtifacts, { recursive: true });
   await fs.writeFile(path.join(hairstyleArtifacts, 'pixel-report.json'),
     JSON.stringify({ default: defaultPixels, custom: customPixels }, null, 2));
+  console.log('陪伴配置验证通过：v' + version + '，四角色切换、原版部件、龙娘换装与瞳色、重启恢复。');
+}
+
+// 每款从独立窗口开始，前一款动作、缓存或焦点变化不会影响取样。
+async function verifyOutfitActions() {
   const verified = [];
   // 每件套装都走一次动作验证，同时轮换六种发型。
   for (const [index, outfit] of DRAGON_OUTFITS.slice(1).entries()) {
@@ -1196,7 +1206,7 @@ try {
       await fs.writeFile(settingsFile, JSON.stringify({
         ...fixture, dragonHairstyleId: id === 'loose' ? 'ponytail' : 'loose',
       }));
-      ({ dashboard, pet } = await boot());
+      const { dashboard, pet } = await boot();
       await dashboard.getByRole('button', { name: '陪伴配置', exact: true }).click();
       const hairstyleOptions = await openGearOptions(dashboard, 'hair', ...hairstyleNames);
       await prepareHairstyleActions(application, pet);
@@ -1226,8 +1236,20 @@ try {
     }
   }
   await fs.writeFile(path.join(hairstyleArtifacts, 'report.json'), JSON.stringify(verified, null, 2));
+  assert.deepEqual(verified.map(entry => entry.outfit), DRAGON_OUTFITS.slice(1).map(outfit => outfit.id));
+  console.log('全部发型与套装动作通过', verified.length);
+}
+
+// 单独执行覆盖全部，桌面验收分两段串行执行并分别限时、记录结果。
+try {
+  const mode = process.argv[2] ?? 'all';
+  assert.ok(['all', 'configuration', 'outfits'].includes(mode), '无效的陪伴配置测试分组');
+  await fs.mkdir(path.join(home, '.codex'), { recursive: true });
+  await fs.mkdir(data);
+  await fs.mkdir(hairstyleArtifacts, { recursive: true });
+  if (mode !== 'outfits') await verifyConfiguration();
+  if (mode !== 'configuration') await verifyOutfitActions();
   assert.deepEqual(errors, []);
-  console.log('陪伴配置验证通过：v' + version + '，四角色切换、原版部件、龙娘换装与瞳色、重启恢复及全部发型的动作。');
 } finally {
   if (application) await application.close().catch(() => {});
   await fs.rm(temporary, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

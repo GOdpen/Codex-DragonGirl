@@ -1,0 +1,372 @@
+:root {
+  font:
+    14px -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    'PingFang SC',
+    sans-serif;
+  --paper: #fbfaff;
+  --ink: #2c293c;
+  --muted: #656477;
+  --lav: #efecf9;
+  --active: #624aa4;
+  --line: #e0deec;
+  --danger: #ac3042;
+  --selected: #fff;
+  color-scheme: light;
+}
+:root[data-dark='true'] {
+  --paper: #242432;
+  --ink: #faf8ff;
+  --muted: #c4c1d8;
+  --lav: #393748;
+  --active: #cfbbff;
+  --selected: #504865;
+  --line: #474556;
+  --danger: #ffbac1;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+[hidden] {
+  display: none !important;
+}
+body {
+  position: relative;
+  margin: 0;
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+}
+header,
+.switches,
+button {
+  display: flex;
+  align-items: center;
+}
+header {
+  padding: 12px 20px;
+  gap: 10px;
+}
+h1 {
+  font-size: 19px;
+  font-weight: 650;
+  margin: 0;
+  white-space: nowrap;
+}
+button,
+select {
+  cursor: pointer;
+  color: var(--ink);
+  font: inherit;
+  background: transparent;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  min-height: 35px;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+button:hover:not(:disabled) {
+  background: var(--lav);
+  color: var(--active);
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.42;
+}
+button:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--active);
+  outline-offset: -2px;
+}
+.icon {
+  width: 35px;
+  padding: 0;
+}
+svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.switches {
+  border-radius: 11px;
+  background: var(--lav);
+  padding: 3px;
+  gap: 1px;
+}
+.switches button {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--muted);
+  padding: 0;
+  border-radius: 8px;
+  min-height: 30px;
+  width: 38px;
+}
+.switches button[aria-pressed='true'] {
+  color: var(--active);
+  font-weight: 650;
+  background: var(--selected);
+  box-shadow: 0 1px 4px #45327420;
+}
+#floors {
+  margin-left: 13px;
+}
+.header-spacer {
+  flex: 1;
+}
+#lighting button {
+  width: 32px;
+}
+#status {
+  position: absolute;
+  grid-row: 2;
+  z-index: 3;
+  left: 50%;
+  top: 15px;
+  transform: translateX(-50%);
+  color: var(--ink);
+  letter-spacing: 0.01em;
+  font-size: 13px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  pointer-events: none;
+  background: var(--paper);
+  box-shadow: 0 3px 18px #24193826;
+  white-space: nowrap;
+}
+#status[data-error='true'] {
+  color: var(--danger);
+}
+main {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--paper);
+}
+canvas,
+canvas:focus,
+canvas:focus-visible {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  cursor: grab;
+  touch-action: none;
+}
+
+canvas[data-stair] {
+  cursor: pointer;
+}
+canvas:active {
+  cursor: grabbing;
+}
+#tools {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  gap: 2px;
+  padding: 4px;
+  background: color-mix(in srgb, var(--paper) 94%, transparent);
+  border-radius: 14px;
+  box-shadow: 0 2px 16px #29234525;
+  z-index: 2;
+}
+#tools button {
+  width: 32px;
+  min-height: 32px;
+}
+#tools button[aria-pressed='true'] {
+  color: var(--active);
+  background: var(--lav);
+}
+body:has(.room-page:not([hidden])) #status {
+  top: auto;
+  bottom: 16px;
+}
+#warning {
+  align-content: center;
+  gap: 14px;
+
+  z-index: 5;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--paper);
+  padding: 8%;
+  text-align: center;
+  line-height: 1.75;
+}
+#pins {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+#pins button {
+  --pin: #7256b5;
+  pointer-events: auto;
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  gap: 4px;
+  min-height: 24px;
+  height: 24px;
+  line-height: 1;
+  padding: 3px 7px 3px 3px;
+  font-weight: 600;
+  font-size: 12px;
+  border-radius: 9px;
+  color: #222437;
+  background: #fffeff;
+  box-shadow:
+    0 2px 7px #131f393d,
+    0 1px 1px #16284a38;
+  transform: translate(calc(var(--x) - 50%), calc(var(--y) - 100% - 7px));
+  touch-action: none;
+}
+#pins button[data-covered] {
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(0, 0);
+}
+#pins button::after {
+  content: '';
+  position: absolute;
+  bottom: -3px;
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  transform: rotate(45deg);
+  border-radius: 1px;
+  background: inherit;
+}
+#pins [data-destination='market'] {
+  --pin: #167e70;
+}
+#pins [data-destination='ramen'] {
+  --pin: #bd482e;
+}
+#pins svg {
+  background: var(--pin);
+  stroke: #fff;
+  width: 17px;
+  height: 17px;
+  padding: 2px;
+  border-radius: 6px;
+}
+#pins button:is(:hover, :focus-visible) {
+  color: white;
+  background: var(--pin);
+  z-index: 2;
+}
+#pins button[data-origin] {
+  box-shadow:
+    0 0 0 1px var(--pin),
+    0 4px 13px #14223e55;
+}
+body:has(#travel:not([hidden])) header > :not(#back, #title) {
+  visibility: hidden;
+}
+#travel {
+  --peek-face: url('loading/dragon.webp');
+  --peek-blink: url('loading/blink.webp');
+  --peek-color: var(--active);
+  --peek-rail: var(--line);
+  --peek-star: color-mix(in srgb, var(--active) 62%, var(--paper));
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  padding: 0 12px min(60px, 8vh);
+  color: var(--muted);
+  background: var(--paper);
+}
+canvas[data-action] {
+  cursor: pointer;
+}
+canvas[data-action]:active {
+  cursor: grabbing;
+}
+
+#villa-floors button {
+  width: auto;
+  min-width: 34px;
+  padding: 0 9px;
+}
+@media (max-width: 810px) {
+  header:has(#villa-floors:not([hidden])) {
+    flex-wrap: wrap;
+  }
+  #villa-floors {
+    order: 4;
+    flex-basis: 100%;
+    justify-content: center;
+  }
+}
+@media (max-width: 588px) {
+  #pins button {
+    font-size: 11px;
+    min-height: 22px;
+    height: 22px;
+    padding: 3px 6px 3px 3px;
+  }
+  #pins svg {
+    width: 16px;
+    height: 16px;
+  }
+}
+body[data-suspended] #travel *,
+body[data-suspended] #travel *::before,
+body[data-suspended] #travel *::after,
+body[data-suspended] #profile-spinner {
+  animation-play-state: paused;
+}
+
+#trip-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: 0 6px 19px #12123220;
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 12px;
+  width: max-content;
+  max-width: calc(100% - 16px);
+  padding: 5px 6px 5px 12px;
+  font-size: 13px;
+}
+#retry-trip {
+  color: var(--active);
+  background: var(--lav);
+  padding: 4px 9px;
+  border-radius: 9px;
+  font-size: 13px;
+}
+#trip-error button {
+  flex: none;
+}

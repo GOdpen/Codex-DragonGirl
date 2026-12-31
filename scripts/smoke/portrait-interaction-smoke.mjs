@@ -444,10 +444,12 @@ async function verifyPortrait(sample) {
     let savedOutfit;
     if (linework) {
       await verifyKannaLinework(linework, artifacts);
+      // 单独比对底图时固定眼部动画，换装表情验收还会重新开启眨眼并采齐全部四帧。
+      await settings({ blinkEnabled: false });
       // 原版动作验收先隐藏了管理窗口，换装验收再从同一正常入口打开。
       await application.evaluate(() => globalThis.__dragonGirlApp.dashboard.open());
       const dashboard = application.windows().find((window) => window.url().endsWith('/dashboard.html'));
-      savedOutfit = await verifyKannaOutfits(page, dashboard, clickMenu, data, artifacts);
+      savedOutfit = await verifyKannaOutfits(page, dashboard, clickMenu, data, artifacts, settings);
     }
     // 表情播放中从原生菜单换角色，旧眼层和定格必须随之清理，新角色能立即接续预览。
     const next = portraits.find((entry) => entry.artwork.id !== id);
