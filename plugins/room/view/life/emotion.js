@@ -1,5 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
 import { smooth } from './movement.js';
+import { hero } from './roster.js';
 import { applyMotion } from '../interaction/motion.js';
 import { addShape, eyeSurfaces } from './daily-eyes.js';
 import { specialEyes } from './special-eyes.js';
@@ -56,18 +57,25 @@ export function expressionLayer(actor) {
   }
   const values = mesh.morphTargetInfluences, special = specialEyes(actor);
   return (emotion) => {
-    const { strength = 0, age = 0, icon, motion } = emotion ?? {};
+    const { strength = 0, age = 0 } = emotion ?? {};
+    const { icon, motion } = emotion?.priorEyes ?? emotion ?? {};
     const awake = 1 - values[dict.Blink];
+    const signal = emotion?.specialEyes;
     const symbol = special?.(emotion, awake) ?? 0;
-    const w = awake * strength * (1 - smooth(symbol * 4));
+    const sum = (signal?.star ?? 0) + (signal?.heart ?? 0);
+    const heart = symbol * (sum ? (signal.heart ?? 0) / sum : Number(signal?.kind === 'heart'));
+    const star = symbol - heart;
+    const w = (awake - symbol) * strength;
     const joy = ['yum', 'love', 'happy', 'music', 'calm', 'heart'].includes(icon);
-    const smile = joy ? smooth((age - 0.26) / 0.32) * smooth((1.34 - age) / 0.52) : 0;
+    // 只有龙娘头部抚摸用下方的微弯。快速松手后也不补播遮住虹膜的完整笑眼。
+    const pet = special && motion === 'stroke' && emotion.id === hero && emotion.part === 'head' && !emotion.brief;
+    const smile = joy && !pet ? smooth((age - 0.26) / 0.32) * smooth((1.34 - age) / 0.52) : 0;
     const wonder = !joy && icon && icon !== 'sleep'
       ? smooth(age / 0.22) * smooth((1.32 - age) / 0.58) * (icon === 'think' ? 0.39 : 1) : 0;
     const light = motion && motion !== 'stroke' && motion !== 'rest'
       ? smooth(age / 0.16) * smooth((0.48 - age) / 0.25) : 0;
-    values[dict.Crescent] = w * smile;
-    values[dict.Wonder] = w * wonder;
+    values[dict.Crescent] = w * smile + heart * 0.14;
+    values[dict.Wonder] = w * wonder + star * 0.55;
     values[dict.Shine] = w * light * (1 - smile - wonder);
     values[dict.Daily] = Math.max(0, awake - values[dict.Crescent] - values[dict.Wonder] - values[dict.Shine]);
   };
