@@ -1,0 +1,285 @@
+{
+  "schemaVersion": 3,
+  "id": "official.miku",
+  "version": "1.1.5",
+  "name": {
+    "zh-CN": "初音未来",
+    "en-US": "Hatsune Miku"
+  },
+  "author": "wuchenovo",
+  "description": {
+    "zh-CN": "安装后在「陪伴配置」中切换初音未来，支持多系列形象，持续更新。Hatsune Miku, © Crypton Future Media, Inc. 2007",
+    "en-US": "After installation, switch to Hatsune Miku in Companion Settings. Multiple outfit series with ongoing updates. Hatsune Miku, © Crypton Future Media, Inc. 2007"
+  },
+  "character": {
+    "portrait": {
+      "idle": "assets/idle.png",
+      "blink": "assets/blink.png",
+      "happy": "assets/happy.png",
+      "sad": "assets/sad.png"
+    },
+    "dialogue": {
+      "chat": [
+        "今天也有 Miku 陪着你哦。",
+        "咦？这么快就想我啦？",
+        "双马尾整理完毕，准备出发！",
+        "今天也来收集一些值得开心的小事吧！",
+        "嘿嘿，这个位置刚好能看到你工作。",
+        "只是轻轻点一下，不用这么用力啦！",
+        "你再看着我，我会不好意思的哦。",
+        "今天的大葱忘记带了，下次再给你看！",
+        "想听歌吗？我唱给你听。",
+        "今天的演出地点是你的桌面！",
+        "下次有演唱会，也要来见我哦。",
+        "光标跑来跑去，像在给我指挥呢。",
+        "好多代码呀，真的不会看花眼吗？",
+        "咦，你刚才是不是偷偷摸鱼了？",
+        "要是遇到难题，就先从最简单的地方开始吧。",
+        "miku来给你加油啦！",
+        "写完记得保存，Miku 可不想让你的努力白费。",
+        "今天的幸运色是葱绿色，不接受反驳哦！",
+        "水喝了吗？我可是在这里监督你呢。",
+        "肩膀放松一点，别把自己累坏了。",
+        "好饿呀！你也该去吃饭了吧？",
+        "再努力一小会儿，然后一起休息！",
+        "不论今天做了多少，都已经很棒啦。",
+        "下次打开电脑的时候，也记得来看看 Miku 哦！",
+        "你打字的节奏都能变成鼓点啦！",
+        "屏幕边上这个位置，是我的迷你舞台。",
+        "这么多行代码，哪一行才是主旋律呀？",
+        "mikumiku！"
+      ],
+      "complete": [
+        "收尾啦！这节拍真漂亮！",
+        "好耶，给你一颗闪闪的星星！"
+      ],
+      "cancelled": [
+        "先按个暂停，下一拍等你来。",
+        "休息一下，miku帮你留着位置。"
+      ],
+      "error": [
+        "哎呀，刚刚走音了。我们再试一次吧。",
+        "这一步有点难，陪你慢慢找原因。"
+      ]
+    },
+    "slots": {
+      "preset": {
+        "label": "系列",
+        "choices": [
+          {
+            "id": "classic_series",
+            "name": "经典",
+            "icon": "assets/idle.png"
+          },
+          {
+            "id": "snow_festival",
+            "name": "SNOW祭典",
+            "icon": "assets/snow26-idle.png"
+          },
+          {
+            "id": "racing",
+            "name": "赛车",
+            "icon": "assets/bride-idle.png"
+          },
+          {
+            "id": "concert",
+            "name": "演唱会",
+            "icon": "assets/holiday-idle.png"
+          },
+          {
+            "id": "works",
+            "name": "更多",
+            "icon": "assets/senbonzakura-idle.png"
+          }
+        ]
+      },
+      "style": {
+        "label": "形象",
+        "choices": [
+          {
+            "id": "classic",
+            "name": "公式服",
+            "when": {
+              "preset": "classic_series"
+            },
+            "portrait": {
+              "idle": "assets/idle.png",
+              "blink": "assets/blink.png",
+              "happy": "assets/happy.png",
+              "sad": "assets/sad.png"
+            }
+          },
+          {
+            "id": "sakura",
+            "name": "樱花未来",
+            "when": {
+              "preset": "classic_series"
+            },
+            "portrait": {
+              "idle": "assets/sakura-idle.png",
+              "blink": "assets/sakura-blink.png",
+              "happy": "assets/sakura-happy.png",
+              "sad": "assets/sakura-sad.png"
+            }
+          },
+          {
+            "id": "snow11",
+            "name": "雪未来",
+            "when": {
+              "preset": "classic_series"
+            },
+            "portrait": {
+              "idle": "assets/snow11-idle.png",
+              "blink": "assets/snow11-blink.png",
+              "happy": "assets/snow11-happy.png",
+              "sad": "assets/snow11-sad.png"
+            }
+          },
+          {
+            "id": "snow26",
+            "name": "雪未来 2026",
+            "when": {
+              "preset": "snow_festival"
+            },
+            "portrait": {
+              "idle": "assets/snow26-idle.png",
+              "blink": "assets/snow26-blink.png",
+              "happy": "assets/snow26-happy.png",
+              "sad": "assets/snow26-sad.png"
+            }
+          },
+          {
+            "id": "snow27",
+            "name": "雪未来 2027",
+            "when": {
+              "preset": "snow_festival"
+            },
+            "portrait": {
+              "idle": "assets/snow27-idle.png",
+              "blink": "assets/snow27-blink.png",
+              "happy": "assets/snow27-happy.png",
+              "sad": "assets/snow27-sad.png"
+            }
+          },
+          {
+            "id": "bride",
+            "name": "赛车初音 2025",
+            "when": {
+              "preset": "racing"
+            },
+            "portrait": {
+              "idle": "assets/bride-idle.png",
+              "blink": "assets/bride-blink.png",
+              "happy": "assets/bride-happy.png",
+              "sad": "assets/bride-sad.png"
+            }
+          },
+          {
+            "id": "racing27",
+            "name": "赛车初音 2027",
+            "when": {
+              "preset": "racing"
+            },
+            "portrait": {
+              "idle": "assets/racing27-idle.png",
+              "blink": "assets/racing27-blink.png",
+              "happy": "assets/racing27-happy.png",
+              "sad": "assets/racing27-sad.png"
+            }
+          },
+          {
+            "id": "holiday",
+            "name": "未来有你 2020",
+            "when": {
+              "preset": "concert"
+            },
+            "portrait": {
+              "idle": "assets/holiday-idle.png",
+              "blink": "assets/holiday-blink.png",
+              "happy": "assets/holiday-happy.png",
+              "sad": "assets/holiday-sad.png"
+            }
+          },
+          {
+            "id": "ink",
+            "name": "未来有你 2021",
+            "when": {
+              "preset": "concert"
+            },
+            "portrait": {
+              "idle": "assets/ink-idle.png",
+              "blink": "assets/ink-blink.png",
+              "happy": "assets/ink-happy.png",
+              "sad": "assets/ink-sad.png"
+            }
+          },
+          {
+            "id": "academy",
+            "name": "未来有你 2025",
+            "when": {
+              "preset": "concert"
+            },
+            "portrait": {
+              "idle": "assets/academy-idle.png",
+              "blink": "assets/academy-blink.png",
+              "happy": "assets/academy-happy.png",
+              "sad": "assets/academy-sad.png"
+            }
+          },
+          {
+            "id": "carnival",
+            "name": "未来有你 2026",
+            "when": {
+              "preset": "concert"
+            },
+            "portrait": {
+              "idle": "assets/carnival-idle.png",
+              "blink": "assets/carnival-blink.png",
+              "happy": "assets/carnival-happy.png",
+              "sad": "assets/carnival-sad.png"
+            }
+          },
+          {
+            "id": "senbonzakura",
+            "name": "千本樱",
+            "when": {
+              "preset": "works"
+            },
+            "portrait": {
+              "idle": "assets/senbonzakura-idle.png",
+              "blink": "assets/senbonzakura-blink.png",
+              "happy": "assets/senbonzakura-happy.png",
+              "sad": "assets/senbonzakura-sad.png"
+            }
+          },
+          {
+            "id": "sekai",
+            "name": "25时初音",
+            "when": {
+              "preset": "works"
+            },
+            "portrait": {
+              "idle": "assets/sekai-idle.png",
+              "blink": "assets/sekai-blink.png",
+              "happy": "assets/sekai-happy.png",
+              "sad": "assets/sekai-sad.png"
+            }
+          },
+          {
+            "id": "rabbit",
+            "name": "兔子洞",
+            "when": {
+              "preset": "works"
+            },
+            "portrait": {
+              "idle": "assets/rabbit-idle.png",
+              "blink": "assets/rabbit-blink.png",
+              "happy": "assets/rabbit-happy.png",
+              "sad": "assets/rabbit-sad.png"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
