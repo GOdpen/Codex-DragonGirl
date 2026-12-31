@@ -209,7 +209,7 @@ export function shell(parent, kit, level, finish) {
   const drape = surface('#f0e3d6', { side: T.DoubleSide });
   const { edge, glass: front } = levels[level - 1];
   // 临近相机的一面保留细边或低墙，整屋环绕时从不同方向都能看清室内。
-  function wall(x, z, width, rotation, mode, finish = '#e4d5bd', h = 2.994, low = 0.735) {
+  function wall(x, z, width, rotation, mode, finish = '#e4d5bd', h = 2.994, low = 0.735, id = null) {
     const base = group(parent, x, 0, z, rotation);
     const full = group(base),
       trim = group(base);
@@ -240,8 +240,12 @@ export function shell(parent, kit, level, finish) {
         }
       } else block(trim, 0, 0.042, 0, width, 0.079, 0.113, darkWood);
     } else block(trim, 0, 0.016, 0, width, 0.027, 0.087, '#594f50');
-    walls.push({ full, trim, mode, x, z, interior, width, solid: !!finish });
+    walls.push({ full, trim, mode, x, z, interior, width, solid: !!finish, rotation, height: h, id });
     return full;
+  }
+  // 实墙使用语义编号。玻璃、栏杆和公共区域不提供挂件定位点。
+  function solidWall(id, x, z, width, rotation, mode, finish, h, low) {
+    return wall(x, z, width, rotation, mode, finish, h, low, id);
   }
   // 独立窗格及内侧的小压条在近距离保持清晰，朝镜头一侧自动剖开。
   function glazing(x, z, w, turn, mode, count, curtains = false) {
@@ -387,10 +391,12 @@ export function shell(parent, kit, level, finish) {
       }
       if (below && !w.interior) visible = true;
 
-      w.full.visible = visible;
-      w.trim.visible = !visible;
+      // 试摆斜视显示虚化的原墙和窗框，俯视只留墙脚，门洞沿用原始分段。
+      w.full.visible = editing ? !high : visible;
+      w.trim.visible = editing || !visible;
       // 近景中跨过隔墙观察时将护墙压到踢脚高度，避免近处一整堵墙占满底部。
-      if (w.interior) w.trim.scale.y = !wide && !stack && !visible && !high ? 0.427 : 1;
+      if (editing) w.trim.scale.y = w.solid ? (w.interior ? 0.44 : 4) : 6;
+      else w.trim.scale.y = w.interior && !wide && !stack && !visible && !high ? 0.427 : 1;
     }
     for (const { node, occludes } of screens) node.visible = wide || stack || !occludes(camera, target);
     for (const g of overhead) {
@@ -417,6 +423,7 @@ export function shell(parent, kit, level, finish) {
     fixed,
     slab,
     wall,
+    solidWall,
     glazing,
     suspended,
     partition,

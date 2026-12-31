@@ -12,7 +12,7 @@ import { offset } from '../../plugins/room/view/life/routes.js';
 import { interval, keystroke, strokeCount, writing, scriptPoint } from '../../plugins/room/view/life/keys.js';
 import { heldQuilt } from '../../plugins/room/view/life/quilt.js';
 import { bedding } from '../../plugins/room/view/life/bedding.js';
-import { movingFurniture } from '../../plugins/room/view/life/mechanisms.js';
+import { mechanism, movingFurniture } from '../../plugins/room/view/life/mechanisms.js';
 import { cups, serving } from '../../plugins/room/view/life/contact.js';
 
 const layout = defaults(),
@@ -134,6 +134,25 @@ const kit = {
     return mesh;
   },
 };
+test('试摆移动、旋转、复原时，可动部件与父物件始终对齐且保留拾取编号', () => {
+  const world = new T.Group(), floor = group(world, 0, 2 * RISE, 0);
+  const owner = group(floor, 2.45, 0, -3.5), keys = group(owner, 0.08, 0.73, 0.64);
+  const piece = { id: 'grand', level: 3 }, pick = [], parts = movingFurniture(world);
+  const key = kit.mesh(keys, new T.BoxGeometry(), 0xffffff);
+  mechanism(owner, key, () => {});
+  key.position.x = 0.17;
+  const local = owner.worldToLocal(key.getWorldPosition(new T.Vector3()));
+  parts.collect(owner, piece, pick);
+  assert.deepEqual(pick, [key]);
+  for (const [x, z, r] of [[2.45, -3.5, 0], [4.2, 1.8, 1], [3.7, 0, 3], [2.45, -3.5, 0]]) {
+    owner.position.set(x, 0, z);
+    owner.rotation.y = r * Math.PI / 2;
+    parts.position(piece, owner);
+    assert.equal(key.userData.piece, piece);
+    const expected = owner.localToWorld(local.clone());
+    assert.ok(key.getWorldPosition(new T.Vector3()).distanceTo(expected) < 1e-8);
+  }
+});
 test('旋转的床从任一侧进出都使用原网格，揭被中断能归位，受力位置与抓点统一', () => {
   const world = new T.Group(),
     owner = group(world, -3, 0, 2),
