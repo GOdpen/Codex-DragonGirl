@@ -251,6 +251,26 @@ async function verifyLayout() {
     await resizeDashboard(size);
     await verifySettingsActionColumn(size[0]);
     await page.locator('[data-settings-tab="appearance"]').click();
+    // 展开待机子项后检查其默认值和控件对齐，随后撤回草稿。
+    await page.locator('[data-settings-tab="actions"]').click();
+    assert.equal(await page.locator('#statusCooldown').isChecked(),true);
+    // 新增排序功能默认关闭，常用工作动作保留项目默认值。每次检查后恢复草稿。
+    for (const [id, enabled] of Object.entries({statusSessionPriority:false, statusRead:true, statusWrite:true, statusCompact:false, statusPaint:true})) {
+      const input = page.locator('#'+id);
+      assert.equal(await input.isChecked(),enabled);
+      await input.setChecked(!enabled);
+      await input.setChecked(enabled);
+    }
+    assert.equal(await page.locator('#idle-face-cycle').isChecked(),false);
+    await page.locator('#idle-face-cycle').check();
+    assert.equal(await page.locator('#idle-face-frequency').inputValue(),'3');
+    assert.equal(await page.locator('#idle-face-random').isChecked(),false);
+    await page.locator('#idle-action-cycle').check();
+    await page.locator('#idle-options').waitFor({state:'visible'});
+    assert.equal(await page.locator('#idle-overrides-status').isChecked(), false);
+    assert.equal(await page.locator('#status-overrides-idle').isChecked(), true);
+    assert.equal(await page.locator('#idle-frequency').inputValue(), '3');
+    await page.locator('[data-settings-tab="appearance"]').click();
     const geometry = await page.evaluate(() => {
       const nav = [...document.querySelectorAll('.main-nav button')].map((b) => ({
         tab: b.dataset.tab,
@@ -273,6 +293,10 @@ async function verifyLayout() {
       '设置控件列没有对齐',
     );
     assert.equal(geometry.overflow, false, '页面出现横向溢出');
+    await page.locator('[data-settings-tab="actions"]').click();
+    await page.locator('#idle-face-cycle').uncheck();
+    await page.locator('#idle-action-cycle').uncheck();
+    await page.locator('[data-settings-tab="appearance"]').click();
     await choose('select[name="mode"]', 'follow');
     const trigger = page.locator('[data-select="display-mode"]');
     const outer = await trigger.boundingBox(),
@@ -1305,7 +1329,9 @@ async function verifyDashboard() {
     await page.locator('#character-auto-flip').setChecked(enabled);
     await page.locator('#eye-tracking').setChecked(enabled);
     await page.locator('#natural-blink').setChecked(enabled);
+    await page.locator('[data-settings-tab="actions"]').click();
     await page.locator('#dynamic-expressions').setChecked(enabled);
+    await page.locator('[data-settings-tab="appearance"]').click();
     await page.locator('#save-settings').click();
     await until(() => application.evaluate((_, expected) => {
       const { monitor, companion } = globalThis.__dragonGirlApp;
@@ -1842,7 +1868,7 @@ async function verifyDashboard() {
     animations: 'disabled',
     path: path.join(root, '.artifacts/settings-sound.png'),
   });
-  for (const tab of ['bubble', 'behavior', 'statistics', 'instances', 'data']) {
+  for (const tab of ['actions', 'bubble', 'behavior', 'statistics', 'instances', 'data']) {
     await page.locator(`[data-settings-tab="${tab}"]`).click();
     assert.equal(
       await page.evaluate(() => {

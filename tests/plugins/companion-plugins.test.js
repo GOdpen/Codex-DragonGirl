@@ -6,6 +6,8 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { buildFiles, buildCatalogEntry, envelope, signedPackage } from '../../scripts/release/plugin-dist.mjs';
 import { exportCharacterPlugin } from '../../scripts/tools/export-character-plugins.mjs';
+import { optionalCharacterFiles } from '../../scripts/release/release-payload.mjs';
+import { optionalCharacter, OPTIONAL_ID, CATALOG_ID } from '../../src/core/optional-character.js';
 import { languageFor, languageOptions } from '../../src/core/locales.js';
 import { OfficialChannel, pluginDigest } from '../../src/core/official-channel.js';
 import { readPluginZip, validateMedia } from '../../src/core/plugin-package.js';
@@ -131,6 +133,65 @@ async function fixture(t) {
   };
   return { directory, monitor, host, settings };
 }
+
+// 无界面模拟正式包、无网络和独立数据目录。首次启动只提供卡片，安装动作才可以解包。
+test('随附初音未来离线按需安装，损坏时拒绝并保留原有角色，重开后不会重复列出', async t => {
+  const { directory, host, monitor } = await fixture(t);
+  const config = JSON.parse(await fs.readFile('scripts/release/official-channel.json'));
+  const { version: hostVersion } = JSON.parse(await fs.readFile('package.json'));
+  const files = await optionalCharacterFiles('.');
+  const archive = path.join('assets', 'optional', 'miku.zip');
+  const file = path.join(directory, archive);
+  await fs.mkdir(path.dirname(file), { recursive:true });
+  for (const [name, data] of files) if (name !== archive) await fs.writeFile(path.join(directory, name), data);
+  // 线上目录仍使用正式的签名和编号。本例只验证随附版本，后续上架也保留这条升级用例。
+  async function open() {
+    const channel = new OfficialChannel(config, { directory, hostVersion, fetcher:async () => assert.fail('不应联网') });
+    channel.manual = true;
+    channel.entries.delete(CATALOG_ID);
+    channel.optional = await optionalCharacter(directory);
+    const manager = new PluginManager(host, null, channel);
+    await manager.start();
+    assert.deepEqual(manager.store.warnings, []);
+    return manager;
+  }
+  // 两种来源共用一个可见卡片，安装随包角色不会替用户切换桌宠。
+  function check(manager, installed) {
+    const rows = manager.list().items.filter(item => [OPTIONAL_ID, CATALOG_ID].includes(item.manifest.id));
+    assert.equal(rows.length, 1);
+    const [row] = rows;
+    assert.equal(row.installed, installed);
+    assert.equal(row.manifest.id, OPTIONAL_ID);
+    assert.equal(row.official, false);
+    assert.equal(row.origin, 'community');
+    assert.equal(row.category, 'role');
+    assert.equal(row.manifest.author, 'wuchenovo');
+    assert.ok(manager.resource(row.icon)?.length);
+    assert.equal(monitor.settings.characterId, 'dragon');
+  }
+  let manager = await open();
+  t.after(() => manager.stop());
+  check(manager, false);
+  const bytes = files.get(archive);
+  const broken = Buffer.from(bytes);
+  broken[0] ^= 1;
+  await fs.writeFile(file, broken);
+  await assert.rejects(manager.command('install', { id:OPTIONAL_ID }));
+  assert.equal(manager.store.items.size, 0);
+  await fs.writeFile(file, bytes);
+  const results = await Promise.allSettled([1, 2].map(() => manager.command('install', { id:OPTIONAL_ID })));
+  assert.deepEqual(results.map(r => r.status), ['fulfilled', 'rejected']);
+  check(manager, true);
+  await manager.stop();
+  manager = await open();
+  check(manager, true);
+  // 仿照未来的目录刷新，仅添加一张同角色的目录卡片，不能替换用户已安装的普通包。
+  manager.store.official.set(CATALOG_ID, { manifest:{ id:CATALOG_ID } });
+  check(manager, true);
+  manager.store.updateListings();
+  await manager.command('remove', { id:OPTIONAL_ID, keepData:false });
+  check(manager, false);
+});
 
 // 签名目录要可按需安装并在断网后独立重启。原有龙娘以及两个包的画风偏好彼此隔离。
 test('角色插件 · 开发目录验签、双角色共存、独立换画风、离线重载及卸载回退', async t => {

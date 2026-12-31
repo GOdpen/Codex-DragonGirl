@@ -8,8 +8,8 @@ import { pluginDigest } from '../../src/core/official-channel.js';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 
-// 只为格式 3 的纯数据角色导出本地试用包，官方安装仍使用原清单、原编号和独立签名。
-export async function exportCharacterPlugin(folder, directory) {
+// 导出 ZIP 与随应用提供的可选包使用完全相同的文件、编号和普通第三方校验。
+export async function characterArchive(folder) {
   if (!/^[a-z][a-z0-9_-]*$/.test(folder)) throw Error('角色目录名不合法');
   const { files, kind, manifest } = await buildFiles(folder);
   if (kind !== 'character' || manifest.schemaVersion !== 3 || manifest.id !== 'official.' + folder)
@@ -19,8 +19,12 @@ export async function exportCharacterPlugin(folder, directory) {
   const local = { ...manifest, id: 'dragongirl.' + folder };
   files.set('manifest.json', Buffer.from(JSON.stringify(local, null, 2) + '\n'));
   parsePlugin(files);
-  const bytes = pluginZip(files);
+  return { manifest: local, bytes: pluginZip(files), fileCount: files.size };
+}
 
+// 只为格式 3 的纯数据角色导出本地试用包，官方安装仍使用原清单、原编号和独立签名。
+export async function exportCharacterPlugin(folder, directory) {
+  const { manifest: local, bytes, fileCount } = await characterArchive(folder);
   // 先按实际导入路径验证临时文件，完成后再替换同版本的输出。
   await fs.mkdir(directory, { recursive: true });
   const destination = path.join(directory, local.id + '-' + local.version + '.zip');
@@ -29,7 +33,7 @@ export async function exportCharacterPlugin(folder, directory) {
   try {
     await fs.writeFile(archive, bytes);
     const result = await readPluginZip(archive);
-    if (result.official || result.manifest.id !== local.id || result.files.size !== files.size)
+    if (result.official || result.manifest.id !== local.id || result.files.size !== fileCount)
       throw Error('导出的角色包与原清单不一致');
     await fs.rename(archive, destination);
   } finally {

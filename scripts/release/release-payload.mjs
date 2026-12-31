@@ -15,12 +15,16 @@ const runtimeFolders = [
   ['src', /\.(?:js|cjs|html|css)$/],
   ['docs/plugins', /\.md$/],
   ['docs/guide', /\.md$/],
+  ['docs/actions', /^(?:guide(?:\.en)?\.md|preview-(?:zh-CN|en-US)\.png)$/],
   ['examples/plugins/eye-break', /\.json$/],
   ['examples/plugins/focus', /\.json$/],
   ['examples/plugins/character', /\.(?:json|webp)$/],
   ['examples/plugins/character-full', /\.(?:json|png)$/],
   ['assets/characters', /\.(?:png|webp)$/],
 ];
+// 阅读字体已按书名和技能菜单裁剪。固定列出文件名，随三端应用一并附带授权。
+const readingFiles = ['ma-shan-zheng.ttf','caveat.ttf','caveat-OFL.txt','mashanzheng-OFL.txt']
+  .map(name => path.join('assets/characters/reading',name));
 const audioFiles = [...AUDIO_FILES.map((file) => file.localFile), 'original-audio-sources.json'];
 // 中英文说明一同打包，离线也能通过页首链接切换。
 const readmeFiles = ['README.md', 'README_CN.md'];
@@ -158,9 +162,11 @@ export async function releaseFiles(root, nativeExtension) {
   if (missing.length) throw new Error('发布包缺少角色素材：' + missing.join(', '));
   return [
     ...files.filter(file => !portraitOwner(file.split(path.sep).join('/'))),
-    // 运行期离线读取 ZIP 需要解析库、其依赖和各自许可证，避免依赖源码目录。
+    // 工具分类仅需 Acorn 的 ESM 入口。离线读 ZIP 另需 yauzl、pend 和各自许可证。
+    ...['package.json', 'LICENSE', 'dist/acorn.mjs'].map(file => path.join('node_modules', 'acorn', file)),
     ...['yauzl','pend'].flatMap(pkg => ['package.json','index.js','LICENSE',
       ...(pkg === 'yauzl' ? ['crc32.js','fd-slicer.js'] : [])].map(file => path.join('node_modules',pkg,file))),
+    ...readingFiles,
     ...audioFiles.map((name) => path.join('assets/audio', name)),
     ...(nativeExtension === null ? [] : ['dragongirl-native', 'dragongirl-startup']
       .map((name) => path.join('native/bin', name + nativeExtension))),
@@ -179,6 +185,22 @@ export async function releaseReadme(root, name) {
     .replace(/\[!\[([^\]]+)\]\(https:\/\/api\.star-history\.com\/[^)]+\)\]\(([^)]+)\)/g, '[$1]($2)');
 }
 
+// 三端从同一投稿生成轻量卡片和可选 ZIP。只打包指定角色，不把第三方内容写入签名目录。
+export async function optionalCharacterFiles(root) {
+  // 汇总安装包的作业没有 node_modules，只有真正生成或核对角色文件时才加载 ZIP 依赖。
+  const { characterArchive } = await import('../tools/export-character-plugins.mjs');
+  const { pluginDigest } = await import('../../src/core/official-channel.js');
+  const { manifest, bytes } = await characterArchive('miku');
+  const { id, name, version, author, description } = manifest;
+  const thumbnail = await fs.readFile(path.join(root, 'plugins/miku/thumbnail.webp'));
+  const card = { id, name, version, author, description, thumbnail: thumbnail.toString('base64'),
+    size: bytes.length, sha256: pluginDigest(bytes) };
+  return new Map([
+    [path.join('assets', 'optional', 'miku.json'), Buffer.from(JSON.stringify(card))],
+    [path.join('assets', 'optional', 'miku.zip'), bytes],
+  ]);
+}
+
 // 用文件清单构建应用目录，避免整个目录复制把本机临时文件带进安装包。
 export async function copyReleasePayload(root, application, nativeExtension = '') {
   // 生产包固定正式的公钥和下载源，打包机不接触签名密钥。
@@ -191,6 +213,9 @@ export async function copyReleasePayload(root, application, nativeExtension = ''
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.copyFile(path.join(root, file), target);
   }
+  await fs.mkdir(path.join(application, 'assets/optional'), { recursive: true });
+  for (const [file, bytes] of await optionalCharacterFiles(root))
+    await fs.writeFile(path.join(application, file), bytes);
   const { scripts, devDependencies, ...metadata } = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8'));
   await fs.writeFile(path.join(application, 'plugin-channel.json'), JSON.stringify(config, null, 2));
   await fs.writeFile(path.join(application, 'package.json'), JSON.stringify(metadata, null, 2));
@@ -210,7 +235,8 @@ export async function verifyReleasePayload(root, application, version, nativeExt
   if ((await fs.readdir(path.dirname(application))).includes('default_app.asar'))
     throw new Error('发行包仍包含 Electron 的示例应用');
   const files = await releaseFiles(root, nativeExtension);
-  const expected = new Set([...files, 'package.json', 'plugin-channel.json', ...readmeFiles]);
+  const optional = await optionalCharacterFiles(root);
+  const expected = new Set([...files, ...optional.keys(), 'package.json', 'plugin-channel.json', ...readmeFiles]);
   const channel = await fs.readFile(path.join(application, 'plugin-channel.json'));
   verifyChannelConfig(channel, await fs.readFile(path.join(root, 'scripts/release/official-channel.json')));
   const actual = new Set(await listFiles(application, ''));
@@ -218,6 +244,9 @@ export async function verifyReleasePayload(root, application, version, nativeExt
   const extra = [...actual].filter((file) => !expected.has(file));
   if (missing.length || extra.length)
     throw new Error(`安装包文件清单不一致。缺失 ${missing.join(', ') || '无'}，额外 ${extra.join(', ') || '无'}`);
+  // 重新从投稿原件构建，防止测试时误用旧 ZIP、错误缩略图或失配摘要。
+  for (const [file, bytes] of optional)
+    if (!bytes.equals(await fs.readFile(path.join(application, file)))) throw Error('随附角色包不一致：' + file);
   for (const file of files) {
     const [source, packaged] = await Promise.all([
       fs.readFile(path.join(root, file)), fs.readFile(path.join(application, file)),

@@ -33,7 +33,7 @@
 
 ## 初音未来
 
-[初音未来](miku/package/manifest.json)是 [wuchenovo 的非官方同人投稿](https://github.com/InhamiRei/Codex-DragonGirl/pull/52)。开发目录中的编号为 `official.miku`，签名用于验证分发包，插件页按维护方显示「第三方」。需要在现有版本中试用时，导入 `dragongirl.miku-1.1.5.zip` 即可。本地和目录版本的编号、偏好与更新路径分开，选择一种安装即可。
+[初音未来](miku/package/manifest.json)是 [wuchenovo 的非官方同人投稿](https://github.com/InhamiRei/Codex-DragonGirl/pull/52)。开发目录中的编号为 `official.miku`，签名用于验证分发包，插件页按维护方显示「第三方」。1.11.1 的安装包提供可选的离线 ZIP，使用普通第三方编号 `dragongirl.miku`，点「安装并启用」才写入用户目录。旧版可手动导入 `dragongirl.miku-1.1.5.zip`。本地和目录版本的编号、偏好与更新路径分开，选择一种安装即可。
 
 在「陪伴配置」中先选「系列」，再选「形象」。5 个系列共 14 套形象，各有待机、眨眼、开心和伤心四张 260 × 231 的静态图。28 句日常语录按顺序轮换，完成、取消和失败各有 2 句。保留原投稿的立绘配置，未额外启用整身跟随。
 

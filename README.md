@@ -14,7 +14,7 @@ A desktop companion for Codex. Tap to check your quota, or open the envelope whe
   <tr>
     <td width="50%" valign="top">
       <a href="docs/guide/companion.en.md"><b>Desktop companion</b></a><br>
-      Follow the Codex window, blink and react to task results.<br><br>
+      Follow the Codex window and choose <a href="docs/actions/guide.en.md">work and idle actions</a>.<br><br>
       <a href="assets/readme/appearance-en-US.png"><img src="assets/readme/appearance-en-US.png" width="100%" alt="Motion feedback, eye tracking and natural blinking in Appearance" /></a>
     </td>
     <td width="50%" valign="top">
@@ -56,8 +56,8 @@ The macOS build is ad-hoc signed and has not been notarized. Check the SHA-256 d
 Thank you to everyone who opened a PR, including those whose ideas inspired later changes. [All authors and submissions](docs/guide/credits.en.md)
 
 <p align="center">
-  <a href="https://github.com/koufodakoufo"><img src="https://avatars.githubusercontent.com/u/191701579?s=96&amp;v=4" width="52" height="52" alt="@koufodakoufo" title="@koufodakoufo" /></a>
   <a href="https://github.com/InhamiRei"><img src="https://avatars.githubusercontent.com/u/53500845?s=96&amp;v=4" width="52" height="52" alt="@InhamiRei" title="@InhamiRei" /></a>
+  <a href="https://github.com/koufodakoufo"><img src="https://avatars.githubusercontent.com/u/191701579?s=96&amp;v=4" width="52" height="52" alt="@koufodakoufo" title="@koufodakoufo" /></a>
   <a href="https://github.com/Muziyun0010"><img src="https://avatars.githubusercontent.com/u/127690470?s=96&amp;v=4" width="52" height="52" alt="@Muziyun0010" title="@Muziyun0010" /></a>
   <a href="https://github.com/Hust-wzw"><img src="https://avatars.githubusercontent.com/u/237759058?s=96&amp;v=4" width="52" height="52" alt="@Hust-wzw" title="@Hust-wzw" /></a>
   <a href="https://github.com/1312255201"><img src="https://avatars.githubusercontent.com/u/50142521?s=96&amp;v=4" width="52" height="52" alt="@1312255201" title="@1312255201" /></a>

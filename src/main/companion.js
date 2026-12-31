@@ -14,7 +14,8 @@ import { shouldFaceLeft } from '../shared/facing.js';
 import { CHARACTERS, characterByAsset, characterById, isDragonAsset } from '../shared/characters.js';
 import { packOutfit } from '../shared/character-packs.js';
 import { dragonHairstyle } from '../shared/dragon-gear.js';
-import { isDragonFace } from '../shared/expression.js';
+import { isWorkAction } from '../shared/work-actions.js';
+import { DRAGON_ACTIONS, isDragonFace } from '../shared/expression.js';
 
 const SHORTCUT = 'CommandOrControl+Shift+Alt+D';
 // 启动、切换角色和多实例共用素材规则，所选发型用于内置龙娘，自定义图片优先。
@@ -117,7 +118,7 @@ export class Companion extends CompanionBase {
         15000,
       );
     });
-    this.createWindow('character', stageBounds(this.character));
+    this.createWindow('character', this.characterBounds());
     this.createWindow('bubble', placeBubble(this.character, this.display.workArea).bounds);
     await Promise.all(
       [...this.windows.entries()].map(([view, window]) =>
@@ -191,14 +192,23 @@ export class Companion extends CompanionBase {
     return changed;
   }
 
+  // 只在切换功能或调整布局时预留空间，播放期间不移动窗口。
+  characterBounds() {
+    const settings = this.appearance.settings;
+    return stageBounds(this.character, isDragonAsset(this.appearance.asset) &&
+      settings?.expressionsEnabled !== false && (settings?.statusSummon === true || settings?.statusCompact === true));
+  }
+
   // 用系统实际窗口位置换算角色局部坐标，避免 macOS 收回透明边距后把角色一起顶离边缘。
   characterModel() {
     const window = this.windows.get('character');
-    const bounds = window && !window.isDestroyed() ? window.getBounds() : stageBounds(this.character);
+    const bounds = window && !window.isDestroyed() ? window.getBounds() : this.characterBounds();
     const area = this.display.workArea;
     const left = Math.max(area.x, bounds.x), top = Math.max(area.y, bounds.y);
     return {
       // 角色页只拿计数与可用范围。原生窗口的透明边缘在贴屏时可能被系统裁掉。
+      statusActivity: this.statusActivity,
+      headroom: Math.max(0,this.character.y-top),
       mail: this.waits.length ? {
         count: this.waits.length, open: this.waitListOpen,
         visible: { x: left - bounds.x, y: top - bounds.y,
@@ -238,7 +248,7 @@ export class Companion extends CompanionBase {
     // 菜单期间的后台状态更新不重复改动人物窗口；用户主动改大小或恢复位置时仍正常应用。
     const menuKeepsGeometry = this.contextMenu && this.menuCharacter
       && RECT_KEYS.every((key) => this.character[key] === this.menuCharacter[key]);
-    if (!menuKeepsGeometry) window.setBounds(stageBounds(this.character), false);
+    if (!menuKeepsGeometry) window.setBounds(this.characterBounds(), false);
     this.sendCharacterLayout();
     if (this.bubbleVisible) this.positionBubble();
     if (this.pluginBubbleVisible) this.positionPluginBubble();
@@ -344,14 +354,15 @@ export class Companion extends CompanionBase {
     const supported = ['happy', 'sad'].includes(name)
       || this.appearance.pack?.portrait.motions?.some(motion => 'pack.' + motion.id === name)
       || (name === 'hair' && characterId === 'maro')
-      || (characterId === 'dragon' && (name === 'prayer' || isDragonFace(name)));
+      || (characterId === 'dragon' && !this.appearance.pack && (DRAGON_ACTIONS.some(([, id]) => id === name) || name === 'stopped' || isDragonFace(name)
+        || (isWorkAction(name) && (preview || name === 'celebrate'))));
     if (!supported || this.stopping || this.gesture.active || this.appearance.settings?.expressionsEnabled === false
       || !this.ready.has('character') || !window || window.isDestroyed() || !window.isVisible()) return;
     // 先同步当前可见性，再发出表情；正常桌面点击不能因渲染层残留的隐藏状态而被丢弃。
     this.sendCharacterLayout();
     // 动作菜单的请求统一带预览来源，供渲染器选择手动播放姿态。
-    window.webContents.send('dg:expression', preview || name === 'hair'
-      ? { name, source: preview ? 'preview' : 'idle' } : name);
+    window.webContents.send('dg:expression', preview || name === 'hair' || name === 'celebrate'
+      ? { name, source: preview ? 'preview' : name === 'celebrate' ? 'task' : 'idle' } : name);
   }
 
   // 显示文本或本轮用量时，沿用通知的音效与点击聚焦行为。

@@ -117,7 +117,7 @@ try {
     await capture('quota-'+code,'#accounts');
     await capture('account-'+code,'#accounts .account');
     await press('[data-tab="settings"]');
-    // 使用正式版可用的外观与跟随设置，角色分支不依赖动作页或预览画布。
+    // 外观页保留动作反馈、刷新率、眼神和眨眼，循环开关已迁到动作页。
     await press('[data-settings-tab="appearance"]');
     await page.locator('[data-settings-pane="appearance"]').waitFor();
     // 截取动画、跟随和眨眼选项，不依赖原生窗口专属控件。
@@ -125,16 +125,28 @@ try {
       const motion = page.locator('label[for="character-motion"]');
       await motion.waitFor();
       await motion.evaluate(label => label.closest('.setting-row').scrollIntoView({block:'start',behavior:'instant'}));
-      await page.locator('#dynamic-expressions').waitFor();
+      await page.locator('#natural-blink').waitFor();
       assert.ok(await page.locator('#content-scroll').evaluate(el=>el.scrollTop > 0));
       // 按最后一行的实际高度收边，避免下一行的选择框被底部保存栏截断。
-      const bottom = await page.locator('#idle-action-cycle').evaluate(el=>el.closest('.setting-row').getBoundingClientRect().bottom);
+      const bottom = await page.locator('#natural-blink').evaluate(el=>el.closest('.setting-row').getBoundingClientRect().bottom);
       const footer = await page.locator('#settings-save-bar').boundingBox();
       await page.setViewportSize({ width:1100, height:Math.ceil(bottom + footer.height) });
       const clip = await page.locator('.workspace').boundingBox();
       await page.screenshot({ clip, path:path.join(shots,'appearance-'+code+'.png'), animations:'disabled' });
       await page.setViewportSize({width:1100,height:775});
     }
+    // 通过完整管理页切到动作页。聚焦命令行开关后应立即看到右侧预览，无须点击播放。
+    await press('[data-settings-tab="actions"]');
+    await page.locator('#dynamic-expressions').waitFor();
+    await page.locator('#idle-action-cycle').waitFor();
+    await page.locator('#statusCommand').evaluate(input => input.focus({preventScroll:true}));
+    await page.locator('#action-preview[data-action="command"]').waitFor();
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector('#action-preview canvas');
+      return canvas?.width > 0 && canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data
+        .some((v,i) => i%4 === 3 && v > 192);
+    });
+    await capture('actions-'+code,'.workspace');
     await press('[data-tab="dragon-config"]');
     await page.locator('#dragon-config-portrait[data-asset]').waitFor();
     const styles = '.dragon-slot[data-slot="white-art"]';

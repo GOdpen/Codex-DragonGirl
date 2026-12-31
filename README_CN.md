@@ -14,7 +14,7 @@
   <tr>
     <td width="50%" valign="top">
       <a href="docs/guide/companion.md"><b>桌面陪伴</b></a><br>
-      跟随 Codex 窗口，眨眼、看向鼠标并回应任务结果。<br><br>
+      跟随 Codex 窗口，按任务切换<a href="docs/actions/guide.md">工作与待机动作</a>。<br><br>
       <a href="assets/readme/appearance-zh-CN.png"><img src="assets/readme/appearance-zh-CN.png" width="100%" alt="外观设置中的动画反馈、眼睛跟随和自然眨眼" /></a>
     </td>
     <td width="50%" valign="top">
@@ -56,8 +56,8 @@ macOS 版采用 ad-hoc 签名，尚未公证。请核对下载页的 SHA-256，�
 感谢每一位提交过 PR 的朋友，也感谢那些启发了后续改动的提案。[查看全部作者与投稿](docs/guide/credits.md)
 
 <p align="center">
-  <a href="https://github.com/koufodakoufo"><img src="https://avatars.githubusercontent.com/u/191701579?s=96&amp;v=4" width="52" height="52" alt="@koufodakoufo" title="@koufodakoufo" /></a>
   <a href="https://github.com/InhamiRei"><img src="https://avatars.githubusercontent.com/u/53500845?s=96&amp;v=4" width="52" height="52" alt="@InhamiRei" title="@InhamiRei" /></a>
+  <a href="https://github.com/koufodakoufo"><img src="https://avatars.githubusercontent.com/u/191701579?s=96&amp;v=4" width="52" height="52" alt="@koufodakoufo" title="@koufodakoufo" /></a>
   <a href="https://github.com/Muziyun0010"><img src="https://avatars.githubusercontent.com/u/127690470?s=96&amp;v=4" width="52" height="52" alt="@Muziyun0010" title="@Muziyun0010" /></a>
   <a href="https://github.com/Hust-wzw"><img src="https://avatars.githubusercontent.com/u/237759058?s=96&amp;v=4" width="52" height="52" alt="@Hust-wzw" title="@Hust-wzw" /></a>
   <a href="https://github.com/1312255201"><img src="https://avatars.githubusercontent.com/u/50142521?s=96&amp;v=4" width="52" height="52" alt="@1312255201" title="@1312255201" /></a>

@@ -1,3 +1,4 @@
+import { activityMode, basicExpressionEnabled, enabledToolActions, statusEnabled } from '../shared/status-expressions.js';
 import { defaultText, t } from '../shared/i18n.js';
 import { EventEmitter } from 'node:events';
 import { Worker } from 'node:worker_threads';
@@ -14,6 +15,7 @@ import { instanceLabel } from '../shared/presentation.js';
 import { CLI_UNAVAILABLE, CLI_UNAVAILABLE_MESSAGE, GENERIC_RPC_ERROR, readAccount, readAccountActivity, rpcError } from '../core/rpc.js';
 import { AccountSessions } from '../core/quota-session.js';
 import { AutoResume } from '../core/auto-resume.js';
+import { chooseAction } from '../shared/work-actions.js';
 import { withResumeClient } from '../core/resume-rpc.js';
 import { normalizeDailyActivity } from '../core/account-activity.js';
 import { normalizeQuota, AlertTracker } from '../core/quota.js';
@@ -358,7 +360,8 @@ export class Monitor extends EventEmitter {
     this.taskWorker = worker;
     worker.on('message', (message) => {
       if (this.taskWorker !== worker) return;
-      if (message.type === 'tasks') this.receiveTaskEvents(message.tasks, message.starts, message.waits);
+      if (message.type === 'status-activity') this.emit('status-activity', message.snapshot);
+      else if (message.type === 'tasks') this.receiveTaskEvents(message.tasks, message.starts, message.waits);
       else if (message.type === 'task-starts') this.receiveTaskEvents([], message.starts);
     });
     // 错误随后会触发退出，由退出处理统一恢复，避免重复启动。
@@ -366,6 +369,7 @@ export class Monitor extends EventEmitter {
     worker.on('exit', () => {
       if (this.taskWorker !== worker || this.stopped) return;
       this.taskWorker = null;
+      this.emit('status-activity', null);
       this.retryTaskWorker();
     });
     this.configureTaskWorker();
@@ -377,11 +381,12 @@ export class Monitor extends EventEmitter {
       this.startTaskWorker();
     }, 5000);
   }
-  // 提醒只接收目录标识和间隔，切换子代理开关在派送端生效。
+  // 只把目录、间隔和所需的采集范围交给任务线程，子代理提醒仍在派送端过滤。
   configureTaskWorker() {
-    this.taskWorker?.postMessage({ type: 'configure', interval: this.settings.taskCheckSeconds * 1000,
+    this.taskWorker?.postMessage({ type: 'configure', status: activityMode(this.settings), interval: this.settings.taskCheckSeconds * 1000,
+      toolActions: enabledToolActions(this.settings),
       instances: this.instances.map(({ id, home }) => ({ id, home })) });
-    this.syncWaitApprovals();
+    this.syncTaskWaits();
   }
   // 系统恢复后核对遗漏的目录变化，随后沿用各会话的读取位置。
   reconcileTaskLogs() {
@@ -780,18 +785,19 @@ export class Monitor extends EventEmitter {
     }
   }
 
-  // 工作线程只需知道待匹配的审批编号，不需要缓存名称或回答。
-  syncWaitApprovals() {
-    const waits = [...this.pendingWaits.values()].filter(wait => wait.event === 'approval')
-      .map(({ home, thread, request, event }) => ({ home, thread, request, event }));
-    this.taskWorker?.postMessage({ type: 'approvals', waits });
+  // 重新开启状态采集时同步已有提问和审批的标识，不下发标题、问题或回答。
+  syncTaskWaits() {
+    const tracking = activityMode(this.settings);
+    const waits = [...this.pendingWaits.values()].filter(wait => tracking || wait.event === 'approval')
+      .map(({ home, thread, turn, request, event, time }) => ({ home, thread, turn, request, event, time }));
+    this.taskWorker?.postMessage({ type: 'task-waits', waits });
   }
 
   // 列表使用进程内递增编号，旧按钮不会误删新请求。手动移除不会向 Codex 提交任何决定。
   dismissWait(id) {
     if (!this.pendingWaits.delete(id)) return;
     this.mainTaskNotices = this.mainTaskNotices.filter(task => task.waitId !== id);
-    this.syncWaitApprovals();
+    this.syncTaskWaits();
     this.emit('waits-changed');
   }
 
@@ -828,7 +834,7 @@ export class Monitor extends EventEmitter {
       if (this.waitSoundEnabled(wait.event))
         this.mainTaskNotices.push({ home: wait.home, event: wait.event, time: wait.time, waitId: id });
     }
-    if (changed || waits.some(wait => wait.event === 'approval')) this.syncWaitApprovals();
+    if (changed || waits.some(wait => wait.event === 'approval')) this.syncTaskWaits();
     if (changed) this.emit('waits-changed');
   }
 
@@ -837,6 +843,11 @@ export class Monitor extends EventEmitter {
     if (this.stopped) return;
     // 实际限额事件自带目标，免打扰与通知去重不影响续接。用户新输入立即撤销旧任务的等待。
     if (this.settings.autoResumeEnabled) this.autoResume.track(tasks, starts);
+    // 提醒排队时可能已开始下一轮，此时不补播上一组的庆祝。
+    if (starts.length) {
+      const homes = new Set(starts.filter(task => task.source === '主任务').map(task => task.home));
+      for (const pending of this.mainTaskNotices) if (homes.has(pending.home)) pending.workComplete = false;
+    }
     const known = new Set(this.instances.map(({ id }) => id));
     const terminals = new Map();
     for (const task of tasks) {
@@ -870,6 +881,14 @@ export class Monitor extends EventEmitter {
     }
     this.flushTaskNotices();
   }
+  // 经典星光仍逐次反馈。举手庆祝只播放在已观测到的最后一次成功，不改变通知与气泡。
+  successExpression(task) {
+    if (!basicExpressionEnabled(this.settings, 'success')) return null;
+    if (this.settings.characterId !== 'dragon' || this.settings.characterAsset) return 'happy';
+    if (chooseAction('success', this.settings) !== 'celebrate') return 'happy';
+    return task.workComplete ? 'celebrate' : null;
+  }
+
   // 每次显示一条并留出声音间隔，主任务到达时可以抢在子代理之前显示。
   flushTaskNotices() {
     clearTimeout(this.taskNoticeTimer);
@@ -902,7 +921,9 @@ export class Monitor extends EventEmitter {
       this.notify(instance, main ? {
         dialogueKind: task.status === 'complete' ? 'complete' : task.status === 'cancelled' ? 'cancelled' : 'error',
         event: task.status === 'error' ? 'error' : 'complete',
-        expression: task.status === 'complete' ? 'happy' : task.status === 'error' ? 'sad' : null,
+        expression: task.status === 'complete' ? this.successExpression(task)
+          : task.status === 'error' ? (basicExpressionEnabled(this.settings, 'failure') ? 'sad' : null)
+          : task.interrupted && statusEnabled(this.settings) && this.settings.statusStopped ? 'stopped' : null,
         turnUsage: task.status === 'complete' ? task.turnUsage : null,
         ...(task.status === 'complete' && task.relay ? { relay: task.relay } : {}),
       } : { event: 'complete', text: t('monitor.subagent-completed') });
@@ -957,7 +978,9 @@ export class Monitor extends EventEmitter {
           now - log.quota.capturedAt <= QUOTA_FRESH_MS &&
           (!r.identity || r.identity === log.account)
         )
-          quota = { ...log.quota, source: r.identity ? log.quota.source : t('monitor.session-snapshot-account-unverified') };
+          // 保留界面中的带说明快照。独立标记账号核对状态，不让桌宠靠翻译文案猜测来源。
+          quota = { ...log.quota, accountVerified: Boolean(r.identity),
+            source: r.identity ? log.quota.source : t('monitor.session-snapshot-account-unverified') };
         const stale = !quota || now - quota.capturedAt > QUOTA_FRESH_MS;
         const tasks = [...this.activeTasks.values()].filter((t) => t.home === i.id);
         return {
@@ -1016,7 +1039,9 @@ export class Monitor extends EventEmitter {
     this.apiUsage?.setTimezone(this.timezone);
     // 语言保存后立即通知界面，避免原生菜单等待限频的采集快照。
     if (saved.locale !== previous.locale) this.emit('locale', saved.locale);
-    if (saved.taskCheckSeconds !== previous.taskCheckSeconds) this.configureTaskWorker();
+    // 单独开关某个工具时，采集模式可能不变，但预判和补播必须使用新选择。
+    if (saved.taskCheckSeconds !== previous.taskCheckSeconds || activityMode(saved) !== activityMode(previous)
+      || !isDeepStrictEqual(enabledToolActions(saved), enabledToolActions(previous))) this.configureTaskWorker();
     if (!saved.subagentNotifications) this.subagentTaskNotices.length = 0;
     // 只有扫描周期变动时才重置计时器，换装和调整显示偏好都不打断扫描。
     if (refreshUsage && saved.scanSeconds !== previous.scanSeconds) {

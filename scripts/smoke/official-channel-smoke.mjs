@@ -33,6 +33,9 @@ let application, page, pet;
 const errors = [];
 // 源码验证本地全部插件，成品按本次固定的生产签名目录核对，不能混用未发布角色。
 const officialIds = await expectedPlugins();
+// 源码目录走临时签名样本，未上架时成品单独提供普通 ZIP，二者不能重复显示。
+const bundledMiku = !!executablePath && !officialIds.includes('official.miku');
+const expectedInstalled = bundledMiku ? [...officialIds, 'dragongirl.miku'].sort() : officialIds;
 
 // 独立读取预期编号，避免用界面返回的卡片数量验证界面自身。
 async function expectedPlugins() {
@@ -164,7 +167,9 @@ try {
   }
   assert.deepEqual(await installed(), []);
   assert.equal(await page.locator('#companion-chooser button').count(), 1);
-  assert.equal(await page.locator('.plug-install').count(), officialIds.length);
+  assert.equal(await page.locator('.plug-install').count(), expectedInstalled.length);
+  assert.deepEqual(await page.locator('.plug-list-card').evaluateAll(cards => cards.slice(0, 3).map(c => c.dataset.plugin)),
+    ['official.room', 'official.match3', 'official.water']);
   await checkIcons('available');
   // 进度更新会重绘整张卡片，同时核对下载中没有丢失图片入口。
   await page.evaluate(() => {
@@ -178,13 +183,20 @@ try {
   });
   await install('water');
   // 先验收格式 3 角色，最后仍选中麻吕以保持后续离线重启检查的前置条件。
-  if (officialIds.includes('official.miku')) {
-    const card = await install('miku');
+  if (bundledMiku || officialIds.includes('official.miku')) {
+    const id = bundledMiku ? 'dragongirl.miku' : 'official.miku';
+    const card = page.locator('[data-plugin="' + id + '"]');
+    await card.locator('.plug-icon img').evaluate(image => image.decode());
+    await card.locator('.plug-install').click();
+    await card.locator('.plug-enable').waitFor();
+    // 独立桌面以实际安装状态确认随附 ZIP 没有取得目录签名身份。
+    assert.equal(await application.evaluate((_, key) =>
+      globalThis.__dragonGirlApp.dashboard.plugins.store.items.get(key).pkg.official, id), !bundledMiku);
     assert.equal(await card.locator('.plug-badge').first().getAttribute('data-origin'),'community');
     assert.match(await card.textContent(),/wuchenovo/);
     await card.locator('.plug-use').click();
     await page.locator('[data-tab=dragon-config]').click();
-    const panel = page.locator('#dragon-config[data-character="official.miku"]');
+    const panel = page.locator('#dragon-config[data-character="' + id + '"]');
     await panel.locator('[data-slot="preset"]').waitFor();
     await panel.locator('[data-slot="style"]').waitFor();
     await page.locator('[data-tab=plugins]').click();
@@ -255,7 +267,7 @@ try {
   application = null;
   env.DG_PLUGIN_MIRROR = path.join(temp, 'offline');
   await launch();
-  assert.deepEqual(await installed(), officialIds);
+  assert.deepEqual(await installed(), expectedInstalled);
   await checkIcons('offline');
   // 逐帧动画接管显示后原始底图会被隐藏，验证实际可见的动作画布。
   await pet.locator('#portrait[data-asset*="/maro/idle.png"]').waitFor({ state: 'attached' });
@@ -264,7 +276,7 @@ try {
   await page.locator('[data-plugin="official.maro"] .plug-remove').click();
   await page.locator('.plug-keep-data').click();
   await pet.locator('#portrait[data-asset*="codex-dragon-girl"]').waitFor();
-  assert.deepEqual(await installed(), officialIds.filter(id => id !== 'official.maro'));
+  assert.deepEqual(await installed(), expectedInstalled.filter(id => id !== 'official.maro'));
   assert.deepEqual(errors, []);
   console.log('离线启动、设置和棋局恢复、卸载及回退通过');
   await application.close();

@@ -30,12 +30,14 @@ export function characterSize(scale, workArea, ratio = CHARACTER_RATIO) {
 }
 
 // 在角色周围预留回弹空间，避免头发和耳朵在动画中撞上原生窗口边缘。
-export function stageBounds(character) {
+export function stageBounds(character, summon = false) {
+  // 仅在启用召唤时给头顶预留透明区域。原画锚点、底边、鼠标命中区保持不变。
+  const top = summon ? Math.max(STAGE_PADDING,Math.ceil(character.width*.16)) : STAGE_PADDING;
   return {
     x: Math.round(character.x - STAGE_PADDING),
-    y: Math.round(character.y - STAGE_PADDING),
+    y: Math.round(character.y - top),
     width: character.width + STAGE_PADDING * 2,
-    height: character.height + STAGE_PADDING * 2,
+    height: character.height + STAGE_PADDING + top,
   };
 }
 

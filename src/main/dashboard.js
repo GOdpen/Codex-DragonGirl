@@ -1,3 +1,5 @@
+import { petStatus } from '../core/status-activity.js';
+import { activityMode, shadeEnabled } from '../shared/status-expressions.js';
 import { PluginManager } from './plugins.js';
 import { PluginViews, validatePortrait } from './plugin-views.js';
 import { applyLanguage, languageFor, languageOptions } from '../core/locales.js';
@@ -216,6 +218,11 @@ export class Dashboard {
     powerMonitor.on('resume', this.onResume);
     // 规则只消费监控器已核验的额度变化。
     monitor.on('plugin-quota',(home,quota)=>this.plugins.quota(home,quota));
+    // 工作线程只推送变化的状态，各桌宠按绑定实例筛选。
+    monitor.on('status-activity', snapshot => {
+      this.statusActivity = snapshot;
+      if (!this.stopping) for (const pet of [this.primary, ...this.pets.values()]) this.syncStatus(pet);
+    });
     // 信封立即更新，声音单独排队。等待不再占用普通气泡、任务插件或系统通知。
     monitor.on('waits-changed', () => this.syncWaitLists());
     monitor.on('wait-sound', (home, event) => {
@@ -243,6 +250,20 @@ export class Dashboard {
         n.show();
       }
     });
+  }
+
+  // 只在可见状态数据变化时更新角色，不经过管理页或账本。
+  syncStatus(pet) {
+    const instance = this.latest?.instances.find(i => i.id === pet.instanceId);
+    const tracking = activityMode(this.monitor.settings);
+    const circles = shadeEnabled(this.monitor.settings);
+    const status = tracking || circles
+      ? petStatus(tracking ? this.statusActivity : null, instance, this.separatePets, Date.now(), this.monitor.settings) : null;
+    if (status && !circles) status.quota = null;
+    if (!status && !pet.statusActivity) return;
+    if (JSON.stringify(status) === JSON.stringify(pet.statusActivity)) return;
+    pet.statusActivity = status;
+    pet.sendCharacterLayout();
   }
 
   // 只返回绑定同一实例的角色。同目录的多个进程只显示一份信封。
@@ -583,6 +604,7 @@ export class Dashboard {
       }
       pet.updateMenu();
       pet.refreshUsageBubble();
+      this.syncStatus(pet);
     }
     this.syncWaitLists();
     this.follow();

@@ -1,4 +1,6 @@
+import { BASIC_DEFAULTS, STATUS_DEFAULTS, IDLE_FREQUENCIES, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 import { normalizeLocale } from './locales.js';
+import { actionSettings } from '../shared/work-actions.js';
 import { RESUME_DEFAULTS, normalizeResume } from '../shared/auto-resume.js';
 import { normalizeTimeZone, resolveTimeZone, SYSTEM_TIMEZONE } from '../shared/time.js';
 import { DEFAULT_BUBBLE_TEMPLATE, SYSTEM_LOCALE } from '../shared/i18n.js';
@@ -71,8 +73,20 @@ export const DEFAULT_SETTINGS = Object.freeze({
   dragonFrameRate: 'auto',
   eyeTracking: true,
   blinkEnabled: true,
+  ...BASIC_DEFAULTS,
+  ...STATUS_DEFAULTS,
+  ...actionSettings(),
+  statusCooldown: true,
+  statusSessionPriority: false,
   expressionsEnabled: true,
+  idleFaceCycle: false,
+  idleFaceRandom: false,
+  idleFaceBlinks: DEFAULT_IDLE_BLINKS,
+  idleActionRandom: false,
   idleActionCycle: false,
+  idleActionBlinks: DEFAULT_IDLE_BLINKS,
+  idleOverridesStatus: false,
+  statusOverridesIdle: true,
   characterAsset: '',
   characterId: 'dragon',
   kannaOutfitId: kannaOutfit().id,
@@ -124,13 +138,31 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
     'motion',
     'eyeTracking',
     'blinkEnabled',
+    ...Object.keys(BASIC_DEFAULTS),
+    ...Object.keys(STATUS_DEFAULTS),
+    'statusCooldown', 'statusSessionPriority',
     'expressionsEnabled',
+    'idleFaceCycle', 'idleFaceRandom', 'idleActionRandom',
     'idleActionCycle',
+    'idleOverridesStatus',
     'launchAtLogin',
   ])
     if (typeof v[key] === 'boolean') d[key] = v[key];
   d.locale = normalizeLocale(v.locale);
   Object.assign(d, normalizeResume(v));
+  Object.assign(d, actionSettings(v));
+  // 旧版只用一个开关决定双向优先级。升级时继承原行为，保存后两项可独立调整。
+  d.statusOverridesIdle = typeof v.statusOverridesIdle === 'boolean' ? v.statusOverridesIdle : !d.idleOverridesStatus;
+  // 兼容下拉框的字符串值。无效值和已取消的频率沿用原版三次眨眼。
+  if (IDLE_FREQUENCIES.some(n => v.idleActionBlinks === n || v.idleActionBlinks === String(n)))
+    d.idleActionBlinks = Number(v.idleActionBlinks);
+  // 原单循环包含表情和动作。只有没有新字段的旧配置才继承原开关与频率。
+  if (!Object.hasOwn(v,'idleFaceCycle')) {
+    d.idleFaceCycle = d.idleActionCycle;
+    d.idleFaceBlinks = d.idleActionBlinks;
+  }
+  if (IDLE_FREQUENCIES.some(n => v.idleFaceBlinks === n || v.idleFaceBlinks === String(n)))
+    d.idleFaceBlinks = Number(v.idleFaceBlinks);
   d.dashboardTheme = normalizeDashboardTheme(v.dashboardTheme);
   // 旧版登录自启只迁移到原来的行为，不替用户开启新的 Codex 联动。
   d.startupMode = ['manual', 'login', 'codex'].includes(v.startupMode)

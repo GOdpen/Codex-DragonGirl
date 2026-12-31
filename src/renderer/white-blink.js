@@ -31,6 +31,7 @@ function at(points, x) {
   const f = (x - points[a][0]) / (points[b][0] - points[a][0]);
   return points[a].map((v, i) => mix(v, points[b][i], f));
 }
+export { at as eyelidAt };
 // 按到轮廓最近边缘的距离羽化。
 function cover(x, y, x0, x1, top, bottom, feather) {
   return clamp(.5 + Math.min(x - x0, x1 - x, y - top, bottom - y) / feather, 0, 1);
@@ -215,6 +216,38 @@ function movingLash(columns) {
   });
 }
 
+// 慢闭眼时虹膜在最后一段逐渐收起。眼下阴影也在这段时间从虹膜过渡到睫毛。
+function smooth(n) {
+  const s = clamp(n, 0, 1);
+  return s * s * (3 - 2 * s);
+}
+// 自然闭眼进入最后一段时，虹膜和眼下阴影同步过渡。
+export const irisVisibilityAt = t => 1 - smooth((t - .70) / .22);
+
+// 每只眼只预计算一次轮廓。眼睑与阴影按同一横坐标采样，眼角收窄时仍贴着下缘。
+export function prayerContour(opened, shut, edge = 2.2) {
+  const moving = movingLash(opened);
+  const irisColumns = opened.filter(([, , lid, bottom]) => bottom - lid > 4 * edge);
+  const o0 = opened[0][0], o1 = opened.at(-1)[0];
+  const c0 = shut[0][0], c1 = shut.at(-1)[0];
+  const irisLeft = irisColumns[0]?.[0] ?? o0, irisRight = irisColumns.at(-1)?.[0] ?? o1;
+  return (x,t) => {
+    const x0 = mix(o0,c0,t), x1 = mix(o1,c1,t);
+    const u = clamp((x-x0)/(x1-x0),0,1);
+    const ox = mix(o0,o1,u), cx = mix(c0,c1,u);
+    const [,ot,ob] = at(moving,ox), [,ct,cb] = at(shut,cx);
+    const [,,originalLid,originalBottom] = at(opened,x);
+    const top = mix(ot,ct,t), lid = mix(ob,cb,t);
+    const left = Math.max(irisLeft,x0), right = Math.min(irisRight,x1);
+    const side = clamp(Math.min(x-left,right-x)/(edge*(3+16*t)),0,1);
+    const taper = Math.sqrt(side*(2-side));
+    const bottom = Math.min(originalBottom,mix(lid,mix(originalBottom,cb,t),taper));
+    const irisTop = Math.max(lid,originalLid);
+    const visibleIris = bottom > irisTop && originalBottom - originalLid >= edge;
+    return { x0,x1,ox,cx,ot,ob,ct,cb,top,lid,left,right,originalBottom,bottom,irisTop,visibleIris };
+  };
+}
+
 // 祈祷的慢闭眼保留虹膜的纹理坐标。移动的是睫毛和虹膜下缘，
 // 遮挡区域露出当前发型的脸部底图，避免将浅色皮肤边带着一起移动。
 function createPrayerMorph({ open, closed, clean, patch, width, height, opened, shut, first, last, edge }) {
@@ -231,37 +264,17 @@ function createPrayerMorph({ open, closed, clean, patch, width, height, opened, 
     return ink;
   }
   const openInk = inkLayer(open), closedInk = inkLayer(closed);
-  const moving = movingLash(opened);
-  const irisColumns = opened.filter(([, , lid, bottom]) => bottom - lid > 4 * edge);
-  const irisLeft = irisColumns[0]?.[0] ?? opened[0][0];
-  const irisRight = irisColumns.at(-1)?.[0] ?? opened.at(-1)[0];
-  const o0 = opened[0][0], o1 = opened.at(-1)[0];
-  const c0 = shut[0][0], c1 = shut.at(-1)[0];
-  // 平滑过渡睫毛边缘的透明度。
-  const smooth = n => { const s = clamp(n, 0, 1); return s * s * (3 - 2 * s); };
+  const sample = prayerContour(opened,shut,edge);
   return {
     // 闭眼时只遮挡虹膜，保留仍可见部分的纹理。
     paint(output, fraction) {
       const t = clamp(fraction, 0, 1);
-      const x0 = mix(o0, c0, t), x1 = mix(o1, c1, t);
       const enter = smooth(t / .10), finish = smooth((t - .90) / .10);
-      const irisVisibility = 1 - smooth((t - .70) / .22);
-      const left = Math.max(irisLeft, x0), right = Math.min(irisRight, x1);
-      const roundness = edge * (3 + 16 * t);
+      const irisVisibility = irisVisibilityAt(t);
       for (let x = 0; x < width; x++) {
         if (first[x] > last[x]) continue;
-        const u = clamp((x - x0) / (x1 - x0), 0, 1);
-        const ox = mix(o0, o1, u), cx = mix(c0, c1, u);
-        const [, ot, ob] = at(moving, ox), [, ct, cb] = at(shut, cx);
-        const [, , originalLid, originalBottom] = at(opened, x);
+        const { x0,x1,ox,cx,ot,ob,ct,cb,top,lid,left,right,originalBottom,bottom,irisTop,visibleIris } = sample(x,t);
         const inset = Math.min((ob - ot) * .22, 2.3 * edge);
-        const top = mix(ot, ct, t), lid = mix(ob, cb, t);
-        // 虹膜露出的区域在眼角渐窄，避免出现深色台阶。
-        const side = clamp(Math.min(x - left, right - x) / roundness, 0, 1);
-        const taper = Math.sqrt(side * (2 - side));
-        const bottom = Math.min(originalBottom, mix(lid, mix(originalBottom, cb, t), taper));
-        const irisTop = Math.max(lid, originalLid);
-        const visibleIris = bottom > irisTop && originalBottom - originalLid >= edge;
         for (let y = first[x]; y <= last[x]; y++) {
           const i = 4 * (y * width + x);
           if (!patch[i + 3]) continue;

@@ -1,12 +1,15 @@
 import { locale, t } from '../../shared/i18n.js';
 import { Menu, screen, app } from 'electron';
 import { CHARACTERS, characterByAsset } from '../../shared/characters.js';
-import { DRAGON_FACE_EXPRESSIONS } from '../../shared/expression.js';
+import { WORK_ACTIONS, isWorkAction } from '../../shared/work-actions.js';
+import { DRAGON_ACTIONS, DRAGON_FACE_EXPRESSIONS } from '../../shared/expression.js';
 import { pluginText } from '../../shared/plugins.js';
 // 动作菜单根据角色已有的表情与动作素材提供预览。
 const TASK_ACTIONS = [['companion.complete', 'happy'], ['companion.failure', 'sad']];
+// 同一菜单收纳手持道具与工作手势，不把手势加入待机循环。
+const DRAGON_MENU = [...DRAGON_ACTIONS, ...WORK_ACTIONS.map(name => ['companion.' + name, name])];
 const CHARACTER_ACTIONS = {
-  dragon: [['companion.glow', 'happy'], ['companion.cry', 'sad'], ['companion.pray', 'prayer'], ...DRAGON_FACE_EXPRESSIONS],
+  dragon: [['companion.glow', 'happy'], ['companion.cry', 'sad'], ...DRAGON_FACE_EXPRESSIONS.filter(([,name])=>name!=='omurice')],
   maro: [...TASK_ACTIONS, ['companion.brush-hair', 'hair']],
   kokkoro: TASK_ACTIONS,
   kanna: TASK_ACTIONS,
@@ -88,17 +91,32 @@ export function withMenus(Base) {
         },
         // 角色有可用动作且动态表情开启时，才启用手动预览。
         ...(portrait && !actions.length ? [] : [{
-          label: t('companion.actions'),
+          label: t(!portrait && characterId === 'dragon' ? 'companion.expressions' : 'companion.actions'),
           enabled: actions.length > 0 && this.appearance.settings?.expressionsEnabled !== false,
           submenu: actions.map(([label, name]) => ({
             label: name.startsWith('pack.') ? label : t(label),
-            enabled: (name !== 'hair' && !name.startsWith('pack.')) || this.appearance.settings?.motion !== false,
+            enabled: this.appearance.settings?.motion !== false
+              || (name !== 'hair' && !isWorkAction(name) && !name.startsWith('pack.')),
             click: () => {
               this.show();
               this.showExpression(name, { preview: true });
             },
           })),
         }]),
+        // 仅内置龙娘能使用新增动作；下载角色保留自己注册的菜单。
+        ...(!portrait && characterId === 'dragon' && !this.appearance.pack ? [{
+          label: t('companion.actions'),
+          enabled: this.appearance.settings?.expressionsEnabled !== false,
+          submenu: DRAGON_MENU.map(([key,name]) => ({
+            enabled: !isWorkAction(name) || this.appearance.settings?.motion !== false,
+            label:t(key),
+            click: () => {
+              this.show();
+              if (this.bubbleKind === 'prayer' || this.prayerWave) this.hideBubble();
+              this.showExpression(name,{preview:true});
+            },
+          })),
+        }] : []),
         {
           label: t('companion.size'),
           submenu: [
@@ -133,7 +151,7 @@ export function withMenus(Base) {
     // 仅菜单内容变化时重建托盘菜单，频繁窗口快照不会打断正在展开的菜单。
     updateMenu() {
       if (this.stopping || !this.tray || this.tray.isDestroyed()) return;
-      // 麻吕的捋头发动作随动态效果开关同步启用。
+      // 捋头发、工作状态动作和插件动作随动画反馈开关同步启用。
       const key = JSON.stringify([locale, this.delegate?.characters?.().map(role => [role.id, role.name]), this.appearance.pack?.portrait, this.delegate?.pluginMenuKey?.(), this.instanceName, !!this.delegate, this.visible, this.state.scale,
         this.shortcutRegistered, this.appearance.asset, this.appearance.settings?.expressionsEnabled, this.appearance.settings?.motion]);
       if (key === this.menuKey) return;

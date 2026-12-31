@@ -61,7 +61,18 @@ test('显式桌面验收在启动前失败，不以跳过代替通过', () => {
 
 // 新增 npm 验收命令或直接启动 Electron 的脚本时，防止漏掉前置检查。
 test('所有桌面命令和独立 Electron 验收入口都先检查测试环境', async () => {
-  const { scripts } = JSON.parse(await fs.readFile(new URL('../../package.json', import.meta.url)));
+  // 表情矩阵只使用无界面、无音频输出的内核。先独立检查命令与源码，再检查其余入口。
+  const { 'test:status:headless': statusCommand, ...scripts } =
+    JSON.parse(await fs.readFile(new URL('../../package.json', import.meta.url))).scripts;
+  assert.equal(statusCommand, 'node scripts/smoke/status-headless.mjs');
+  const statusSource = await fs.readFile(new URL('../../scripts/smoke/status-headless.mjs', import.meta.url), 'utf8');
+  assert.match(statusSource, /chromium\.launch\(\{\s*headless:\s*true/);
+  assert.match(statusSource, /if \(process\.env\.PWDEBUG\) throw/);
+  assert.match(statusSource, /--mute-audio/);
+  assert.match(statusSource, /--disable-audio-output/);
+  assert.doesNotMatch(statusSource, /headless:\s*false|launchPersistentContext|channel:|executablePath:|_electron/);
+
+  // 逐个核对其余需要独立桌面的命令。
   const targets = new Set(['scripts/smoke/startup-service-smoke.mjs', 'scripts/smoke/native-harness.mjs',
     'scripts/tools/native-preview.mjs']);
   for (const [name, command] of Object.entries(scripts)) {

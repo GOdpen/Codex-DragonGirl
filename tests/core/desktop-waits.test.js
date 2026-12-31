@@ -204,7 +204,10 @@ test('任务线程关联桌面通知和真实格式答复，不能泄漏正文�
   const { root, file, home, sources } = await fixture(t);
   const monitor = new Monitor(root, { testMode: true });
   monitor.instances = sources;
-  monitor.settings = normalizeSettings({ taskCheckSeconds: 60 });
+  monitor.settings = normalizeSettings({ taskCheckSeconds: 60, statusThink: true });
+  // 两张提问卡和一张授权卡共用一轮，状态快照应与信封同步，全部解除才恢复。
+  const activeCounts = [];
+  monitor.on('status-activity', snapshot => activeCounts.push(snapshot?.rows.length));
   const now = Date.now();
   monitor.taskStartedAt = now - 2000;
   const session = path.join(home, 'sessions', 'demo.jsonl');
@@ -220,6 +223,7 @@ test('任务线程关联桌面通知和真实格式答复，不能泄漏正文�
   monitor.startTaskWorker();
   try {
     await opened;
+    assert.deepEqual(activeCounts, [0]);
     assert.deepEqual([...monitor.pendingWaits.values()].map(wait => wait.name), ['整理项目', '整理项目', '整理项目']);
     assert.equal(monitor.mainTaskNotices.length, 0);
     const closed = once(monitor, 'waits-changed', { signal });
@@ -230,15 +234,78 @@ test('任务线程关联桌面通知和真实格式答复，不能泄漏正文�
     await fs.appendFile(session, [completed('unrelated'), answer(Date.now()), answer(Date.now(), 'call_b')].join('\n') + '\n');
     monitor.reconcileTaskLogs();
     await closed;
+    assert.deepEqual(activeCounts, [0]);
     assert.deepEqual([...monitor.pendingWaits.values()].map(wait => wait.event), ['approval']);
     assert.doesNotMatch(JSON.stringify(await scanned), /不可转发|unrelated/);
     const approved = once(monitor, 'waits-changed', { signal });
     await fs.appendFile(session, completed('42') + '\n');
     monitor.reconcileTaskLogs();
     await approved;
+    assert.deepEqual(activeCounts, [0, 1]);
     assert.equal(monitor.pendingWaits.size, 0);
     assert.equal(monitor.mainTaskNotices.length, 0);
+
+    // 手动移除只影响信封。即使主进程不再订阅这张卡，表情也要等到对应操作真正结束。
+    const reopened = once(monitor, 'waits-changed', { signal });
+    await fs.appendFile(file, direct(Date.now(), 'permission', 'next') + '\n');
+    monitor.reconcileTaskLogs();
+    await reopened;
+    monitor.dismissWait([...monitor.pendingWaits.keys()][0]);
+    assert.deepEqual(activeCounts, [0, 1, 0]);
+    assert.equal(monitor.pendingWaits.size, 0);
+
+    // 同批附一条无关答复作为扫描结束的标记，避免依靠固定延时判断是否恢复。
+    const processed = once(monitor.taskWorker, 'message', { signal });
+    await fs.appendFile(session, [completed('next'), answer(Date.now(), 'other')].join('\n') + '\n');
+    monitor.reconcileTaskLogs();
+    const [message] = await processed;
+    assert.doesNotMatch(JSON.stringify(message), /不可转发/);
+    assert.deepEqual(activeCounts, [0, 1, 0, 1]);
+    assert.equal(monitor.pendingWaits.size, 0);
   } finally {
     await monitor.stop();
   }
+});
+
+// 在内存中切换插件角色与龙娘，验证重建采集状态后仍按当前卡片暂停，且不补播旧动作。
+test('等待提问和审批时从角色包切回龙娘，后台调用不能提前唤醒表情', async t => {
+  const { root, file, home, sources } = await fixture(t);
+  const monitor = new Monitor(root, { testMode: true });
+  t.after(() => monitor.stop());
+  monitor.instances = sources;
+  const settings = normalizeSettings({ statusCommand: true, taskCheckSeconds: 60 });
+  monitor.settings = { ...settings, characterId: 'official.dafeiyu' };
+  const session = path.join(home, 'sessions', 'switch.jsonl');
+  const now = Date.now();
+  monitor.taskStartedAt = now - 3000;
+  // 仅使用虚构的对话、审批和命令名称，不执行日志内容。
+  const line = (type, payload, time = Date.now()) => JSON.stringify({ timestamp: new Date(time), type, payload });
+  await fs.writeFile(session, [line('session_meta', { source: 'vscode', id: thread }, now - 1000),
+    line('event_msg', { type: 'task_started', turn_id: turn }, now - 500)].join('\n') + '\n');
+  await fs.writeFile(file, [question(now), direct(now)].join('\n') + '\n');
+  const signal = AbortSignal.timeout(8000);
+  const opened = once(monitor, 'waits-changed', { signal });
+  monitor.startTaskWorker();
+  await opened;
+  assert.equal(monitor.pendingWaits.size, 2);
+  const snapshots = [];
+  monitor.on('status-activity', snapshot => snapshots.push(snapshot));
+  monitor.settings = settings;
+  monitor.configureTaskWorker();
+  // 在同一轮中模拟后台命令和一次真实答复，通过信封事件确认该批已经扫描。
+  const answered = once(monitor, 'waits-changed', { signal });
+  await fs.appendFile(session, [line('response_item', { type: 'custom_tool_call', name: 'exec',
+    input: 'await tools.exec_command({cmd:"test"})' }), answer(Date.now())].join('\n') + '\n');
+  monitor.reconcileTaskLogs();
+  await answered;
+  assert.equal(monitor.pendingWaits.size, 1);
+  assert.deepEqual(snapshots.at(-1)?.rows, []);
+  const approved = once(monitor, 'waits-changed', { signal });
+  await fs.appendFile(session, line('event_msg', { type: 'item_completed', thread_id: thread,
+    item: { type: 'CommandExecution', status: 'completed', id: '42' } }) + '\n');
+  monitor.reconcileTaskLogs();
+  await approved;
+  assert.equal(snapshots.at(-1).rows.length, 1);
+  assert.equal(snapshots.at(-1).rows[0].started, false);
+  assert.equal(snapshots.at(-1).rows[0].tool, null);
 });

@@ -403,6 +403,7 @@
           <section id="settings" class="view" hidden>
             <nav class="settings-nav" data-i18n-aria-label="ui.settings-sections">
               <button type="button" data-settings-tab="appearance" class="selected" aria-current="page" data-i18n="ui.appearance"></button
+              ><button type="button" data-settings-tab="actions" data-i18n="actions.tab"></button
               ><button type="button" data-settings-tab="sound" data-i18n="ui.sound"></button
               ><button type="button" data-settings-tab="bubble" data-i18n="ui.bubble"></button
               ><button type="button" data-settings-tab="behavior" data-i18n="resume.tab"></button
@@ -654,37 +655,6 @@
                       />
                     </div>
                   </div>
-                  <div class="setting-row">
-                    <div class="setting-copy">
-                      <label for="dynamic-expressions" data-i18n="ui.animated-expressions"></label>
-                      <p data-i18n="ui.show-a-happy-expression-on-click-or"></p>
-                    </div>
-                    <div class="setting-control">
-                      <input
-                        id="dynamic-expressions"
-                        name="expressionsEnabled"
-                        type="checkbox"
-                        class="switch"
-                        role="switch"
-                      />
-                    </div>
-                  </div>
-                  <div class="setting-row">
-                    <div class="setting-copy">
-                      <label for="idle-action-cycle" data-i18n="ui.idle-action-cycle"></label>
-                      <p id="idle-action-cycle-help" data-i18n="ui.idle-action-cycle-help"></p>
-                    </div>
-                    <div class="setting-control">
-                      <input
-                        id="idle-action-cycle"
-                        name="idleActionCycle"
-                        type="checkbox"
-                        class="switch"
-                        role="switch"
-                        aria-describedby="idle-action-cycle-help"
-                      />
-                    </div>
-                  </div>
                   <div class="setting-row" id="startup-setting">
                     <div class="setting-copy">
                       <label for="startup-mode" data-i18n="ui.startup-mode"></label>
@@ -728,6 +698,158 @@
                     </div>
                   </div>
                 </article>
+              </section>
+              <!-- 左侧只编辑草稿，右侧复用当前穿搭与动作画布，不触发真实任务。 -->
+              <section class="settings-pane" data-settings-pane="actions" hidden>
+                <div class="action-layout">
+                  <article class="panel action-settings">
+                    <div class="status-option action-master">
+                      <div class="setting-copy">
+                        <label for="dynamic-expressions" data-i18n="ui.animated-expressions"></label>
+                        <p id="status-help" data-i18n="status.help"></p>
+                      </div>
+                      <input id="dynamic-expressions" aria-describedby="status-help" name="expressionsEnabled"
+                        type="checkbox" class="switch" role="switch" />
+                    </div>
+                    <fieldset id="status-options" data-i18n-aria-label="ui.animated-expressions">
+                      <div class="status-option" id="action-type">
+                        <label class="setting-copy setting-label" for="action-preset" data-i18n="actions.type"></label>
+                        <select id="action-preset" name="actionPreset">
+                          <option value="classic" data-i18n="actions.classic"></option>
+                          <option value="gestures" data-i18n="actions.gestures"></option>
+                          <option value="custom" data-i18n="actions.custom"></option>
+                        </select>
+                      </div>
+                      <fieldset id="task-actions"></fieldset>
+                      <div id="status-basic"></div>
+                      <fieldset id="status-dragon">
+                        <div id="status-extras"></div>
+                        <div class="status-option">
+                          <div class="setting-copy">
+                            <label for="statusCooldown" data-i18n="status.cooldown"></label>
+                            <p id="statusCooldown-help" data-i18n="status.cooldown-help"></p>
+                          </div>
+                          <input id="statusCooldown" name="statusCooldown" type="checkbox" class="switch"
+                            role="switch" aria-describedby="statusCooldown-help" />
+                        </div>
+                        <div class="status-option">
+                        <div class="setting-copy">
+                          <label for="statusSessionPriority" data-i18n="status.session-priority"></label>
+                          <p id="statusSessionPriority-help" data-i18n="status.session-priority-help"></p>
+                        </div>
+                        <input id="statusSessionPriority" name="statusSessionPriority" type="checkbox" class="switch"
+                          role="switch" aria-describedby="statusSessionPriority-help" />
+                      </div>
+                      <div id="idle-settings">
+                        <div class="status-option">
+                          <div class="setting-copy">
+                            <label for="idle-face-cycle" data-i18n="ui.idle-face-cycle"></label>
+                            <p id="idle-face-cycle-help" data-i18n="ui.idle-face-cycle-help"></p>
+                          </div>
+                          <input id="idle-face-cycle" name="idleFaceCycle" type="checkbox"
+                            class="switch" role="switch" aria-describedby="idle-face-cycle-help" />
+                        </div>
+                        <div id="idle-face-options" hidden>
+                          <div class="status-option">
+                            <label class="setting-copy setting-label" for="idle-face-frequency" data-i18n="status.frequency"></label>
+                            <div class="setting-control">
+                              <select id="idle-face-frequency" name="idleFaceBlinks">
+                                <option value="3" selected data-i18n="status.blinks3"></option>
+                                <option value="4" data-i18n="status.blinks4"></option>
+                                <option value="5" data-i18n="status.blinks5"></option>
+                                <option value="6" data-i18n="status.blinks6"></option>
+                              </select>
+                            </div>
+                          </div>
+                          <div class="status-option">
+                            <label class="setting-copy setting-label" for="idle-face-random" data-i18n="status.random"></label>
+                            <input id="idle-face-random" name="idleFaceRandom" type="checkbox" class="switch" role="switch" />
+                          </div>
+                        </div>
+                        <div class="status-option">
+                          <div class="setting-copy">
+                            <label for="idle-action-cycle" data-i18n="ui.idle-action-cycle"></label>
+                            <p id="idle-action-cycle-help" data-i18n="ui.idle-action-cycle-help"></p>
+                          </div>
+                          <input id="idle-action-cycle" name="idleActionCycle" type="checkbox"
+                            class="switch" role="switch" aria-describedby="idle-action-cycle-help" />
+                        </div>
+                        <div id="idle-options" hidden>
+                          <div class="status-option">
+                            <label class="setting-copy setting-label" for="idle-frequency" data-i18n="status.frequency"></label>
+                            <div class="setting-control">
+                              <select id="idle-frequency" name="idleActionBlinks">
+                                <option value="3" selected data-i18n="status.blinks3"></option>
+                                <option value="4" data-i18n="status.blinks4"></option>
+                                <option value="5" data-i18n="status.blinks5"></option>
+                                <option value="6" data-i18n="status.blinks6"></option>
+                              </select>
+                            </div>
+                          </div>
+                          <div class="status-option">
+                            <label class="setting-copy setting-label" for="idle-action-random" data-i18n="status.random"></label>
+                            <input id="idle-action-random" name="idleActionRandom" type="checkbox" class="switch" role="switch" />
+                          </div>
+                        </div>
+                        <div id="action-switching" hidden>
+                          <div class="status-heading" data-i18n="status.switching"></div>
+                          <div class="setting-copy"><p data-i18n="status.switching-help"></p></div>
+                          <div class="status-option">
+                            <div class="setting-copy">
+                              <label for="idle-overrides-status" data-i18n="status.override"></label>
+                              <p id="idle-override-help" data-i18n="status.override-help"></p>
+                            </div>
+                            <input id="idle-overrides-status" name="idleOverridesStatus" type="checkbox"
+                              class="switch" role="switch" aria-describedby="idle-override-help" />
+                          </div>
+                          <div class="status-option">
+                            <div class="setting-copy">
+                              <label for="status-overrides-idle" data-i18n="status.interrupt-idle"></label>
+                              <p id="status-override-help" data-i18n="status.interrupt-idle-help"></p>
+                            </div>
+                            <input id="status-overrides-idle" name="statusOverridesIdle" type="checkbox" checked
+                              class="switch" role="switch" aria-describedby="status-override-help" />
+                          </div>
+                        </div>
+                      </div>
+                      </fieldset>
+                    </fieldset>
+                    <div class="status-option" data-scene="circles" id="quota-circles-row">
+                      <div class="setting-copy">
+                        <label for="statusCircles" data-i18n="status.circles"></label>
+                        <p id="quota-circles-help" data-i18n="status.circles-help"></p>
+                      </div>
+                      <div class="quota-switch">
+                        <input id="statusCircles" name="statusCircles" type="checkbox" class="switch"
+                          role="switch" aria-describedby="quota-circles-help" />
+                      </div>
+                    </div>
+                  </article>
+                  <aside class="panel action-preview" id="action-preview">
+                    <div class="action-preview-heading">
+                      <strong data-i18n="actions.live"></strong>
+                      <span id="action-disabled" data-i18n="actions.disabled" hidden></span>
+                    </div>
+                    <div class="action-scene">
+                      <div class="status-stage">
+                        <canvas width="600" height="533" aria-hidden="true"></canvas>
+                        <svg class="preview-badge" viewBox="0 0 44 44" aria-hidden="true" hidden>
+                          <g transform="rotate(-8 18 25)" stroke="#65588d" stroke-width="1.6">
+                            <rect x="2.6" y="13" width="31" height="22.4" rx="4.5" fill="#e3dafa"/>
+                            <path d="M4 15L18 26L32 15" fill="#faf8ff"/>
+                            <path d="M18 19L20 24L25 26L20 28L18 33L16 28L11 26L16 24Z" fill="#ffe197"/>
+                          </g>
+                          <circle cx="34" cy="12" r="9" fill="#7561ad"/>
+                          <text x="34" y="16" text-anchor="middle" font-size="12" fill="white">1</text>
+                        </svg>
+                      </div>
+                    </div>
+                    <div class="action-caption" aria-live="polite">
+                      <h3 id="action-title"></h3>
+                      <p id="action-description"></p>
+                    </div>
+                  </aside>
+                </div>
               </section>
               <section class="settings-pane" data-settings-pane="sound" hidden>
                 <article class="panel settings-panel">

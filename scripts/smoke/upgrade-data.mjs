@@ -34,10 +34,22 @@ async function runtime(base, bundled) {
 async function verify(expected, round) {
   const { plugins, settings, state, ledger } = await runtime(root, 'plugins');
   try {
-    // 老版本没有授予自动续接权限，升级和再次启动都保持关闭。
+    // 逐项保留旧版偏好。新增设置单独列出预期值，避免套用新版默认值掩盖意外开启。
     assert.deepEqual(settings.value, {
       ...expected.settings,
+      // 老版本从未授予发送权限，首次迁移和重启都不自动选择目标。
       autoResumeEnabled: false, autoResumeLimit: 1, autoResumeDelay: 30, autoResumeMessage: '继续', autoResumeSince: 0,
+      statusTap: true, statusSuccess: true, statusFailure: true,
+      // 旧用户保持经典触发与场景映射，不随版本升级自动开启新手势。
+      actionPreset: 'classic', actionWink: 'wink', actionThink: 'think', actionCommand: 'command',
+      actionRead: 'read', actionWrite: 'write', actionCompact: 'compact', actionPaint: 'paint', actionSkill: 'skill',
+      actionSearch: 'search', actionComputer: 'computer', actionWaiting: 'badge', actionSuccess: 'success',
+      idleFaceCycle: false, idleFaceBlinks: 3, idleFaceRandom: false, idleActionRandom: false,
+      idleActionBlinks: 3, idleOverridesStatus: false, statusOverridesIdle: true, statusSessionPriority: false,
+      statusWink: true, statusThink: true, statusStopped: false, statusCooldown: true,
+      statusRead: true, statusWrite: true, statusCompact: false, statusPaint: true,
+      statusSweat: false, statusCircles: false,
+      statusSkill: false, statusSearch: true, statusCommand: true, statusComputer: true, statusSummon: false,
     });
     assert.deepEqual(await state.load(), expected.state);
     assert.deepEqual(ledger.db.prepare('SELECT * FROM events').all(), expected.events);

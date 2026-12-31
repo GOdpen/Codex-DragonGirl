@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readPluginZip } from '../core/plugin-package.js';
 import { compareVersions } from '../shared/releases.js';
 import { PluginStore } from '../core/plugin-store.js';
+import { CATALOG_ID, OPTIONAL_ID } from '../core/optional-character.js';
 import { matchesRule, quotaChanged, quotaWindows } from '../core/plugin-rules.js';
 import { activeWindow, calendar, PluginClock } from '../core/plugin-clock.js';
 import { isQuiet } from '../core/settings.js';
@@ -152,7 +153,7 @@ export class PluginManager {
     // 只对已确认损坏的旧棋局提供保留原档并重开的操作，界面不接触文件路径或摘要。
     const recoverBoard = manifest.id === MATCH3_ID && !!this.updater?.recovery;
     return {
-      downloadSize: this.store.channel?.entries.get(manifest.id)?.size,
+      downloadSize: pkg.downloadSize ?? this.store.channel?.entries.get(manifest.id)?.size,
       progress: this.updater?.jobs.get(manifest.id)?.progress,
       recoverBoard,
       downloadError: recoverBoard ? t('plugins.invalidBoard') : this.updater?.errors.get(manifest.id) ?? (pkg.recovering ? t('plugins.repairPending') : undefined),
@@ -192,7 +193,13 @@ export class PluginManager {
 
   // 目录与安装实例只暴露其中一份，列表和素材查找共用同一范围。
   available() {
-    return [...this.store.official.values()].filter((pkg) => !this.store.items.has(pkg.manifest.id));
+    const { official, items, channel } = this.store;
+    const available = [...official.values()].filter(({ manifest }) =>
+      !items.has(manifest.id) && !(manifest.id === CATALOG_ID && items.has(OPTIONAL_ID)));
+    // 本地包已安装或签名目录已收录此角色时不再显示随附的候选卡片。
+    if (channel?.optional && !items.has(OPTIONAL_ID) && !items.has(CATALOG_ID) && !official.has(CATALOG_ID))
+      available.unshift(channel.optional);
+    return available;
   }
 
   // 保持官方目录顺序，已安装项目带上用户状态。
@@ -295,7 +302,9 @@ export class PluginManager {
     // 仅接受当前卡片的明确选择，普通安装、重试下载和自动更新不改写损坏的棋局。
     if (this.updater && action === 'recover-board' && value.id === MATCH3_ID && this.updater.recovery)
       return this.updater.obtain(MATCH3_ID, this.store.items.get(MATCH3_ID), true);
-    if (this.updater && (action === 'install' || action === 'retry')) return this.updater.obtain(value.id);
+    // 随附 ZIP 不接受重试或自动更新。签名目录的网络下载保持原有校验流程。
+    const optional = action === 'install' && value.id === OPTIONAL_ID && this.store.channel?.optional;
+    if (!optional && this.updater && (action === 'install' || action === 'retry')) return this.updater.obtain(value.id);
     if (this.updater && action === 'open-view') return this.host.moduleHost.open(value.id, value.bounds);
     if (this.updater && action === 'close-view') return this.host.moduleHost.close();
     if (action === 'remove' || action === 'toggle') this.updater?.cancel(value.id);
@@ -334,6 +343,13 @@ export class PluginManager {
         await this.store.install(pkg, value.enabled === true);
         if (item) this.cancel(item);
         this.discard(value.token);
+      } else if (optional) {
+        // 在串行队列内复核，防止连续点击覆盖已安装的同名包或更高版本。
+        if (item || !this.available().includes(optional)) throw Error(t('plugins.importError'));
+        const pack = await optional.unpack();
+        await this.host.validatePlugin?.(pack);
+        if (this.stopping || !this.available().includes(optional)) throw Error(t('plugins.importError'));
+        await this.store.install(pack, true);
       } else if (action === 'install' && !item && this.store.official.has(id)) {
         await this.store.install(this.store.official.get(id), true);
       } else if (item && ['toggle', 'settings', 'remove'].includes(action)) {

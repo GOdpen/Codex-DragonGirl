@@ -6,6 +6,7 @@ import path from 'node:path';
 import { existsSync, mkdirSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { OfficialChannel } from '../core/official-channel.js';
+import { optionalCharacter } from '../core/optional-character.js';
 import { PluginStore } from '../core/plugin-store.js';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Monitor } from './monitor.js';
@@ -73,6 +74,11 @@ async function pluginChannel() {
     fetcher: (url, options) => net.fetch(url.href, options),
   });
   channel.manual = testMode && !mirror && process.env.DRAGONGIRL_PLUGIN_NETWORK_TEST !== '1';
+  // 随附卡片与远端签名目录相互独立。缺少可选资源时仍允许原有插件和主程序启动。
+  if (app.isPackaged) {
+    try { channel.optional = await optionalCharacter(ROOT); }
+    catch (error) { console.error('读取随附角色失败：', error.message); }
+  }
   return channel;
 }
 

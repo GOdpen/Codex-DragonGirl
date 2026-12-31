@@ -7,6 +7,7 @@ import test from 'node:test';
 import { readAccount, readAccountActivity } from '../../src/core/rpc.js';
 import { Monitor } from '../../src/main/monitor.js';
 import { normalizeSettings } from '../../src/core/settings.js';
+import { statusQuota } from '../../src/shared/status-expressions.js';
 
 const server = fileURLToPath(new URL('../fixtures/quota-server.mjs', import.meta.url));
 
@@ -193,19 +194,19 @@ test('多开时额度和官方活动共用四个进程名额，空闲最多两�
   await t.waitFor(() => assert.equal(sessions.live, 0));
 });
 
-// 账号尚未核对时只显示带提示的日志快照。确认登录后不能沿用其它账号的数据。
-test('重新登录后只允许同一账号复用会话额度', async t => {
+// 重新发现时，界面可以标注未核对的旧日志，角色没有文字提示，不能把它当成当前登录的周额度。
+test('重新登录前不按未经核对的会话快照绘制黑眼圈，同一账号确认后才启用', async t => {
   const { monitor } = await fixture(t);
   const quota = { capturedAt: Date.now(), source: '会话快照',
     buckets: [{ id: 'codex', windows: [{ minutes: 10080, remaining: 1 }] }] };
   monitor.logs.set('test', { account: 'previous', quota });
   const initial = monitor.snapshot().instances[0];
   assert.ok(initial.quota);
-  assert.notEqual(initial.quota.source, quota.source);
+  assert.equal(statusQuota(initial), null);
   monitor.readings.set('test', { identity: 'new' });
-  assert.equal(monitor.snapshot().instances[0].quota, undefined);
+  assert.equal(statusQuota(monitor.snapshot().instances[0]), null);
   monitor.readings.set('test', { identity: 'previous' });
-  assert.deepEqual(monitor.snapshot().instances[0].quota, quota);
+  assert.equal(statusQuota(monitor.snapshot().instances[0]).remaining, 1);
 });
 
 // 只发现临时目录，隔离账本和通知线程，保留查询队列与目录增删逻辑。

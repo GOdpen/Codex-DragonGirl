@@ -1,3 +1,4 @@
+import { leaveWeight } from '../shared/work-transition.js';
 import { requestMotionFrame, cancelMotionFrame, dragonFrameDue } from './motion-frame.js';
 import { EYE_ARTWORK, eyeTrackingEnabled, eyeWarpWeight, gazeTarget, stepGaze, bodyFollowPose } from '../shared/gaze.js';
 import { isDragonAsset } from '../shared/characters.js';
@@ -104,6 +105,7 @@ export class EyeTracker {
     this.blink = 0;
     this.blinkStarted = null;
     this.blinkTimer = 0;
+    this.blinkBlocked = false;
     this.expression = { amount: 0, hop: 0 };
     this.expressionTime = 0;
     this.expressionStarted = null;
@@ -260,6 +262,12 @@ export class EyeTracker {
     this.point = point;
     if (!this.enabled) return;
     this.target = this.trackingEnabled ? gazeTarget(point, this.rect, this.pose, this.artwork) : { x: 0, y: 0 };
+    // 托腮看向思绪点，打字时视线略向下。保留一部分跟随，关闭眼神跟随时保持原画。
+    if (this.trackingEnabled && this.artwork === EYE_ARTWORK) {
+      const action = this.character.dataset.workAction;
+      if (action === 'thinking') this.target = { x: -.55 + this.target.x * .35, y: -.56 + this.target.y * .35 };
+      if (action === 'typing') this.target = { x: this.target.x * .55, y: .6 + this.target.y * .34 };
+    }
     const bodyTarget = this.bodyEnabled ? this.target : { x: 0, y: 0 };
     if (this.frame || (Math.hypot(this.target.x - this.current.x, this.target.y - this.current.y) < 0.002
       && Math.hypot(bodyTarget.x - this.body.x, bodyTarget.y - this.body.y) < 0.002)) return;
@@ -275,9 +283,19 @@ export class EyeTracker {
     this.frame = requestMotionFrame((time) => this.animate(time));
   }
 
+  // 状态表情暂时接管眼区。取消未完成的眨眼，不触发待机计数，恢复后重新随机排期。
+  setBlinkBlocked(blocked) {
+    if (this.blinkBlocked === blocked) return;
+    this.blinkBlocked = blocked;
+    if (!blocked) return this.scheduleBlink();
+    const redraw = this.blink > 0;
+    this.cancelBlink();
+    if (redraw) this.paint();
+  }
+
   // 不因连续鼠标消息重新计时，鼠标不动时也会自然轻眨双眼。
   scheduleBlink() {
-    if (!this.enabled || !this.blinkingEnabled || this.blinkTimer || this.blinkStarted !== null || this.expressionStarted !== null) return;
+    if (!this.enabled || !this.blinkingEnabled || this.blinkBlocked || this.blinkTimer || this.blinkStarted !== null || this.expressionStarted !== null) return;
     this.blinkTimer = setTimeout(() => {
       this.blinkTimer = 0;
       if (!this.enabled || !this.blinkingEnabled) return;
@@ -296,7 +314,7 @@ export class EyeTracker {
   }
 
   // 新事件替换上一种表情，同类事件续接亮度；隐藏、拖动和未准备好的素材不积压事件。
-  showExpression(name, { source } = {}) {
+  showExpression(name, { source, started } = {}) {
     const dragonFace = isDragonFace(name);
     if (!this.enabled || !this.expressionAllowed
       || (dragonFace ? !this.onFace : !['happy', 'sad'].includes(name))
@@ -316,7 +334,8 @@ export class EyeTracker {
       this.blinkTimer = 0;
     }
     this.expressionTime = 0;
-    this.expressionStarted = performance.now();
+    this.release = null;
+    this.expressionStarted = started ?? performance.now();
     this.expressionName = name;
     this.dragonFace = dragonFace;
     this.expression = this.expressionFrame();
@@ -326,15 +345,28 @@ export class EyeTracker {
     return true;
   }
 
+  // 结果反馈接管时，从实际画出的眼神和身体姿态退回原画。静止的白眼也要唤醒。
+  releaseExpression(now) {
+    if (this.expressionStarted === null || this.release) return;
+    this.release = { start:now, from:this.expression };
+    this.wake();
+  }
+
   // 三种动态画面和白圆眼共用退出机制，原有开心、伤心沿用自己的节奏。
   expressionFrame() {
     const { expressionName, expressionTime, expressionFrom } = this;
+    if (this.release) {
+      const { start, from } = this.release;
+      const k = leaveWeight(this.expressionStarted + expressionTime - start);
+      return { amount:from.amount*k, hop:from.hop*k, tuck:(from.tuck ?? 0)*k, finished:k===0 };
+    }
     if (this.dragonFace) return dragonFaceFrame(expressionName, expressionTime, expressionFrom);
     return (expressionName === 'sad' ? sadFrame : happyFrame)(expressionTime, expressionFrom);
   }
 
   // 隐藏、换图、按压和关闭表情时立即恢复，旧完成事件不在稍后重新显示时重放。
   cancelExpression() {
+    this.release = null;
     if (this.dragonFace) this.onFace?.(null, 0, 0);
     clearTimeout(this.expressionTimer);
     this.expressionTimer = 0;
@@ -483,6 +515,7 @@ export class EyeTracker {
       this.expression = this.expressionFrame();
       if (this.expression.finished) {
         if (this.expressionPreview && this.expressionMotion) this.previewRestUntil = time + PREVIEW_REST_MS;
+        this.release = null;
         this.expressionStarted = null;
         this.expressionName = null;
         this.expressionPreview = false;

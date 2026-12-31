@@ -34,7 +34,7 @@ function unpackSigned(key, kind, envelope) {
 }
 
 // 读文件前拒绝链接、非普通文件以及超过上限的内容。
-async function readBounded(file, maximum) {
+export async function readBounded(file, maximum) {
   const stat = await fs.lstat(file);
   if (!stat.isFile() || stat.size <= 0 || stat.size > maximum) throw Error(t('plugins.badPackage'));
   const bytes = await fs.readFile(file);

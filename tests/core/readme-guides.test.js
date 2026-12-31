@@ -22,7 +22,7 @@ test('双语首页图片、头像、投稿索引及迁移后的开发入口保�
     const credits = await fs.readFile(path.join(root,guide),'utf8');
     const authors = Array.from(home.matchAll(/alt="@([^"]+)"/g), m=>m[1]);
     assert.equal(new Set(authors).size, authors.length);
-    assert.ok(authors.length);
+    assert.equal(authors[0], 'InhamiRei');
     assert.deepEqual(authors, Array.from(credits.matchAll(/^\| \[@([^\]]+)\]/gm), m=>m[1]));
     for (const author of authors) assert.ok(home.includes('href="https://github.com/' + author + '"'));
     const pulls = Array.from(credits.matchAll(/\[#(\d+)\]\([^)]*\/pull\/(\d+)\)/g), m=>[m[1],m[2]]);
@@ -43,7 +43,8 @@ test('三端打包清单包含完整独立指南，离线首页没有外部图�
   for (const extension of [null, '', '.exe']) {
     const files = new Set([...homes,...(await releaseFiles(root,extension)).map(f=>f.split(path.sep).join('/'))]);
     const guides = (await fs.readdir(path.join(root,'docs/guide'))).filter(f=>f.endsWith('.md')).map(f=>'docs/guide/'+f);
-    for (const doc of [...homes,...guides]) {
+    // 工作动作说明及其静态截图也应能从离线首页逐级访问。
+    for (const doc of [...homes,...guides,'docs/actions/guide.md','docs/actions/guide.en.md']) {
       assert.ok(files.has(doc),doc);
       const text = homes.includes(doc) ? await releaseReadme(root,doc) : await fs.readFile(path.join(root,doc),'utf8');
       if (homes.includes(doc)) {

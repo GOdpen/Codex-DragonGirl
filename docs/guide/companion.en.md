@@ -2,6 +2,8 @@
 
 [Home](../../README.md) · [简体中文](companion.md)
 
+Choose Classic, Gestures or Custom in **System Settings → Actions** to see a live preview. See [Work and idle actions](../actions/guide.en.md).
+
 ## Choose a companion and outfit
 
 - **Desktop companion.** Drag, snap, resize, or flip the character. Transparent areas let clicks pass through. Import a custom character image or tap your selected companion to interact. In **System Settings**, find **Snap to edges** under **Appearance** and **Show bubble on click** under **Bubble**. Set **Bubble size** to match the companion (default) or choose 100%, 125%, or 150% of the standard size. Text, thought dots, and plugin buttons scale together. Turning off **Show bubble on click** also hides task and quota alert bubbles. Changing either switch applies it to all instances, including those you open later.
@@ -19,12 +21,12 @@
 
 ## Desktop interactions and window following
 
-- **White outfit idle actions.** In System Settings → Appearance, turn on **Cycle idle actions** to play an action after every three natural blinks. DragonGirl keeps her eyes open for 0.9 seconds before starting the action. The cycle runs through crying, praying, heart eyes, stunned eyes, spiral eyes, and omurice, then repeats. Tap DragonGirl at any point for her usual ear movement, eye glow, and bounce. The cycle is off by default, works with all six white outfit hairstyles and art styles, and pauses while hidden or dragged. It requires **Motion feedback**, **Natural blinking**, and **Animated expressions**.
+- **Idle loops.** In **System Settings → Actions**, enable **Cycle expressions** or **Cycle actions**. Both are off by default. Choose an interval of three to six natural blinks or enable random playback. Motion feedback and natural blinking must be enabled. Loops pause while DragonGirl is hidden or being dragged.
 
 [Compare the six expressions before and after the change](https://github.com/InhamiRei/Codex-DragonGirl/blob/main/assets/readme/white-action-eyes-comparison.webp). The columns show the same animation time, first during the transition and then during the hold.
 
-- **Completion and failure expressions.** Tapping DragonGirl or finishing a main task adds soft stars to her purple irises and a small bounce for about two seconds. A failed main task makes her lower her eyelids and shed a tear before recovering in about six seconds. Canceling a task, a failed subagent, or a quota query error does not trigger the sad expression. **Animated expressions** controls these reactions.
-- **Action previews and Prayer Coding.** Preview heart eyes, spiral eyes, omurice, glowing, crying, praying, or a stunned expression from **Actions**. Maro can preview completion, failure, and hair brushing. Action previews use **Animated expressions**, and hair brushing also uses **Motion feedback**. Choose **Prayer coding** from DragonGirl's menu to see a prayer build in the bubble and a ripple travel across the current Codex window. Click the companion or bubble to stop reading.
+- **Completion and failure expressions.** Tapping DragonGirl or finishing a main task adds soft stars to her purple irises and a small bounce for about two seconds. A failed main task makes her lower her eyelids and shed a tear before recovering in about six seconds. Canceling a task, a failed subagent, or a quota query error does not trigger the sad expression. **Expressions and actions** controls these reactions.
+- **Action previews and Prayer Coding.** Preview heart eyes, spiral eyes, omurice, glowing, crying, praying, or a stunned expression from **Expressions** or **Actions**. Maro can preview completion, failure, and hair brushing. Action previews use **Expressions and actions**, and hair brushing also uses **Motion feedback**. Choose **Prayer coding** from DragonGirl's menu to see a prayer build in the bubble and a ripple travel across the current Codex window. Click the companion or bubble to stop reading.
 - **Window following.** DragonGirl tracks the current Codex window's position and stacking order. You can enable a companion per running instance. She stays visible where the window is exposed and hides when it is minimized. File dialogs on macOS and modal dialogs that block their parent on Windows temporarily hide the companion and bubble. Follow positions save per account. **Return to lower-right corner** resets the current account's follow position, while standalone desktop mode remembers its own position.
 
 ## Manage plugins
@@ -35,7 +37,7 @@ In both **Installed** and **Available**, Dragon Home, DragonGirl Match 3 and Wat
 
 Plugins installed through the official catalog can update automatically. Update a local third-party ZIP by importing the new version.
 
-- **Hatsune Miku** is an unofficial fan-made companion by wuchenovo. After installation, choose a series and then a look in **Companion Setup**. There are 14 looks across 5 series. Use either the ZIP or the catalog version, as they keep separate settings.
+- **Hatsune Miku** is an unofficial fan-made companion by wuchenovo. Find the optional offline pack under **Available** by selecting **Third-party** and **Characters**. After installation, choose from 14 looks across 5 series in **Companion Setup**. If you already imported the same ZIP, you can keep using it.
 
 - **Dragon Home** is an optional 3D plugin. Install and enable it under **Plugins**, then open it from the sidebar. Furnish a three-floor apartment, host neighbors and take the elevator down to explore town. Layouts and progress stay on your device. WebGL 2 is required and hardware acceleration is recommended. Leaving the room closes its scene. The desktop companion runs without loading the 3D engine.
 - Install **Dafeiyu** and **Jiqimao** individually under **Plugins**. Choose a companion and one of six art styles in **Companion Setup**. The selected category stays open as you change outfits.

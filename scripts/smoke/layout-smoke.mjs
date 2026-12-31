@@ -338,7 +338,7 @@ async function dashboard(page, locale, width) {
   await audit(page, locale, width, 'Changelog');
 
   await nav('settings');
-  for (const pane of ['appearance', 'sound', 'bubble', 'behavior', 'statistics', 'instances', 'data']) {
+  for (const pane of ['appearance', 'actions', 'sound', 'bubble', 'behavior', 'statistics', 'instances', 'data']) {
     await page.locator('[data-settings-tab="' + pane + '"]').click();
     if (pane === 'sound') {
       await page.locator('#sound-rows button').first().waitFor();

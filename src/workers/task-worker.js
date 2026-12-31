@@ -1,9 +1,10 @@
+import { StatusActivity, SpawnActivity } from '../core/status-activity.js';
 import { createReadStream, watch } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { isInheritedEvent, parserState, parseUsageEvent, TASK_END_EVENTS, tokens } from '../core/usage-parser.js';
-import { readLogLines } from '../core/log-lines.js';
+import { readLogLines, compactedEvent, CompactedEnvelope } from '../core/log-lines.js';
 import { waitResolutions, DesktopWaitReader } from '../core/desktop-waits.js';
 
 // 定期检查近期日志，目录监听跟踪旧会话的追加，低频核对补齐漏掉的系统事件。
@@ -19,6 +20,147 @@ const sources = new Map();
 // 多实例共用桌面通知日志，测试工作线程只能查看传入的隔离目录。
 const desktopWaits = new DesktopWaitReader(workerData.startedAt, workerData.waitRoots);
 let interval, timer, scanning = false;
+let activity, enabledTools, ToolActivity, trackTools = false, trackSummon = false;
+// 切回内置角色时恢复信封中仍在等待的提问和审批，不为已隐藏的通知重建信封。
+let visibleWaits = [];
+
+// 分项关闭时不采集桌面压缩回执，仍保留原有的通知读取。
+function trackCompact() {
+  return trackTools && (!enabledTools || enabledTools.has('compact'));
+}
+
+const TOOL_TYPES = new Set(['custom_tool_call','function_call','item_started','item_completed','context_compacted',
+  'compacted','compaction','compaction_summary','context_compaction','image_generation_begin',
+  'image_generation_end','image_generation_call']);
+const TOOL_MARKERS = [...TOOL_TYPES].map(type => '"' + type + '"');
+
+// 只对标准外层字段顺序走快速路径。不同版本、未知字段及用户答复仍交给完整解析器。
+const LOG_HEADER = /^\{(?:"timestamp":"[0-9T:Z.+-]+",)?(?:"ordinal":\d+,)?"type":"(response_item|event_msg|compacted)","payload":\{(?:"type":"(\w+)"(?:,"role":"(\w+)")?)?/;
+// 先读定长的日志头，遇到未知顺序时回退到完整事件解析。
+function logHeader(line) {
+  return LOG_HEADER.exec(line.toString('utf8', 0, 512));
+}
+
+// 压缩记录只留下外层元数据。损坏的记录在任务线程中跳过，账本仍执行自己的严格校验。
+function compactReader() {
+  const envelope = new CompactedEnvelope();
+  let invalid = false;
+  return {
+    // 分块读入压缩摘要，一旦外层无效便停止解析这一行。
+    write(bytes) {
+      if (invalid) return;
+      try { envelope.write(bytes); } catch { invalid = true; }
+    },
+    // 使用简短的有效事件继续原有的去重与轮次处理。
+    finish() {
+      if (invalid) return;
+      try { return Buffer.from(JSON.stringify(envelope.event())); } catch { return; }
+    },
+  };
+}
+
+// 生图结果的 Base64 不含引号。流式略过图像，保留前后的编号、状态及错误字段，最后仍由 JSON 解析器验证。
+function imageReader(prefix) {
+  const parts = [Buffer.from(prefix)];
+  let remaining = prefix.length, ended = false, tail = 0, length = 0;
+  return {
+    // 保留结果字段以外的元数据，跨数据块跳过图像正文。
+    write(bytes) {
+      length += bytes.length;
+      if (remaining) {
+        const n = Math.min(remaining, bytes.length);
+        remaining -= n;
+        bytes = bytes.subarray(n);
+      }
+      if (!ended) {
+        const end = bytes.indexOf(34);
+        if (end < 0) return;
+        bytes = bytes.subarray(end);
+        ended = true;
+      }
+      tail += bytes.length;
+      if (tail <= 1024 * 1024) parts.push(bytes);
+    },
+    // 收到完整的结果结尾后，再交给上层解析元数据。
+    finish() {
+      // 沿用完整解析的大小上限。小记录允许带较长的修订提示，超大结果只保留短回执。
+      if (ended && (length <= 1024 * 1024 || tail <= 65536)) return Buffer.concat(parts);
+    },
+  };
+}
+
+// 创建子代理只匹配小于 8 KiB 的回执；用户消息可能携带等待卡片的答复，不能一并跳过。
+function largeLineReader(head) {
+  const header = logHeader(head);
+  if (header?.[1] === 'compacted') return trackCompact() ? compactReader() : null;
+  if (header?.[1] !== 'response_item') return;
+  const kind = header[2];
+  if (kind === 'custom_tool_call_output' || kind === 'function_call_output' || kind === 'reasoning'
+    || (kind === 'message' && ['assistant','developer','system'].includes(header[3]))) return null;
+  if (kind === 'image_generation_call') {
+    const match = /"result"\s*:\s*"/.exec(head.toString('latin1'));
+    if (match) return imageReader(head.subarray(0,match.index + match[0].length));
+  }
+}
+
+// 结果记录中的大图只保留元数据，其他超长工具输出仍然跳过。
+function parseActivity(line) {
+  if (line.subarray(0,1024).includes('"compacted"')) {
+    const summary = compactedEvent(line);
+    if (summary) return summary;
+  }
+  if (line.length > 1024 * 1024) {
+    const head = line.subarray(0,65536).toString('utf8');
+    if (!/"(image_generation_call|image_generation_end|ImageGeneration|image_gen\.generation)"/.test(head)) return;
+    const match = /"result"\s*:\s*"/.exec(head);
+    if (!match) return;
+    const start = Buffer.byteLength(head.slice(0,match.index + match[0].length));
+    const end = line.indexOf(34,start);
+    if (end < 0 || line.length - end > 65536) return;
+    line = Buffer.concat([line.subarray(0,start),line.subarray(end)]);
+  }
+  try { return JSON.parse(line.toString('utf8')); } catch { return null; }
+}
+
+// 仅在有待确认的创建请求时读取对应的小型回执，不解析普通对话和其它工具输出。
+function activityEvent(line, state, event, home, kind) {
+  if (!state.thread || state.source !== '主任务' || !state.turn || state.turnFinished) return;
+  if (!event) {
+    if (!line) return;
+    const spawn = trackSummon && (!kind || kind === 'function_call' || kind === 'function_call_output')
+      && line.length <= 1024 * 1024 && (line.includes('"spawn_agent"') && line.includes('"function_call"')
+      || (line.length < 8192 && line.includes('"function_call_output"') && state.spawn?.pending.size
+        && [...state.spawn.pending.keys()].some(id=>line.includes(id))));
+    if (!spawn) {
+      if (!trackTools || !ToolActivity) return;
+      if (kind) {
+        if (!TOOL_TYPES.has(kind)) return;
+      } else {
+        const header = line.subarray(0,65536);
+        if (!TOOL_MARKERS.some(mark => header.includes(mark))) return;
+      }
+    }
+    event = parseActivity(line);
+    if (!event) return;
+  }
+  const time = Date.parse(event.timestamp), p = event.payload;
+  if (!p || !(time > workerData.startedAt) || isInheritedEvent(event, state, time)
+    || (p.thread_id && p.thread_id !== state.thread) || (p.turn_id && p.turn_id !== state.turn)) return;
+  const record = { home, thread: state.thread, turn: state.turn, time, activity: true };
+  if (trackSummon && event.type === 'response_item' && (p.name === 'spawn_agent' || p.type === 'function_call_output')) {
+    // 普通工具回执不创建缓存，也不会被当作子代理创建成功。
+    if (p.type === 'function_call_output' && !state.spawn?.pending.has(p.call_id)) return;
+    if ((state.spawn ??= new SpawnActivity()).read(p, state.turn)) return { ...record, summon: true };
+    return;
+  }
+  if (event.type === 'token_usage_record' || p.type === 'token_count') {
+    const usage = completedTurnUsage(state);
+    if (usage) return { ...record, usage };
+  } else if (trackTools && ToolActivity && ['response_item','event_msg','compacted'].includes(event.type)) {
+    const actions = (state.statusTools ??= new ToolActivity()).read(event, time, enabledTools, state.turn);
+    if (actions.length) return { ...record, actions };
+  }
+}
 
 // 与账本一样用文件编号和创建时间识别更换，支持 Windows 和 macOS。
 function identity(stat) {
@@ -27,6 +169,8 @@ function identity(stat) {
 
 // 只解析会话、轮次和计数记录，跳过对话正文与工具输出。
 function taskEvent(line) {
+  // 替换历史可能含有旧的任务边界，先检查外层，避免解码整份历史。
+  if (line?.length > 1024 * 1024 && line.subarray(0,1024).includes('"compacted"')) return null;
   if (!line || !(LOG_MARKERS.some((marker) => line.includes(marker))
     || (line.includes('"event_msg"') && EVENT_MARKERS.some((marker) => line.includes(marker))))) return null;
   try {
@@ -42,7 +186,7 @@ function taskEvent(line) {
 function logLines(file, offset, size) {
   if (offset >= size) return [];
   const stream = createReadStream(file, { start: offset, end: size - 1, highWaterMark: CONTEXT_BYTES });
-  return readLogLines(stream, offset);
+  return readLogLines(stream, offset, { largeLineReader });
 }
 
 // 校验完整的轮次计数，只把显示需要的输入、输出和缓存分项交给主进程。
@@ -71,10 +215,13 @@ function completedTurnUsage(state) {
 
 // 只有读到开始边界才把之前的会话累计作为基线；日志从中间接入时仍可使用本轮原生快照。
 function beginTurnUsage(state, previousTurn, atStart) {
+  delete state.spawn;
   const firstTurn = !previousTurn && state.fromBeginning && !state.parent && state.boundary === null;
   state.turnBaseline = atStart ? state.total ?? (firstTurn ? EMPTY_USAGE : null) : null;
   state.collectTurnRequests = atStart || state.fromBeginning;
   state.turnFinished = false;
+  // 会话辅助函数可以复用，上一轮 exec 的补播标记不能带入新轮次。
+  if (state.statusTools) state.statusTools.calls.length = 0;
   state.nativeTurnUsage = null;
   state.turnRequests = null;
 }
@@ -141,10 +288,14 @@ function applyTaskEvent(event, state, home) {
   if (task?.turn && !state.turn) state.turn = task.turn;
   if (task?.turn && task.turn === state.turn) {
     if (task.status === 'complete' && task.source === '主任务') task.turnUsage = completedTurnUsage(state);
-    if (task.status === 'complete' || task.status === 'cancelled') state.turnFinished = true;
+    // 明确失败后迟到的计数或工具结果不能让任务重新进入运行态。
+    if (event.payload.type !== 'error') state.turnFinished = true;
   }
   // 通用错误仍可提醒，可能随后重试，不能当成明确的轮次结束边界。
   if (task && event.payload.type !== 'error') task.terminal = true;
+  // 仅采用带结束边界的真实中断，过滤会话分支复制的父轮次标记。
+  if (task?.status === 'cancelled' && event.payload.reason === 'interrupted'
+    && Number.isFinite(event.payload.completed_at)) task.interrupted = true;
   return task;
 }
 
@@ -203,15 +354,31 @@ async function checkFile(source, file, changedByWatch) {
     }
     for await (const entry of logLines(file, start, stat.size)) {
       offset = entry.offset;
+      if (!entry.line?.length) continue;
+      const header = logHeader(entry.line);
+      const response = header?.[1] === 'response_item';
+      const compressed = header?.[1] === 'compacted';
+      const kind = compressed ? 'compacted' : header?.[2];
+      // 工具返回值和模型推理内容不产生任务边界。已知压缩记录只读取外层，避免扫描替换历史里的旧通知。
+      if (response && (kind === 'custom_tool_call_output' || kind === 'reasoning'
+        || (kind === 'function_call_output' && !state.spawn?.pending.size))) continue;
+      if (compressed && !trackCompact()) continue;
       // 任务继续执行时也可撤销已处理的卡片。没有对应审批时跳过操作结果，避免反序列化工具输出。
-      if (state.source === '主任务' && state.thread) {
+      if (state.source === '主任务' && state.thread && (!kind || kind === 'message'
+        || (kind === 'item_completed' && source.approvals.size))) {
         const approvals = source.approvals.get(state.thread);
         for (const answer of waitResolutions(entry.line, state.thread, approvals)) {
           if (answer.time > workerData.startedAt && !isInheritedEvent(answer, state, answer.time))
             tasks.push({ home: source.id, thread: state.thread, request: answer.request, time: answer.time, event: answer.event, resolved: true });
         }
       }
-      const task = applyTaskEvent(taskEvent(entry.line), state, source.id);
+      if (response && kind === 'message') continue;
+      const event = !kind || (header[1] === 'event_msg' && EVENT_TYPES.includes(kind)) ? taskEvent(entry.line) : null;
+      const task = applyTaskEvent(event, state, source.id);
+      if (activity && !task) {
+        const signal = activityEvent(entry.line, state, event, source.id, kind);
+        if (signal) tasks.push(signal);
+      }
       if (!task) continue;
       if (!(task.time > workerData.startedAt)) continue;
       // 同一日志的边界和用量一起发送，实时提醒和计费观测均独立于账本。
@@ -219,7 +386,8 @@ async function checkFile(source, file, changedByWatch) {
         turn: task.turn, time: task.time, status: task.status, source: task.source, turnUsage: task.turnUsage,
         // 仅把限额事件的编号与账号摘要交给主进程，实际失败原因与队列仍须逐轮复查。
         ...(task.usageLimited ? { usageLimited: true, account: state.account } : {}),
-        ...(task.start ? { start: true } : {}), ...(task.terminal ? { terminal: true } : {}) });
+        ...(task.start ? { start: true } : {}), ...(task.terminal ? { terminal: true } : {}),
+        ...(task.interrupted ? { interrupted: true } : {}) });
     }
   }
   source.files.set(file, { key, size: stat.size, mtime: stat.mtimeMs, offset, state });
@@ -348,13 +516,31 @@ async function scan() {
   timer = null;
   scanning = true;
   try {
+    // 用户开启工具表情后才加载语法分析器。安装文件损坏也不能中断原有任务及审批提醒。
+    if (trackTools && ToolActivity === undefined) {
+      try { ({ ToolActivity } = await import('../core/status-tools.js')); }
+      catch { ToolActivity = null; }
+    }
     // 先读通知，再查同一批会话的答复和结束边界，已经处理的卡片无需进入展示队列。
-    const waits = await desktopWaits.scan(sources).catch(() => []);
+    const compactStarts = trackCompact() ? [] : undefined;
+    const waits = await desktopWaits.scan(sources, Date.now(), compactStarts).catch(() => []);
+    // 整批扫描使用同一组编号。中途移除信封不能丢掉本批回执，也不能代替真实审批。
+    for (const source of sources.values()) source.approvals.clear();
+    const pending = visibleWaits;
+    trackApprovals(pending);
+    if (activity) trackApprovals(activity.pendingApprovals());
     trackApprovals(waits);
     const batches = await Promise.allSettled([...sources.values()].map(checkSource));
     const events = batches.flatMap((batch) => batch.status === 'fulfilled' ? batch.value : []);
     const starts = events.filter((task) => task.start);
-    const tasks = events.filter((task) => !task.start && !task.resolved);
+    const tasks = events.filter((task) => !task.start && !task.resolved && !task.activity);
+    if (activity) {
+      const snapshot = activity.update([...events, ...waits], new Set(sources.keys()), Date.now(), pending,
+        trackCompact() ? compactStarts : undefined);
+      // 复用任务和待办记录，不另外启动检测或向角色页发送编号。
+      for (const task of activity.completed.values()) task.workComplete = true;
+      if (snapshot) parentPort.postMessage({ type: 'status-activity', snapshot });
+    }
     waits.push(...events.filter(task => task.resolved));
     if (tasks.length || waits.length)
       parentPort.postMessage({ type: 'tasks', tasks, ...(starts.length ? { starts } : {}), ...(waits.length ? { waits } : {}) });
@@ -379,12 +565,39 @@ function reconcileSources() {
 }
 
 // 重配时只增删变化的实例，间隔调整不会重置已有会话的读取位置。
-function configure({ instances, interval: nextInterval }) {
+function configure({ instances, interval: nextInterval, status = false, toolActions }) {
+  if (status && !activity) activity = new StatusActivity();
+  const tools = status === 'tools' || status === 'tools+summon' || status === true;
+  const summon = status === 'summon' || status === 'tools+summon' || status === true;
+  if (trackSummon && !summon) {
+    for (const source of sources.values())
+      for (const file of source.files.values()) if (file.state) delete file.state.spawn;
+    for (const row of activity.threads.values()) delete row.summon;
+  }
+  trackSummon = summon;
+  if (trackTools && !tools) {
+    for (const source of sources.values())
+      for (const file of source.files.values()) if (file.state) delete file.state.statusTools;
+    for (const row of activity.threads.values()) delete row.tool;
+  }
+  trackTools = tools;
+  enabledTools = tools && toolActions ? new Set(toolActions) : undefined;
+  if (!status && activity) {
+    activity = null;
+    parentPort.postMessage({ type: 'status-activity', snapshot: null });
+  }
   const ids = new Set(instances.map(({ id }) => id));
+  let removed = false;
   for (const [id, source] of sources) {
     if (ids.has(id)) continue;
+    removed = true;
     source.watcher?.close();
     sources.delete(id);
+  }
+  // 最后一个实例移除后不会再定时扫描，主动清除已移除实例的动作和用量。
+  if (activity && removed) {
+    const snapshot = activity.update([], ids);
+    if (snapshot) parentPort.postMessage({ type: 'status-activity', snapshot });
   }
   let added = false;
   for (const { id, home } of instances) {
@@ -404,10 +617,7 @@ function configure({ instances, interval: nextInterval }) {
 // 一个 Worker 负责所有实例，核对过程与账本的查询和重建队列独立。
 parentPort.on('message', (message) => {
   if (message.type === 'configure') configure(message);
-  if (message.type === 'approvals') {
-    for (const source of sources.values()) source.approvals.clear();
-    trackApprovals(message.waits);
-  }
+  if (message.type === 'task-waits') visibleWaits = message.waits;
   if (message.type === 'reconcile') reconcileSources();
 });
 setInterval(reconcileSources, RECONCILE_MS).unref();

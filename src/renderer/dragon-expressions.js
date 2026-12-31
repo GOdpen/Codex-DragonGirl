@@ -161,7 +161,7 @@ export class DragonFaces {
       if (name === 'spiral-eyes') this.paintSpirals(time, amount);
     }
     compositeContext.drawImage(eyeCanvas, x, y, faceWidth, faceHeight, x, y, faceWidth, faceHeight);
-    if (name === 'omurice') this.omurice.paint(compositeContext, time, amount);
+    // 盘子和酱瓶由独立道具层绘制，这里只保留原有的眯眼和红晕。
     // 用高质量滤镜一次缩放整张合成图，防止小尺寸画布插值导致发丝锯齿。
     if (resized) {
       canvas.width = width;
