@@ -280,8 +280,8 @@ test('龙娘小屋与两个格式 3 角色按宿主版本分发，所有现有�
     if (hostVersion === '1.11.0') {
       const room = entries.get('official.room');
       assert.equal(room.minimum, '1.11.0');
-      assert.equal(room.version, '1.5.6');
-      assert.equal(room.sha256, '1f1bdfcca16fe29a6c0af589c50849ce78597ec68786798b8431e55ffab42af4');
+      assert.equal(room.version, '1.5.7');
+      assert.equal(room.sha256, 'e5081198fc472354ead0738a6470b561d79402ade7b94a8210cb6e683fd238ce');
     }
   }
 });
