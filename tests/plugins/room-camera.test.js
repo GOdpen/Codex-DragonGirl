@@ -8,6 +8,111 @@ import { placeNames } from '../../plugins/room/view/life/nameplates.js';
 import { roster, modelFor } from '../../plugins/room/view/life/roster.js';
 import { packModel, unpackModel } from '../../plugins/room/view/life/model-data.js';
 
+// 固定视口、相机和指针位置，方便复核缩放前后的投影。
+function wheelView() {
+  const canvas = { clientWidth: 1200, clientHeight: 800,
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: 1200, height: 800 }) };
+  const lens = orbitCamera(canvas, () => {});
+  lens.camera.aspect = 1.5;
+  lens.floor(1);
+  lens.update();
+  const anchor = lens.point(810, 430);
+  // 重新投影地面锚点，量出相对原始指针的偏移。
+  function drift() {
+    const screen = anchor.clone().project(lens.camera);
+    return Math.hypot((screen.x + 1) * 600 - 810, (1 - screen.y) * 400 - 430);
+  }
+  return { lens, drift };
+}
+
+test('住宅 1200×800 同帧连续缩放和反滚不丢失 (810,430) 锚点', () => {
+  for (const deltas of [[-100, -100], [-100, 100]]) {
+    const { lens, drift } = wheelView();
+    const before = lens.snapshot();
+    // 同一提交前直接输入两次，调用者不帮 magnify 补相机更新。
+    for (const dy of deltas) lens.magnify(Math.exp(-dy * 0.0022), 810, 430);
+    assert.ok(drift() < 1, '提交前相机应已同步');
+    lens.update();
+    assert.ok(drift() < 1, '原版偏移约为 69 或 46 CSS 像素');
+    if (deltas[1] > 0) {
+      assert.ok(Math.abs(before.zoom - lens.snapshot().zoom) < 1e-8);
+      assert.ok(before.target.distanceTo(lens.snapshot().target) < 1e-8);
+    }
+  }
+});
+
+test('滚轮在帧内合并目标，途中反向立即接手，取消后不会残留倍率', () => {
+  const { lens, drift } = wheelView();
+  const before = lens.snapshot();
+  // 按传入的毫秒时刻把滚动增量交给镜头。
+  const send = (px, now) => lens.wheelBy(px, 810, 430, now);
+  send(-100, 0);
+  send(100, 0);
+  lens.advance(16);
+  assert.deepEqual(lens.snapshot(), before);
+  send(-100, 18);
+  send(-100, 19);
+  assert.deepEqual(lens.snapshot(), before);
+  let last = before.zoom;
+  for (let i = 1; i <= 32; i++) {
+    lens.advance(19 + i * 16);
+    const z = lens.snapshot().zoom;
+    assert.ok(z >= last && z - last < 0.24);
+    assert.ok(drift() < 1);
+    last = z;
+  }
+  assert.equal(lens.moving, false);
+  assert.ok(Math.abs(last - Math.exp(0.44)) < 1e-8);
+  for (let i = 0; i < 10; i++) {
+    send(-4, 560 + i * 9);
+    lens.advance(568 + i * 9);
+    assert.ok(lens.snapshot().zoom > last);
+    last = lens.snapshot().zoom;
+    assert.ok(drift() < 1);
+  }
+  send(1, 655);
+  lens.advance(668);
+  assert.ok(lens.snapshot().zoom < last);
+  const held = lens.snapshot();
+  lens.cancelWheel();
+  lens.advance(1000);
+  assert.deepEqual(lens.snapshot(), held);
+  lens.magnify(1.1);
+  assert.ok(Math.abs(lens.snapshot().zoom / held.zoom - 1.1) < 1e-8);
+});
+
+test('减弱动态效果即时缩放，无多余动画，反向仍对齐指针', (t) => {
+  const previous = globalThis.matchMedia;
+  globalThis.matchMedia = (query) => ({ matches: query.includes('prefers-reduced-motion') });
+  t.after(() => {
+    if (previous) globalThis.matchMedia = previous;
+    else delete globalThis.matchMedia;
+  });
+  const { lens, drift } = wheelView();
+  const before = lens.snapshot();
+  lens.wheelBy(-100, 810, 430, 10);
+  assert.equal(lens.moving, false);
+  assert.ok(lens.snapshot().zoom > before.zoom && drift() < 1);
+  lens.wheelBy(100, 810, 430, 11);
+  assert.equal(lens.moving, false);
+  assert.ok(lens.snapshot().target.distanceTo(before.target) < 1e-8);
+  assert.ok(drift() < 1);
+});
+
+test('近景围绕头部连续调焦，单格不误退，越过下界才请求还原', () => {
+  const { lens } = wheelView();
+  const target = new T.Vector3(0.5, 1.03, -0.3);
+  lens.portrait(target, 0.18, 0.29, 2.46);
+  for (let n = 0; n <= 20; n++) lens.advance(n * 50);
+  lens.update();
+  assert.equal(lens.wheelBy(160, 810, 430, 1010), true);
+  for (let n = 0; n <= 28; n++) {
+    lens.advance(1010 + n * 16);
+    assert.ok(lens.snapshot().target.distanceTo(target) < 1e-8);
+  }
+  assert.equal(lens.wheelBy(100, 810, 430, 1520), false);
+});
+
 // 无界面模拟图形上下文。仅已知的软件光栅器降档，硬件和不公开驱动名的设备保留原设置。
 test('小屋软件渲染识别不影响硬件加速和受限环境', () => {
   // 仅返回虚构的驱动标识，不访问设备。

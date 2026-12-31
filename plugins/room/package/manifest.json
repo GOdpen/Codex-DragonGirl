@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "official.room",
-  "version": "1.5.5",
+  "version": "1.5.6",
   "author": "Codex DragonGirl",
   "name": {
     "zh-CN": "龙娘小屋",
@@ -19,5 +19,55 @@
     "ja-JP": "ドラゴン娘の大型育成シミュレーションゲーム",
     "ko-KR": "용소녀 대형 육성 시뮬레이션 게임"
   },
-  "icon": "assets/room.webp"
+  "icon": "assets/room.webp",
+  "settings": {
+    "interactionEnabled": {
+      "type": "boolean",
+      "label": {
+        "zh-CN": "角色互动",
+        "zh-TW": "角色互動",
+        "zh-HK": "角色互動",
+        "en-US": "Character interactions",
+        "ja-JP": "キャラクターとの交流",
+        "ko-KR": "캐릭터 상호작용"
+      },
+      "default": true
+    },
+    "interactionEmotion": {
+      "type": "boolean",
+      "label": {
+        "zh-CN": "情绪模拟",
+        "zh-TW": "情緒模擬",
+        "zh-HK": "情緒模擬",
+        "en-US": "Mood simulation",
+        "ja-JP": "気分の変化",
+        "ko-KR": "감정 시뮬레이션"
+      },
+      "default": true
+    },
+    "interactionSound": {
+      "type": "boolean",
+      "label": {
+        "zh-CN": "互动音效",
+        "zh-TW": "互動音效",
+        "zh-HK": "互動音效",
+        "en-US": "Interaction sounds",
+        "ja-JP": "交流時の効果音",
+        "ko-KR": "상호작용 효과음"
+      },
+      "default": true
+    },
+    "interactionCloseup": {
+      "type": "boolean",
+      "label": {
+        "zh-CN": "角色近景",
+        "zh-TW": "角色近景",
+        "zh-HK": "角色近鏡",
+        "en-US": "Character close-ups",
+        "ja-JP": "キャラクターのズーム",
+        "ko-KR": "캐릭터 확대"
+      },
+      "default": true
+    }
+  }
 }

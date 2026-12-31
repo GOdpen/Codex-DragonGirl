@@ -5,7 +5,8 @@ import path from 'node:path';
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import { buildFiles, envelope, signedPackage } from '../../scripts/release/plugin-dist.mjs';
-import { verifyChannelConfig } from '../../scripts/release/release-payload.mjs';
+import { fileURLToPath } from 'node:url';
+import { releaseFiles, verifyChannelConfig } from '../../scripts/release/release-payload.mjs';
 import { OfficialChannel, pluginDigest } from '../../src/core/official-channel.js';
 import { PluginManager } from '../../src/main/plugins.js';
 import { languageFor } from '../../src/core/locales.js';
@@ -275,7 +276,13 @@ test('龙娘小屋与两个格式 3 角色按宿主版本分发，所有现有�
     if (hostVersion === '1.11.0') ids.push('room', 'dafeiyu', 'jiqimao');
     assert.deepEqual([...entries.keys()].sort(), ids.map(id => 'official.' + id).sort());
     for (const entry of entries.values()) assert.ok(entry.thumbnail?.length,entry.id);
-    if (hostVersion === '1.11.0') assert.equal(entries.get('official.room').version, '1.5.5');
+    // 固定已公开验签的小屋条目，升级插件后继续支持首个提供小屋入口的宿主。
+    if (hostVersion === '1.11.0') {
+      const room = entries.get('official.room');
+      assert.equal(room.minimum, '1.11.0');
+      assert.equal(room.version, '1.5.6');
+      assert.equal(room.sha256, '1f1bdfcca16fe29a6c0af589c50849ce78597ec68786798b8431e55ffab42af4');
+    }
   }
 });
 
@@ -328,4 +335,15 @@ test('维护方不从 ZIP 作者名推断，独立视图也不一概标成游戏
   assert.deepEqual(pluginPresentation(other), { origin:'community', category:'tool' });
   assert.deepEqual(pluginPresentation({ ...other, entry:{ ...other.entry, category:'game', maintainer:'project' } }),
     { origin:'official', category:'game' });
+});
+
+// 无界面核对三端实际打包清单，避免同步源码时把可选小屋或三维引擎带入应用。
+test('三端主程序保留小屋加载样式，完整小屋仍由签名渠道独立安装', async () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  for (const extension of ['.exe', '', null]) {
+    const files = await releaseFiles(root, extension);
+    assert.ok(files.includes(path.join('src', 'renderer', 'room-loading.css')));
+    assert.ok(!files.some(file => file.startsWith(path.join('plugins', 'room') + path.sep)));
+    assert.ok(!files.some(file => path.basename(file) === 'three.module.min.js'));
+  }
 });

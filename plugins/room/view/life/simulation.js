@@ -1,7 +1,7 @@
 import { hero, neighbors } from './roster.js';
 import { homeNavigator, homeStart } from './home.js';
 import { stations, allStations } from './stations.js';
-import { person, phase } from './movement.js';
+import { holdClip, person, phase } from './movement.js';
 import { household } from './household.js';
 import { validConversation } from './gathering.js';
 import { parkLift, validLift } from './lift.js';
@@ -201,7 +201,14 @@ function readState(value, now, seed) {
 export function simulation(
   layout,
   saved,
-  { now = Date.now(), seed = Math.floor(Math.random() * 0xffffffff), notify = () => {}, excursions } = {},
+  {
+    now = Date.now(),
+    seed = Math.floor(Math.random() * 0xffffffff),
+    notify = () => {},
+    excursions,
+    shouldHold,
+    monotonic = () => performance.now(),
+  } = {},
 ) {
   const state = readState(saved, now, seed),
     nav = homeNavigator(layout),
@@ -224,8 +231,19 @@ export function simulation(
     town.depart();
     if (stopAfter) town.cancelTravel();
   }
-  const home = household(state, { nav, find, random, event, shifts, depart });
-  const town = excursions?.(state, { random, event, home, shifts });
+  // 仅当前人的实时子步可暂停。用子步中心判断覆盖，慢帧跨截止线时误差至多一步。
+  const stepContext = { state, shifts, at: 0 };
+  const release = shouldHold?.release;
+  // 检查本轮暂停是否仍有效，并同步冻结对应角色的动作时钟。
+  function held(p, dt) {
+    if (silent) return false;
+    if (!shouldHold(p, stepContext)) return false;
+    if (p.mode === 'use') holdClip(p, dt);
+    return true;
+  }
+  const services = { random, event, shifts, held: shouldHold && held, release };
+  const home = household(state, { nav, find, ...services, depart });
+  const town = excursions?.(state, { ...services, home });
   // 同一时间由一套排班分配角色。先更新来访及行程，再把新班次交给画面，杜绝同一帧分身。
   function workAt(at) {
     if (!shifts.sync(at)) return;
@@ -244,12 +262,14 @@ export function simulation(
     if (nowMs < high) state.watermark = high;
     else delete state.watermark;
     if (!live || dt > 1 || nowMs >= high) dt = (nowMs - high) / 1000;
+    const catchup = !live || dt > 2;
+    if (catchup) release?.();
     if (dt <= 0) {
       workAt(nowMs);
       return;
     }
-    const catchup = !live || dt > 2;
     silent = catchup;
+    const frameEnd = !catchup && shouldHold ? monotonic() : 0;
     if (dt > 1200) {
       const days = Math.floor(dt / 86400);
       state.seed = (state.seed + Math.imul(days + 1, 2654435761) + Math.floor(dt / 60)) >>> 0;
@@ -271,6 +291,7 @@ export function simulation(
     const step = catchup ? 0.094 : 1 / 45;
     while (dt > 1e-7) {
       const delta = Math.min(step, dt);
+      stepContext.at = frameEnd - (dt - delta * 0.5) * 1000;
       // 逐步推演跨越的交接时刻，不能把唤醒时的最后一班套用到整段行程。
       workAt(nowMs - (dt - delta) * 1000);
       state.clock += delta;

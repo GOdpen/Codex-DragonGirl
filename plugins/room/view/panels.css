@@ -202,6 +202,26 @@ dialog h2,
 .setting-row p {
   margin-top: 2px;
 }
+#settings .interaction-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+.interaction-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.interaction-option + .interaction-option {
+  padding-left: calc(var(--badge) + 12px);
+}
+.interaction-option + .interaction-option h2 {
+  font-size: 14px;
+}
+.interaction-option:has(button:disabled) {
+  opacity: 0.66;
+}
 .clock-options {
   display: grid;
   gap: 8px;
@@ -1102,14 +1122,15 @@ dialog h2,
   position: absolute;
   background: #fffefa;
   border-radius: 50%;
-  left: 14px;
-  bottom: -6px;
+  left: calc(50% + var(--near-x));
+  top: calc(50% + var(--near-y));
+  transform: translate(-50%, -50%);
   width: 6px;
   height: 6px;
 }
 .mood::before {
-  left: 18px;
-  bottom: -11px;
+  left: calc(50% + var(--far-x));
+  top: calc(50% + var(--far-y));
   width: 3px;
   height: 3px;
 }

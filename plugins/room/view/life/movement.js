@@ -2,6 +2,20 @@ import { RISE, flights } from '../layout.js';
 import { distance, point, offset } from './routes.js';
 import { altitude } from './home.js';
 
+// 部分站姿按生活时钟取 Idle 剪辑。只扣除当前任务真正跳过的秒数，绝不写进存档。
+const clipOffsets = new WeakMap();
+// 累计暂停的片段时间，避免恢复时动作跳帧。
+export function holdClip(p, dt) {
+  const last = clipOffsets.get(p);
+  if (last && last.job === p.job) last.seconds += dt;
+  else clipOffsets.set(p, { job: p.job, seconds: dt });
+}
+// 扣除暂停时长，保持角色动作时钟连续。
+export function clipClock(p, clock) {
+  const offset = clipOffsets.get(p);
+  return offset && offset.job === p.job ? clock - offset.seconds : clock;
+}
+
 // 角色的空间位置始终取自生活状态。相机和切换楼层只读取，不写入这些坐标。
 export function person(id, at, yaw = 0) {
   return {

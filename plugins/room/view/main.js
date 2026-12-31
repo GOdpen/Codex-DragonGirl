@@ -9,6 +9,12 @@ import { panels, readClock } from './life/panels.js';
 import { residents } from './life/residents.js';
 import { closeModels } from './life/models.js';
 import { cameraInput } from './life/camera-input.js';
+import { actorGestures, dragThreshold, wheelGestures, wheelPixels } from './interaction/input.js';
+import { closeupCamera } from './interaction/closeup.js';
+import { bindPrefs, readPrefs } from './interaction/settings.js';
+import { createController } from './interaction/controller.js';
+import { createEmotionState } from './interaction/emotion-state.js';
+import { createInteractionSound } from './interaction/sound.js';
 
 // 隔离视图只读取属于本插件的存档和显示状态。
 const api = window.officialPlugin;
@@ -49,6 +55,9 @@ let tappedDoor = false,
   pendingCommand = 0;
 let recovery = null;
 const contacts = new Map();
+const prefs = readPrefs(initial.settings), gestures = actorGestures(), wheels = wheelGestures();
+let controller, closeup, unbindPrefs;
+let actorClick = false, firstActorClick = false, blurred = !document.hasFocus();
 // 键盘与拖动共用当前场景相机。切换、返回与点击家具不改变生活进度。
 const input = cameraInput({
   // 首次按下接管位置，包括尚未完成的跟随缓动。
@@ -63,8 +72,50 @@ const input = cameraInput({
   locate,
 });
 // 只计算前台可观察时间。按住指针、弹窗和加载中都不进入闲置跟随。
-function cameraStep(now) {
-  input.frame(now, !!drag || !!trip || !!recovery || ui.open || unavailable || !mounted, following);
+function cameraStep(now, dt) {
+  const blocked = !!trip || !!recovery || ui.open || unavailable || !mounted || blurred || !visible || document.hidden;
+  if (!blocked && drag) respond(gestures.hold(performance.now(), actorAt));
+  input.frame(now, !!drag || blocked, following);
+  // 按住和抚摸都重置闲置计时，只有真正接管镜头时才暂停追踪。
+  if (!blocked && closeup.id && !closeup.track(life.context(closeup.id), dt, drag?.owner ?? gestures.mode))
+    leaveCloseup('invalid');
+}
+// 交互只读最近一帧真实出现的人。关闭后不增加任何场景射线查询。
+function actorAt(x, y) {
+  return prefs.interactionEnabled && life ? life.actorAt(x, y, closeup.id) : null;
+}
+// 仅在允许互动且取景成功后记录当前近景目标。
+function enterCloseup(ctx) {
+  if (!prefs.interactionEnabled || !prefs.interactionCloseup || !closeup.enter(ctx, following)) return false;
+  canvas.dataset.closeup = ctx.id;
+  return true;
+}
+// 复核当前角色后派发有效手势并请求重绘。
+function respond(intent) {
+  if (!intent || !prefs.interactionEnabled) return;
+  const ctx = life.context(intent.id);
+  if (!ctx) return;
+  if (intent.kind === 'hold') enterCloseup(ctx);
+  controller.accept(intent, ctx);
+  scene.request();
+}
+// 退出近景时清空手势，重新开始计算闲置时间。
+function leaveCloseup(reason) {
+  if (!closeup?.exit(reason)) return false;
+  delete canvas.dataset.closeup;
+  cancel();
+  activity();
+  return true;
+}
+// 切换楼层或场景前清理近景和旧的拾取目标。
+function changeView() {
+  if (!leaveCloseup('switch')) cancel();
+  life?.invalidate();
+}
+// 视图失焦、隐藏或进入面板时关闭互动音效。
+function interactionVolume() {
+  const active = visible && !document.hidden && !blurred && !ui?.open && !trip && !unavailable;
+  controller?.setVolume(active ? volume : 0);
 }
 // 普通点击或按键也重新计算闲置时间，界面自身的状态刷新不参与。
 function activity() {
@@ -116,7 +167,8 @@ function playback() {
   const on = visible && !document.hidden && !ui?.open && !unavailable;
   // 只有真实隐藏或最小化才暂停页面自身的提示动效，前台角色预览仍可以正常播放。
   document.body.toggleAttribute('data-suspended', !visible || document.hidden);
-  if (!on) input.reset();
+  if (!on) cancel();
+  interactionVolume();
   curtain.visible(on);
   if (!on && !trip && !ui?.open && !initial.probe && !unavailable) travel.loading(place);
   scene.setVisible(on);
@@ -160,12 +212,13 @@ async function go(next, automatic = false, leave = false) {
     cancelTrip();
   }
   if (place === next) return;
-  cancel();
+  changeView();
   status();
   recovery = null;
   $('trip-error').hidden = true;
   const request = { from: place, origin, target: next };
   trip = request;
+  interactionVolume();
   travel.loading(next);
   scene.playback(false);
   try {
@@ -241,7 +294,7 @@ function warning(key) {
 // 只读楼层切换。在整栋剖面仍可选择单层。
 function switchLevel(next, manual = true, preserve = false) {
   if (unavailable || ![0, 1, 2, 3].includes(next)) return;
-  cancel();
+  changeView();
   if (manual) follow(false);
   status();
   level = next;
@@ -253,17 +306,28 @@ function switchLevel(next, manual = true, preserve = false) {
 // 别墅的参观角度独立于当前住宅和生活层，不允许把虚拟二层当成主屋二楼。
 function visitFloor(view) {
   if (trip || unavailable || !scene.villaLevel()) return;
-  cancel();
+  changeView();
   follow(false);
   scene.villaDisplay(view);
   travel.villa(scene.villaLevel());
 }
 // 经过点击阈值后才移动镜头，避免指挥角色时发生轻微抖动。
+function stopWheel() {
+  wheels.cancel();
+  scene.active.lens.cancelWheel();
+}
 function cancel() {
+  stopWheel();
   input.reset();
+  gestures.cancel();
+  controller?.cancel();
   drag = null;
   clearTimeout(pendingCommand);
+  for (const id of contacts.keys()) {
+    if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+  }
   contacts.clear();
+  tappedDoor = firstDoorTap = actorClick = firstActorClick = false;
   delete canvas.dataset.action;
   delete canvas.dataset.stair;
 }
@@ -298,9 +362,10 @@ function direct(via, x, y) {
 // 按下时只记录手势，松开后才区分右键取消与拖动镜头。
 function down(e) {
   tappedDoor = false;
+  actorClick = false;
   clearTimeout(pendingCommand);
   if (trip || unavailable || !mounted) return;
-  scene.interrupt();
+  if (!closeup.id) scene.interrupt();
   e.preventDefault();
   canvas.focus({ preventScroll: true });
   canvas.setPointerCapture(e.pointerId);
@@ -309,11 +374,22 @@ function down(e) {
     pan = e.button !== 0 || e.shiftKey;
   contacts.set(e.pointerId, { x, y });
   if (contacts.size > 1) {
-    drag = { span: span() };
+    gestures.cancel();
+    controller?.cancel();
+    drag = { owner: 'pinch', span: span() };
     return;
   }
   // 只有地图小牌能指定地点。画布的同名属性记录角色当前使用的家具，不能覆盖这次射线拾取。
   const pin = place === 'map' && e.currentTarget !== canvas ? e.currentTarget.dataset.destination : null;
+  const pressedAt = performance.now();
+  const actor = !pan && !pin ? actorAt(x, y) : null;
+  if (actor) {
+    hover(null);
+    actorClick = true;
+  }
+  const canHold = e.pointerType === 'touch' && actor && prefs.interactionCloseup &&
+    !closeup.id && life.context(actor.id)?.closeup;
+  gestures.begin(actor, x, y, pressedAt, canHold);
   drag = {
     x,
     y,
@@ -321,7 +397,7 @@ function down(e) {
     pan,
     pin,
     right: e.button === 2,
-    via: pan ? null : (pin ?? target(x, y)),
+    via: pan || actor ? null : (pin ?? target(x, y)),
     travel: 0,
   };
 }
@@ -344,7 +420,12 @@ function slide(e) {
   }
   if (drag.id !== e.pointerId) return;
   drag.travel += Math.hypot(x - drag.x, y - drag.y);
-  if (drag.travel >= 5) {
+  const motion = gestures.move(x, y, drag.travel, performance.now());
+  if (motion?.owner === 'actor') {
+    if (motion.intent) respond(motion.intent);
+    else if (motion.dx != null) controller.stroke(motion.dx, motion.dy, performance.now());
+  } else if (drag.travel >= dragThreshold) {
+    drag.owner = 'camera';
     follow(false);
     // 右键拖动在住宅、地图和店内都平移，地图上的 Shift + 左键依旧可以环绕。
     if (drag.right || (place === 'map' ? !drag.pan : drag.pan)) scene.pan(x - drag.x, y - drag.y);
@@ -363,16 +444,26 @@ function up(e) {
   }
   drag = null;
   scene.request();
+  const x = e.clientX, y = e.clientY;
+  const result = gestures.release(x, y, performance.now(), actorAt);
+  if (result) {
+    respond(result.intent);
+    if (result.stroke) controller.endStroke(performance.now());
+    return;
+  }
   // 只有完整的右键单击能取消。拖动、双指操作、失焦与丢失捕获仍只控制镜头。
-  if (gesture.travel >= 5) return;
+  if (gesture.travel >= dragThreshold) return;
   if (gesture.right) {
+    if (leaveCloseup('manual')) return;
     if (!trip && !ui.open) life?.cancelActivity();
     return;
   }
   if (gesture.pan) return;
-  const x = e.clientX,
-    y = e.clientY,
-    via = gesture.pin ?? target(x, y);
+  if (!gesture.pin && actorAt(x, y)) {
+    actorClick = true;
+    return;
+  }
+  const via = gesture.pin ?? target(x, y);
   if (via !== gesture.via) return;
   if (typeof via === 'string' && via.startsWith('villa-')) visitFloor(via.slice(6));
   else if (via === 'door') tappedDoor = true;
@@ -387,6 +478,7 @@ function up(e) {
 }
 // 聚焦当前人物并恢复跟随。
 function locate() {
+  const returnHero = leaveCloseup('locate');
   input.reset();
   // 别墅楼上与外观会遮挡首层的同行者。只有用户主动定位时才收回正在查看的剖面。
   if (life?.place === place && ['2', 'outside'].includes(scene.villaLevel())) {
@@ -394,7 +486,7 @@ function locate() {
     travel.villa(scene.villaLevel());
   }
   follow(true);
-  life?.locate();
+  life?.locate(returnHero);
 }
 // 按钮和快捷键共用同一个房门动作。自动迎客期间不反向关门。
 function door() {
@@ -408,8 +500,14 @@ function keyboard(e) {
     return;
   }
   if (e.key === 'Escape') {
-    if (drag) cancel();
-    else back();
+    if (leaveCloseup('manual')) {
+      e.preventDefault();
+      return;
+    }
+    if (drag || contacts.size) {
+      e.preventDefault();
+      cancel();
+    } else back();
     return;
   }
   if (!mounted || unavailable || trip || contacts.size || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -517,6 +615,11 @@ function bind() {
   canvas.oncontextmenu = (e) => e.preventDefault();
   // 双击门扇时仅第一次点击改变开合。
   canvas.onclick = (e) => {
+    if (e.detail <= 1) firstActorClick = actorClick;
+    if (actorClick) {
+      firstDoorTap = tappedDoor = false;
+      return;
+    }
     if (e.detail <= 1) {
       firstDoorTap = tappedDoor;
       if (tappedDoor && !trip && !unavailable) {
@@ -529,6 +632,7 @@ function bind() {
   // 双击优先聚焦，取消第一次点击暂存的家具指令。
   canvas.ondblclick = (e) => {
     clearTimeout(pendingCommand);
+    if (actorClick || firstActorClick) return;
     if (
       (!level && place === 'home') ||
       drag ||
@@ -544,28 +648,72 @@ function bind() {
     const lift = place === 'home' && level === 1 && target(e.clientX, e.clientY) === 'lift';
     scene.focus(e.clientX, e.clientY, lift ? 'lift' : atDoor);
   };
-  // 指针经过标签也能以原来的中心点缩放。
+  // 只在滚动起点精测一次。累积期间如原人物或场景失效，退回普通缩放。
+  function wheelTarget(x, y) {
+    if (closeup.id || !prefs.interactionCloseup || place === 'map') return null;
+    const hit = actorAt(x, y);
+    const ctx = hit && life.context(hit.id);
+    return ctx?.closeup ? { id: ctx.id, p: ctx.p, generation: ctx.generation } : null;
+  }
+  // 滚动达到阈值后再次核对目标身份与场景。
+  function wheelEnter(target) {
+    const ctx = life.context(target.id);
+    return !!ctx && ctx.p === target.p && ctx.generation === target.generation && enterCloseup(ctx);
+  }
+  // 滚轮只交给镜头，不生成点击、情绪、音效或暂停令牌。地图小牌沿用场景缩放。
   function wheel(e) {
+    const pixels = wheelPixels(e, canvas.clientHeight);
+    if (!pixels) return;
     e.preventDefault();
-    if (!drag && !trip && !unavailable) {
-      follow(false);
-      scene.magnify(Math.exp(-Math.max(-160, Math.min(160, e.deltaY)) * 0.0022), e.clientX, e.clientY);
-    }
+    if (!closeup || drag || trip || recovery || unavailable || !mounted || ui.open || !visible || document.hidden)
+      return;
+    // 嵌入视图挂载时可能还没取得焦点。首次有效输入也能恢复，滚轮不唤醒音频设备。
+    resumeFocus();
+    if (blurred) return;
+    const now = performance.now();
+    input.touch(now);
+    const step = wheels.scroll(pixels, e.clientX, e.clientY, now, wheelTarget, wheelEnter);
+    if (!step) return;
+    follow(false);
+    if (!scene.active.lens.wheelBy(step.pixels, step.x, step.y, now)) leaveCloseup('manual');
   }
   canvas.addEventListener('wheel', wheel, { passive: false });
+  // 视图重新获得焦点后恢复输入和互动音量。
+  function resumeFocus() {
+    if (blurred && document.hasFocus()) {
+      blurred = false;
+      input.reset();
+      interactionVolume();
+    }
+  }
   // 只响应小屋自身的手势，不注册任何全局键盘或桌面监听。
   function primeBell() {
-    if (visible && !document.hidden && !disposed && !unavailable) life?.prime();
+    if (visible && !document.hidden && !disposed && !unavailable) {
+      resumeFocus();
+      life?.prime();
+      if (!ui.open && !trip) controller?.prime();
+    }
   }
   document.addEventListener('pointerdown', primeBell, { capture: true, passive: true });
   document.addEventListener('keydown', primeBell, true);
+  document.addEventListener('pointerdown', stopWheel, true);
+  document.addEventListener('keydown', stopWheel, true);
   document.addEventListener('keydown', keyboard);
   document.addEventListener('keydown', activity, true);
   document.addEventListener('pointerdown', activity, true);
   document.addEventListener('pointermove', activity, { passive: true });
   // 抬键与失焦始终生效，即使此时弹出了设置。
   document.addEventListener('keyup', (e) => input.release(e, performance.now()), true);
-  window.addEventListener('blur', cancel);
+  window.addEventListener('blur', () => {
+    blurred = true;
+    cancel();
+    interactionVolume();
+  });
+  window.addEventListener('focus', () => {
+    blurred = false;
+    input.reset();
+    interactionVolume();
+  });
   // 在系统降低动态效果时暂停城市装饰，行走指令仍能执行。
   // 设置开关不占据地图视野，下一次会话重新尊重系统偏好。
   function toggleBackground(value) {
@@ -582,7 +730,7 @@ function bind() {
   );
   canvas.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
-    cancel();
+    changeView();
     trip = null;
     curtain.cancel();
     warning('graphics');
@@ -597,7 +745,9 @@ function bind() {
   window.addEventListener(
     'pagehide',
     () => {
-      clearTimeout(pendingCommand);
+      changeView();
+      unbindPrefs?.();
+      controller?.close();
       life?.visible(false, 0);
       disposed = true;
       trip = null;
@@ -668,7 +818,18 @@ async function start() {
   }
   // 宿主已收到页面回执。真实角色、离线进度和目标场景仍在加载层后准备，避免窗口尚未挂载时等待帧。
   try {
+    controller = createController({ emotion: createEmotionState(), sound: createInteractionSound() });
+    closeup = closeupCamera(scene, follow);
+    controller.configure(prefs);
+    unbindPrefs = bindPrefs($, api, prefs, () => {
+      stopWheel();
+      if (!prefs.interactionEnabled || !prefs.interactionCloseup) leaveCloseup('invalid');
+      if (!prefs.interactionEnabled) cancel();
+      controller.configure(prefs);
+      interactionVolume();
+    }, () => status('interactionFailed', true));
     life = residents(scene, layout, initial, {
+      controller,
       $,
       canvas,
       save,

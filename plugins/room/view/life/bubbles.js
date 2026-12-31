@@ -35,13 +35,72 @@ const ink = {
   strong: ['#588acd', 'M3 9v6m3-9v12m12-12v12m3-9v6M6 12h12M1 12h2m18 0h2'],
 };
 
-// 复用两个气泡，场景移除时一次释放。先摆放姓名与地标，气泡找不到空位就不遮挡。
+// 历史只储存相对于本帧头顶的偏移。原位留两像素滞回，连续两帧让开后沿安全直线回位。
+// 侧面的两点伸向头部，方向变化也要给它们留出空间。
+function bubbleSpot(options, width, height, reserved, previous, map, age) {
+  const [x, y] = options[0];
+  // 尝试气泡偏移位置，排除越界和遮挡区域。
+  function trySpot(dx, dy, padding) {
+    const u = Math.round(x + dx), v = Math.round(y + dy);
+    const extent = map && dx ? Math.max(22, Math.ceil(31 * Math.abs(dx) / Math.hypot(dx, 33 - dy))) : 22;
+    const left = u - extent - padding, right = u + extent + padding;
+    const top = v - 21 - padding, bottom = v + 30 + padding;
+    if (left < 0 || right > width || top < 0 || bottom > height) return;
+    if (reserved.some((r) => right > r.left && left < r.right && bottom > r.top && top < r.bottom))
+      return;
+    return { u, v, dx, dy, left, right, top, bottom };
+  }
+  if (previous) {
+    const { dx, dy } = previous;
+    const old = trySpot(dx, dy, 0);
+    if (old) {
+      if ((!dx && !dy) || !trySpot(0, 0, 2)) return old;
+      if (!previous.clear) return { ...old, clear: true };
+      const dt = age > previous.age ? Math.min(0.05, age - previous.age) : 1 / 60;
+      const f = Math.max(0, 1 - 225 * dt / Math.hypot(dx, dy));
+      // 直线被姓名或地标隔开时，宁可直接落回空位，也不让提示点穿过标签。
+      return { ...(trySpot(dx * f, dy * f, 0) ?? trySpot(0, 0, 2)), clear: true };
+    }
+  }
+  const shifts = map ? [0, 6, 12, 18] : [0];
+  let best;
+  for (let side = 0; side < options.length; side++) {
+    const [a, b] = options[side];
+    for (const d of shifts) {
+      for (const [sx, sy] of d ? [[0, -d], [d, 0], [-d, 0], [0, d]] : [[0, 0]]) {
+        const dx = a - x + sx, dy = b - y + sy;
+        if (map && Math.abs(dx) > Math.max(62, Math.abs(options[4][0] - x))) continue;
+        const spot = trySpot(dx, dy, 2);
+        if (!spot) continue;
+        if (!map || (!dx && !dy)) return spot;
+        const cost = previous ? Math.hypot(dx - previous.dx, dy - previous.dy) : side * 9 + d;
+        if (!best || cost < best.cost) best = { ...spot, cost };
+      }
+    }
+  }
+  return best;
+}
+
+// 提示点与气泡本体一起缩放，两点连线始终朝向当前人物，不沿用上一人的方向。
+function pointer(el, dx, dy) {
+  const length = Math.hypot(dx, dy) || 1;
+  const x = dx / length, y = dy / length;
+  const edge = 1 / Math.hypot(x / 19.5, y / 17);
+  for (const [name, d] of [['near', edge + 3], ['far', edge + 9]]) {
+    el.style.setProperty('--' + name + '-x', (x * d).toFixed(2) + 'px');
+    el.style.setProperty('--' + name + '-y', (y * d).toFixed(2) + 'px');
+  }
+}
+
+// 复用两个气泡，场景移除时一次释放。先摆放姓名与地标，找不到空位就不遮挡。
 export function moodBubbles(parent) {
   const vector = new T.Vector3();
+  const doc = parent.ownerDocument;
+  let history = new Map();
   const pool = Array.from({ length: 2 }, () => {
-    const el = document.createElement('div'),
-      svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    const path = document.createElementNS(svg.namespaceURI, 'path');
+    const el = doc.createElement('div'),
+      svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    const path = doc.createElementNS(svg.namespaceURI, 'path');
     svg.setAttribute('viewBox', '0 0 24 24');
     svg.append(path);
     el.className = 'mood';
@@ -50,80 +109,92 @@ export function moodBubbles(parent) {
     parent.append(el);
     return { el, path };
   });
-  // 相对真实头部投影留出头发高度，靠边或俯视时避让同伴与操作栏。
-  function show(items, camera, scale, pins, space) {
-    let count = 0;
-    if (items.length) {
-      const width = parent.clientWidth,
-        height = parent.clientHeight;
-      const reserved = space?.reserved?.slice() ?? [];
-      if (!space) reserved.push({ left: width - 61, top: height - 240, right: width, bottom: height });
-      for (const { label } of pins) {
-        if (label.hidden || !label.lastPosition) continue;
-        const { x, y } = label.lastPosition,
-          w = label.pinWidth / 2;
-        reserved.push({ left: x - w, right: x + w, top: y - 12, bottom: y + 12 });
-      }
-      // 主人的气泡在同一时刻先显示，转移焦点后不沿用上一人的残影。
-      for (const { emotion, rig, id } of items.sort(
-        (a, b) => Number(b.id === hero) - Number(a.id === hero),
-      )) {
-        if (count === pool.length) break;
-        const { icon, age, strength } = emotion;
-        if (!Object.hasOwn(ink, icon) || strength <= 0.01) continue;
+  // 清理过期的气泡位置，避免跨场景沿用旧锚点。
+  function clear() {
+    history.clear();
+    for (const { el } of pool) if (!el.hidden) el.hidden = true;
+  }
+  // 按互动优先级排列气泡，与姓名使用同一帧投影。
+  function show(items, camera, scale, pins, space, priorityId) {
+    if (!items.length) return clear();
+    const width = parent.clientWidth, height = parent.clientHeight;
+    const reserved = space?.reserved?.slice() ?? [];
+    if (!space) reserved.push({ left: width - 61, top: height - 240, right: width, bottom: height });
+    for (const { label, body } of pins) {
+      if (body) reserved.push(body);
+      if (label.hidden || !label.lastPosition) continue;
+      const { x, y } = label.lastPosition, w = label.pinWidth / 2;
+      reserved.push({ left: x - w, right: x + w, top: y - 12, bottom: y + 12 });
+    }
+    // 被点击者优先。交换排序不能把上一名角色的方位带给下一名。
+    const rank = ({ id }) => (id === priorityId ? 2 : id === hero ? 1 : 0);
+    const next = new Map(), available = new Set(pool);
+    for (const { emotion, rig, id } of items.sort((a, b) => rank(b) - rank(a))) {
+      if (!available.size) break;
+      const { icon, age, strength } = emotion;
+      if (!Object.hasOwn(ink, icon) || strength <= 0.01) continue;
+      let anchor = space && pins.find((p) => p.id === id)?.anchor;
+      if (!anchor) {
         rig.bones.Head.getWorldPosition(vector);
         vector.y += 0.173 * scale;
-        const radius =
-          (0.49 * scale * height * 0.5 * camera.projectionMatrix.elements[5]) /
-          Math.max(0.01, camera.position.distanceTo(vector));
-        vector.project(camera);
-        const x = ((1 + vector.x) * width) / 2,
-          y = ((1 - vector.y) * height) / 2;
-        if (vector.z <= -1 || vector.z >= 1 || x < 0 || x > width || y < 0 || y > height) continue;
-        const up = y - radius - 26;
-        const dx = Math.max(28, 0.89 * radius);
-        const candidates = [
-          [x, up],
-          [x + dx, y - radius * 0.83 - 19],
-          [x - dx, y - radius * 0.83 - 19],
-          [x, up - 32],
-          [x + radius + 25, y - 9],
-          [x - radius - 25, y - 9],
-        ];
-        for (const [u, v] of candidates) {
-          if (u < 24 || u > width - 24 || v < 24 || v > height - 30) continue;
-          if (
-            reserved.some((r) => u + 24 > r.left && u - 24 < r.right && v + 26 > r.top && v - 24 < r.bottom)
-          )
-            continue;
-          const { el, path } = pool[count++];
-          if (el.dataset.mood !== icon) {
-            el.dataset.mood = icon;
-            el.style.color = ink[icon][0];
-            path.setAttribute('d', ink[icon][1]);
-          }
-          if (el.dataset.actor !== id) el.dataset.actor = id;
-          const size = 0.76 + 0.24 * strength;
-          el.style.opacity = strength.toFixed(2);
-          el.style.transform =
-            'translate(' +
-            Math.round(u) +
-            'px,' +
-            Math.round(v - 1.9 * Math.sin(age * 2.38)) +
-            'px) translate(-50%,-50%) scale(' +
-            size.toFixed(3) +
-            ')';
-          if (el.hidden) el.hidden = false;
-          reserved.push({ left: u - 23, right: u + 23, top: v - 24, bottom: v + 27 });
-          break;
-        }
+        vector.applyMatrix4(camera.matrixWorldInverse);
+        if (-vector.z < camera.near || -vector.z > camera.far) continue;
+        const radius = (0.49 * scale * height * 0.5 * camera.projectionMatrix.elements[5]) / -vector.z;
+        vector.applyMatrix4(camera.projectionMatrix);
+        anchor = { x: ((1 + vector.x) * width) / 2, y: ((1 - vector.y) * height) / 2, radius };
       }
+      const { x, y, radius } = anchor;
+      if (x < 0 || x > width || y < 0 || y > height) continue;
+      const up = space ? Math.floor(y - radius) - 33 : y - radius - 26;
+      const dx = Math.max(28, 0.89 * radius);
+      const options = space ? [
+        [x, up], [x, up - 31],
+        [x + 48, up], [x - 48, up],
+        [x + radius + 35, y - 9], [x - radius - 35, y - 9],
+        [x + 54, up - 40], [x - 54, up - 40],
+      ] : [
+        [x, up],
+        [x + dx, y - radius * 0.83 - 19],
+        [x - dx, y - radius * 0.83 - 19],
+        [x, up - 32],
+        [x + radius + 25, y - 9],
+        [x - radius - 25, y - 9],
+      ];
+      const previous = space && history.get(id);
+      const spot = bubbleSpot(options, width, height, reserved, previous, !!space, age);
+      if (!spot) {
+        // 彻底被挡住时不显示旧坐标，仅跨越两帧保留相对方位。
+        if (previous && (previous.misses ?? 0) < 2)
+          next.set(id, { ...previous, misses: (previous.misses ?? 0) + 1 });
+        continue;
+      }
+      const { u, v } = spot;
+      if (space) next.set(id, { dx: spot.dx, dy: spot.dy, clear: spot.clear, age });
+      const slot = pool.find((p) => available.has(p) && p.el.dataset.actor === id)
+        ?? available.values().next().value;
+      available.delete(slot);
+      const { el, path } = slot;
+      if (el.dataset.mood !== icon) {
+        el.dataset.mood = icon;
+        el.style.color = ink[icon][0];
+        path.setAttribute('d', ink[icon][1]);
+      }
+      if (el.dataset.actor !== id) el.dataset.actor = id;
+      const size = 0.76 + 0.24 * strength;
+      el.style.opacity = strength.toFixed(2);
+      const center = Math.round(v - 1.9 * Math.sin(age * 2.38));
+      pointer(el, x - u, y - center);
+      el.style.transform = 'translate(' + u + 'px,' + center +
+        'px) translate(-50%,-50%) scale(' + size.toFixed(3) + ')';
+      if (el.hidden) el.hidden = false;
+      reserved.push(spot);
     }
-    for (let i = count; i < pool.length; i++) if (!pool[i].el.hidden) pool[i].el.hidden = true;
+    history = next;
+    for (const { el } of available) if (!el.hidden) el.hidden = true;
   }
-  // 预览与卸载不保留上一场景的图标。
   function dispose() {
+    clear();
     for (const { el } of pool) el.remove();
   }
-  return { show, dispose };
+  return { show, clear, dispose };
 }

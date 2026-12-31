@@ -169,7 +169,7 @@ export function characterRig(actor) {
     bone.quaternion.slerp(q, weight);
   }
   // 小腿跟随踏步和脚踏。最后把脚掌还原到水平面，脚尖不会扎入踏板。
-  function foot(sign, x, y, z, weight = 1, pitch = 0) {
+  function foot(sign, x, y, z, weight = 1, pitch = 0, yaw = 0) {
     const side = sign > 0 ? 'L' : 'R';
     solve(
       ['Thigh' + side, 'Shin' + side, 'Foot' + side],
@@ -183,6 +183,7 @@ export function characterRig(actor) {
       .getWorldQuaternion(rotation())
       .invert()
       .multiply(root.getWorldQuaternion(rotation()));
+    if (yaw) q.multiply(rotation().setFromAxisAngle(vector(0, 1, 0), yaw));
     if (pitch) q.multiply(rotation().setFromAxisAngle(vector(1, 0, 0), pitch));
     ankle.quaternion.slerp(q, weight);
   }
@@ -255,7 +256,7 @@ export function stairFeet(rig, p) {
   rig.bend('ArmR', -lead * 0.31 * Math.sin(u * Math.PI));
 }
 // 实际跨距与根部位移保持同步。支撑期鞋跟向后，离地期脚尖向前。
-export function strideFeet(rig, cycle, run = false) {
+export function strideFeet(rig, cycle, run = false, planted = 0) {
   const pace = run ? 0.493 : 0.455;
   const bounce = Math.cos(4 * Math.PI * cycle);
   rig.pelvis(0, (run ? 0.299 : 0.294) - bounce * (run ? 0.017 : 0.009), 0);
@@ -264,11 +265,12 @@ export function strideFeet(rig, cycle, run = false) {
     const f = (cycle + (sign > 0 ? 0 : 0.5)) % 1;
     const support = run ? 0.391 : 0.5;
     const air = Math.max(0, (f - support) / (1 - support));
-    const lift = Math.sin(air * Math.PI);
+    // 停在双支撑附近，保留脚掌的前后落点，只收完最后少量抬脚高度。
+    const lift = Math.sin(air * Math.PI) * (1 - planted);
     const z = f < support ? (support * 0.5 - f) * pace : (smooth(air) - 0.5) * pace * support;
     rig.foot(sign, sign * 0.073, 0.063 + (run ? 0.121 : 0.057) * lift, z, 1, (run ? 0.47 : 0.21) * lift);
     const swing = Math.cos(Math.PI * 2 * f);
     if (run) rig.hand(sign, sign * 0.156, 0.437 + 0.054 * swing, 0.078 - 0.133 * swing);
-    else rig.bend(sign > 0 ? 'ArmL' : 'ArmR', 0.33 * swing);
+    else rig.bend(sign > 0 ? 'ArmL' : 'ArmR', 0.33 * swing * (1 - planted));
   }
 }
