@@ -171,15 +171,28 @@ try {
   assert.deepEqual(await page.locator('.plug-list-card').evaluateAll(cards => cards.slice(0, 3).map(c => c.dataset.plugin)),
     ['official.room', 'official.match3', 'official.water']);
   await checkIcons('available');
-  // 进度更新会重绘整张卡片，同时核对下载中没有丢失图片入口。
+  // 托管桌面用真实安装点击记录初始高度，按插件编号追踪重绘后的卡片。
   await page.evaluate(() => {
-    window.iconChecks = { progress: 0, missing: 0 };
+    const list = document.getElementById('plugin-list');
+    const heights = new Map();
+    window.iconChecks = { progress: 0, missing: 0, shifts: [], samples: {} };
+    // 在按钮禁用和首个进度通知之前记录可安装卡片。
+    list.addEventListener('click', event => {
+      const card = event.target.closest('.plug-install')?.closest('[data-plugin]');
+      if (card) heights.set(card.dataset.plugin, card.getBoundingClientRect().height);
+    }, true);
+    // 只比较同一可安装卡片，保留完成后移入已安装分组的正常排序。
     new MutationObserver(() => {
-      for (const progress of document.querySelectorAll('#plugin-list .plug-transfer')) {
+      for (const progress of list.querySelectorAll('.plug-transfer')) {
         window.iconChecks.progress++;
-        if (!progress.closest('[data-plugin]')?.querySelector('.plug-icon img')?.src) window.iconChecks.missing++;
+        const card = progress.closest('[data-plugin]');
+        if (!card?.querySelector('.plug-icon img')?.src) window.iconChecks.missing++;
+        if (!card?.querySelector('.plug-install') || !card.getClientRects().length) continue;
+        const id = card.dataset.plugin, before = heights.get(id), current = card.getBoundingClientRect().height;
+        window.iconChecks.samples[id] = (window.iconChecks.samples[id] ?? 0) + 1;
+        if (before !== current) window.iconChecks.shifts.push({ id, before, current, progress: progress.value });
       }
-    }).observe(document.getElementById('plugin-list'), { childList: true, subtree: true });
+    }).observe(list, { childList: true, subtree: true });
   });
   await install('water');
   // 先验收格式 3 角色，最后仍选中麻吕以保持后续离线重启检查的前置条件。
@@ -236,7 +249,12 @@ try {
   await checkIcons('installed');
   const checks = await page.evaluate(() => window.iconChecks);
   assert.equal(checks.missing, 0);
-  if (executablePath) assert.ok(checks.progress > 0, '没有观察到下载进度卡片');
+  assert.deepEqual(checks.shifts, [], '安装进度改变了插件卡片高度');
+  console.log('安装期间卡片高度及图标核对通过，进度采样数', checks.progress, JSON.stringify(checks.samples));
+  if (executablePath) {
+    assert.ok(checks.progress > 0, '没有观察到下载进度卡片');
+    assert.ok(Object.keys(checks.samples).length > 0, '未采样到正在安装的可见卡片');
+  }
   await game.locator('.plug-play').click();
   let state;
   for (let i = 0; i < 125; i++) {

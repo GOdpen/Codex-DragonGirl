@@ -1336,8 +1336,10 @@
   },
   "releases": {
     "1.11.2": [
-      "Idle expression and action timing",
-      "Expressions and idle actions now start at different times when set to the same blink interval. If an action needs its own eye animation, the expression waits for the next available blink."
+      "Plugin cards and idle animation fixes",
+      "When you install or update a plugin, the progress bar appears at the bottom of the card without moving the icon, text or buttons.",
+      "Expressions and idle actions now start at different times when set to the same blink interval. If an action needs its own eye animation, the expression waits for the next available blink.",
+      "Dragon Home 1.5.6 is available separately. Click a character to interact, pet her head in a close-up, or get a glance back as she walks through the city."
     ],
     "1.11.1": [
       "Work actions and plugin filters",

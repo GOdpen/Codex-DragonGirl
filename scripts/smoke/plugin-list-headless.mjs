@@ -173,6 +173,58 @@ try {
   assert.equal(await page.locator('#plugin-check + #plugin-import').count(),1);
   await press('#plugin-check');
   assert.equal(await page.evaluate(()=>window.checks),1);
+  // 无头回归：从真实列表回调推进安装和更新，逐帧核对卡片及相邻内容不被进度条推开。
+  async function checkTransferLayout(locale, width) {
+    await page.setViewportSize({width, height:775});
+    const rows = await page.evaluate(async () => {
+      await document.fonts.ready;
+      const id = 'official.match3';
+      // 记录相对于列表的布局，排除切换插件页时外层滚动位置的影响。
+      function geometry() {
+        const list = document.getElementById('plugin-list').getBoundingClientRect();
+        return [...document.querySelectorAll('.plug-list-card:not([hidden])')].map(card => {
+          // 卡片内的文本、按钮和图标也要留在原位。
+          const box = node => {
+            const r = node.getBoundingClientRect();
+            return [r.left - list.left, r.top - list.top, r.width, r.height];
+          };
+          return [card.dataset.plugin, box(card),
+            ...[...card.querySelectorAll('.plug-icon,.plug-title,.plug-copy p,.plug-meta,.plug-list-actions')].map(box)];
+        });
+      }
+      const frames = [];
+      for (const value of [undefined, 0, 35, 100, undefined]) {
+        for (const item of window.catalog.items) item.progress = value;
+        window.refreshPlugins();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const bars = [...document.querySelectorAll('.plug-list-card .plug-transfer')];
+        // 确保真正测到了当前进度，进度条必须在卡片内且不能遮挡文字或按钮。
+        const valid = bars.every(bar => {
+          const card = bar.closest('.plug-list-card');
+          const r = bar.getBoundingClientRect(), bounds = card.getBoundingClientRect();
+          const bottom = Math.max(...[...card.children].map(child => child.getBoundingClientRect().bottom));
+          return bar.value === value && bar.max === 100 && bar.getAttribute('aria-label') &&
+            r.width > 0 && r.height > 0 && r.left >= bounds.left && r.right <= bounds.right &&
+            r.top >= bottom && r.bottom <= bounds.bottom;
+        });
+        const cards = geometry();
+        const game = document.querySelector('[data-plugin="'+id+'"]');
+        frames.push({cards, valid, bars:bars.length, disabled:game.querySelector('.plug-install')?.disabled});
+      }
+      return frames;
+    });
+    const sizes = rows.map(frame => frame.cards.find(([id]) => id === 'official.match3')[1][3]);
+    console.log('消消乐卡片高度',locale,width,sizes);
+    for (const [i, frame] of rows.entries()) {
+      const downloading = i > 0 && i < rows.length - 1;
+      assert.equal(frame.bars, downloading ? frame.cards.length : 0);
+      if (frame.disabled !== undefined) assert.equal(frame.disabled, downloading);
+      assert.deepEqual(frame.cards,rows[0].cards,locale+' '+width+' 进度变化时卡片或内部内容发生位移');
+      assert.ok(frame.valid,locale+' '+width+' 下载进度条不可见或遮挡内容');
+    }
+    return sizes[0];
+  }
+  const installHeight = await checkTransferLayout('zh-CN',1100);
   // 先核对原有目录的空结果，再加入真实的第三方角色，验证更新后筛选保留。
   await filter('community');
   await row.locator('.plug-empty').waitFor();
@@ -252,6 +304,9 @@ try {
   assert.deepEqual(await installed.locator('.plug-card').evaluateAll(cards => cards.map(c => c.dataset.plugin)),
     [...pinned, 'official.dafeiyu']);
   assert.equal(await installed.locator('.plug-meta').count(), 0);
+  // 从可安装分组移入已安装分组后，单行简介卡片不因移除文件大小而变矮。
+  const gameCard = installed.locator('[data-plugin="official.match3"]');
+  assert.equal((await gameCard.boundingBox()).height,installHeight);
   assert.equal(await installed.locator('[data-plugin="official.dafeiyu"] .plug-copy p').textContent(), descriptions[1]);
   // 检查更新中的按钮禁止重复操作，失败提示能随语言刷新且不清除筛选。
   await filter('community');
@@ -268,6 +323,10 @@ try {
       assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll('.page-header,.plug-bar,.plug-title,.plug-filters,.plug-card')]
         .filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className)),[],locale+' 宽度 '+width);
     }
+    // 在全部卡片可见时检查官方、第三方、已安装与待安装四种状态，再恢复原来的筛选。
+    await filter('all');
+    for (const width of [880,1160]) await checkTransferLayout(locale,width);
+    await filter('community');
   }
   // 旧版内置棋盘把控件挂到导入按钮旁。真实切换列表、游戏和返回，防止共用容器误藏返回按钮。
   await page.evaluate(() => {
