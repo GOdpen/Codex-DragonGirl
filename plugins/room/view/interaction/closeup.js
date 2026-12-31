@@ -70,8 +70,9 @@ export function closeupCamera(scene, follow) {
     current = null;
     if (same) {
       prior.lens.portrait(null);
-      if (reason !== 'locate') prior.lens.restore(prior.view);
-      if (reason === 'manual' || reason === 'invalid') follow(prior.following);
+      if (reason === 'manual') prior.lens.pullBack();
+      else if (reason !== 'locate') prior.lens.restore(prior.view);
+      if (reason === 'invalid') follow(prior.following);
     }
     return true;
   }

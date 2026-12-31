@@ -63,21 +63,20 @@ function pump() {
       event.preventDefault();
       finish(null);
     };
-    worker.postMessage({ id: job.id, detail: job.detail });
+    worker.postMessage({ id: job.id, detail: job.detail, picking: job.picking });
   }
   if (!active.size && !queue.length) timer = setTimeout(retire, 9000);
 }
 // 两侧替补在可见角色之后预备。外部请求过期时不创建无主的 Three 对象。
-export async function makeActor(id, detail, needed, waiting = false) {
+export async function makeActor(id, detail, needed, { waiting = false, picking = false } = {}) {
   if (closed || !needed()) return null;
   const geometry = new Promise((resolve) => {
-    const job = { id, detail, needed, resolve };
+    const job = { id, detail, needed, resolve, picking, waiting };
     if (waiting) queue.push(job);
     else {
       const last = queue.findIndex((task) => task.waiting);
       queue.splice(last < 0 ? queue.length : last, 0, job);
     }
-    job.waiting = waiting;
     pump();
   });
   const [lib, packet] = await Promise.all([modelFor(id), geometry]);

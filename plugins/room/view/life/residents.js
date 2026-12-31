@@ -1,5 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
 import { friendName, hero } from './roster.js';
+import { followTargets } from './follow-target.js';
 import { makeActor } from './models.js';
 import { liftReading, inOpenCabin } from './lift.js';
 import { simulation } from './simulation.js';
@@ -15,6 +16,7 @@ import { altitude } from './home.js';
 import { doorbell } from './doorbell.js';
 import { furnitureHit, clearPortrait } from './hit.js';
 import { pickActor } from '../interaction/input.js';
+import { preparePicking } from '../interaction/pick-skin.js';
 import { interactionContext } from '../interaction/controller.js';
 
 // Three.js 只跳过显式 false。单层按人物实际踩着的楼层筛选，不能让空的 step 变成可渲染的 null。
@@ -50,6 +52,10 @@ export function residents(scene, layout, initial, ui) {
     generation = 0;
   const life = simulation(layout, initial.save?.life, { excursions, notify, shouldHold: controller.shouldHold });
   const { state, find, town } = life;
+  const selected = followTargets(state, life.shifts, () => {
+    follow = zoomTo = false;
+    ui.onFollowLost?.();
+  });
   if (state.leaving?.manual) destination = 'map';
   scene.circuits(state.lights);
   // 门铃只有在可见、实时、非试运行的页面中才会触发。事件和存档写入解耦。
@@ -70,7 +76,7 @@ export function residents(scene, layout, initial, ui) {
     if (
       kind === 'using' &&
       follow &&
-      value === state.party[0] &&
+      value.id === selected.id &&
       scene.current === 'home' &&
       !scene.active.lens.wide() &&
       !zoomTo
@@ -84,12 +90,13 @@ export function residents(scene, layout, initial, ui) {
     // 角色完成前可能已经进店或离队，队列和挂载时都要确认身份。
     const wanted = () =>
       !disposed && !actors.has(id) && (attendant() === id || people().some((p) => p.id === id));
-    const actor = await makeActor(id, id === hero ? 0.54 : 0.445, wanted);
+    const actor = await makeActor(id, id === hero ? 0.54 : 0.445, wanted, { picking: true });
     if (!actor || !wanted()) {
       actor?.dispose();
       return;
     }
     const rig = characterRig(actor);
+    preparePicking(actor.model);
     const shadow = scene.kit.shade(ensemble, 0, 0.011, 0, 1.179, 0.746, 0.751);
     const label = document.createElement('span');
     label.className = 'person-pin';
@@ -288,9 +295,9 @@ export function residents(scene, layout, initial, ui) {
     save();
   }
   // 定位器对常被遮住的互动选取斜侧近景，普通拖动始终保留玩家自己选择的角度。
-  function framing(p) {
+  function framing(p, place) {
     if (!p.site) return null;
-    if (state.place !== 'home') return experienceAngle(state.place);
+    if (place !== 'home') return experienceAngle(place);
     const site = find(p.site),
       yaw = site.yaw;
     // 靠墙的柜门、球仪和书梯从侧面看才同时看得到手和操作面，优先角度跟着家具转动。
@@ -360,29 +367,42 @@ export function residents(scene, layout, initial, ui) {
   }
   // 只有跟随状态才改变页面或楼层。手动离开后，即使异步加载完成也不抢回镜头。
   function followLead(dt) {
-    if (!follow || ui.busy() || ui.dragging() || !started || !on) return;
-    if (scene.current !== state.place) {
-      void go(state.place, true);
+    if (!started || !on || !follow || ui.busy() || ui.dragging()) return;
+    const target = selected.current();
+    if (!target) return;
+    const { place, p } = target;
+    if (scene.current !== place) {
+      // 沿用场景自身的加载锁，下一帧重新取人，异步完成后不使用旧坐标。
+      if (!zoomTo && selected.id !== hero) zoomTo = 'returnHero';
+      void go(place, true);
       return;
     }
-    const p = state.party[0],
-      spot = p.pose ?? p;
-    if (state.place === 'home' && scene.level !== p.level) show(p.level, false, true);
-    const detail = state.place === 'home' && p.site ? find(p.site) : null;
+    if (!p) {
+      const booth = scene.active.counter?.position;
+      if (!booth) return;
+      scene.active.lens.track(booth.x, booth.y + 0.649, booth.z, dt, zoomTo, [booth.yaw, 0.56]);
+      zoomTo = false;
+      return;
+    }
+    const home = place === 'home';
+    if (p.hidden && !(home && inOpenCabin(p, liftReading(state)))) return;
+    const spot = p.pose ?? p;
+    if (home && scene.level !== p.level) show(p.level, false, true);
+    const detail = home && p.site ? find(p.site) : null;
     const seated = detail && ['play', 'type', 'write'].includes(detail.action);
     const raised =
       detail?.action === 'paint' || detail?.action === 'coffee' || detail?.action === 'billiards';
     const focusHeight = seated ? 0.96 : detail?.kind === 'barSeat' ? 1.238 : raised ? 0.947 : 0.649;
-    const y = altitude(spot) + (state.place === 'map' ? 0.35 : focusHeight);
-    let frame = zoomTo ? framing(p) : null;
-    if (zoomTo && p.site && state.place === 'home') {
+    const y = altitude(spot) + (place === 'map' ? 0.35 : focusHeight);
+    let frame = zoomTo ? framing(p, place) : null;
+    if (zoomTo && p.site && home) {
       const automatic = zoomTo === 'uncover';
       const underQuilt = find(p.site)?.action === 'sleep';
       // 工作和弹奏时沿手臂侧面取景，采用实测座高，避免头发、椅背或身后的楼梯挡住双手。
       if (!seated && detail?.action !== 'airClothes')
         frame = clearPortrait(
           scene,
-          actors.get(hero)?.rig,
+          actors.get(p.id)?.rig,
           automatic && !underQuilt ? null : frame,
           automatic,
           underQuilt,
@@ -415,6 +435,8 @@ export function residents(scene, layout, initial, ui) {
       else controller.tick(performance.now(), ctx);
     }
     life.advance(at, !ui.busy());
+    // 即便正在手动拖镜或看近景，也要先清理离场者，避免恢复旧的镜头跟随。
+    if (selected.id !== hero) selected.current();
     if (controller.activeId && !context(controller.activeId)) controller.cancel();
     if (state.door !== wasOpen) scene.toggleDoor(state.door);
     if (at - previous > 2000) {
@@ -497,6 +519,7 @@ export function residents(scene, layout, initial, ui) {
     on = value;
     if (started) {
       life.advance(Date.now(), false);
+      if (selected.id !== hero) selected.current();
       scene.toggleDoor(state.door);
       scene.circuits(state.lights);
       if (on) {
@@ -518,6 +541,9 @@ export function residents(scene, layout, initial, ui) {
   }
   return {
     context,
+    followCandidates: selected.candidates,
+    selectFollow: selected.select,
+    get followTarget() { return selected.id; },
     invalidate,
     // 只在当前可见角色中拾取指针指向的部位。
     actorAt(x, y, closeId) {

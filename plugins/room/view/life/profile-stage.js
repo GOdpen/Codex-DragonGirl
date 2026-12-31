@@ -167,7 +167,7 @@ export function profileStage($, copy, locale) {
   async function prepare(i, token) {
     // 关闭或重新打开时丢弃延迟到达的任务。
     const wanted = () => token === session && dialog.open;
-    const actor = await makeActor(roster[i].id, 0.6, wanted, i !== 0);
+    const actor = await makeActor(roster[i].id, 0.6, wanted, { waiting: i !== 0 });
     if (!actor || !wanted()) {
       actor?.dispose();
       return;

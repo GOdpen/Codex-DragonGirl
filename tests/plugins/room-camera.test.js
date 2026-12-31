@@ -99,7 +99,7 @@ test('减弱动态效果即时缩放，无多余动画，反向仍对齐指针',
   assert.ok(drift() < 1);
 });
 
-test('近景围绕头部连续调焦，单格不误退，越过下界才请求还原', () => {
+test('近景围绕头部连续调焦，单格不误退，越过下界才请求退镜', () => {
   const { lens } = wheelView();
   const target = new T.Vector3(0.5, 1.03, -0.3);
   lens.portrait(target, 0.18, 0.29, 2.46);
@@ -113,6 +113,31 @@ test('近景围绕头部连续调焦，单格不误退，越过下界才请求�
   assert.equal(lens.wheelBy(100, 810, 430, 1520), false);
 });
 
+test('进场时立即取消不会反向拉近，退镜途中可以直接接管镜头', () => {
+  const { lens } = wheelView();
+  const head = new T.Vector3(0.5, 1.03, -0.3);
+  lens.portrait(head, 0.18, 0.29, 1.5);
+  lens.advance(0);
+  const early = lens.snapshot();
+  lens.portrait(null);
+  lens.pullBack();
+  assert.deepEqual(lens.snapshot(), early);
+  assert.equal(lens.moving, false);
+  lens.portrait(head, 0.18, 0.29, 1.5);
+  for (let i = 0; i < 20; i++) lens.advance(i * 50);
+  lens.portrait(null);
+  lens.pullBack();
+  lens.advance(1000);
+  const current = lens.snapshot().zoom;
+  assert.ok(current > 5.41);
+  lens.magnify(0.99);
+  assert.ok(Math.abs(lens.snapshot().zoom - current * 0.99) < 1e-8);
+  lens.orbit(20, 10);
+  const held = lens.snapshot();
+  lens.advance(2000);
+  assert.deepEqual(lens.snapshot(), held);
+});
+
 // 无界面模拟图形上下文。仅已知的软件光栅器降档，硬件和不公开驱动名的设备保留原设置。
 test('小屋软件渲染识别不影响硬件加速和受限环境', () => {
   // 仅返回虚构的驱动标识，不访问设备。
@@ -121,6 +146,25 @@ test('小屋软件渲染识别不影响硬件加速和受限环境', () => {
     assert.equal(softwareRenderer(context(driver)), true);
   for (const driver of ['ANGLE Metal Renderer: Apple', 'Intel UHD', 'AMD Radeon', 'NVIDIA', null])
     assert.equal(softwareRenderer(context(driver)), false);
+});
+
+test('跟随访客时自动换层保留闲置时间，菜单关闭后重新计时，只有跟随龙娘不回切', () => {
+  let count = 0;
+  const input = cameraInput({ locate: () => count++ });
+  input.frame(0, false, false);
+  input.frame(21000, false, false);
+  input.reset(true);
+  input.frame(29999, false, false);
+  assert.equal(count, 0);
+  input.frame(30000, false, false);
+  assert.equal(count, 1);
+  input.frame(90000, false, true);
+  input.frame(92000, true, false);
+  input.frame(124000, false, false);
+  input.frame(153999, false, false);
+  assert.equal(count, 1);
+  input.frame(154000, false, false);
+  assert.equal(count, 2);
 });
 
 // 所有用例只检查无界面的数学状态，使用本地模型，不调用系统设备或真实窗口。
@@ -157,6 +201,7 @@ test('自由相机只累计可操作的三十秒，按键、暂停和失焦均�
     assert.equal(input.press({ ...key, [mod]: true }, 31000), false);
   assert.equal(input.press({ ...key, target: { isContentEditable: true } }, 31000), false);
   assert.ok(input.press(key, 31000));
+  assert.equal(input.active, true);
   assert.ok(key.consumed);
   assert.ok(input.press({ ...key, code: 'KeyW' }, 31000));
   input.frame(31016, false, false);
@@ -177,6 +222,7 @@ test('自由相机只累计可操作的三十秒，按键、暂停和失焦均�
   assert.equal(locks, 1);
   input.release(key, 95260);
   input.release({ code: 'KeyW' }, 95261);
+  assert.equal(input.active, false);
   input.frame(125260, false, false);
   assert.equal(locks, 1);
   input.frame(125261, false, false);

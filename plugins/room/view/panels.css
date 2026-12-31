@@ -22,6 +22,48 @@ header .crest {
   height: 23px;
   stroke-width: 1.55;
 }
+#follow[aria-expanded='true'],
+#follow[data-tracking='true'] {
+  color: var(--paper);
+  background: var(--active);
+}
+#follow-menu {
+  position: fixed;
+  inset: var(--menu-top) var(--menu-right) auto auto;
+  width: min(186px, 100vw - 16px);
+  max-height: calc(100dvh - var(--menu-top) - 8px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 7px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 7px 24px #25184426;
+}
+#follow-menu::backdrop {
+  background: transparent;
+}
+#follow-title {
+  padding: 5px 9px 7px;
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+#follow-menu button {
+  width: 100%;
+  justify-content: space-between;
+  padding-inline: 9px;
+}
+#follow-menu [aria-checked='true'] {
+  background: var(--lav);
+  color: var(--active);
+  font-weight: 650;
+}
+#follow-menu [aria-checked='true']::after {
+  content: '✓';
+}
 #residents {
   position: absolute;
   inset: 0;
@@ -332,8 +374,6 @@ dialog h2,
   #floors button {
     flex: 1;
   }
-}
-@media (max-width: 440px) {
   #lighting {
     order: 3;
     flex: 1 0 100%;
@@ -342,11 +382,22 @@ dialog h2,
   #lighting button {
     flex: 1;
   }
-  h1 {
-    font-size: 15px;
-  }
 }
 
+@media (max-width: 440px) {
+  #scene-bar {
+    gap: 4px;
+  }
+  #scene-bar h1 {
+    font-size: 15px;
+    max-width: calc(100% - 224px);
+  }
+  #scene-bar .tool {
+    width: 32px;
+    height: 32px;
+    min-height: 32px;
+  }
+}
 #profiles {
   width: 100%;
   max-width: 100%;

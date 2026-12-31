@@ -148,7 +148,7 @@ test('脸颊使用头骨空间，背面不会误判为脸颊，角耳尾分开�
   assert.equal(part('Dress', 0), 'body');
 });
 
-test('近景退出分别恢复快照和常规跟随，切换镜头后丢弃旧视角', () => {
+test('手动退镜沿当前视线后退，定位恢复常规跟随，切换场景后丢弃旧视角', () => {
   const canvas = { clientWidth: 1060, clientHeight: 700 };
   const lens = orbitCamera(canvas, () => {});
   lens.camera.aspect = canvas.clientWidth / canvas.clientHeight;
@@ -168,17 +168,33 @@ test('近景退出分别恢复快照和常规跟随，切换镜头后丢弃旧�
     for (let i = 0; i < 20; i++) lens.advance(i * 50);
     lens.update();
   }
-  const before = lens.snapshot();
   assert.ok(close.enter(ctx, follow));
   settle();
   assert.equal(follow, false);
   assert.ok(lens.snapshot().zoom > 5.41);
   assert.equal(close.enter(ctx, follow), false);
   lens.orbit(80, 20);
+  lens.pan(35, -16);
+  lens.update();
+  const start = lens.snapshot();
+  const axis = lens.camera.position.clone().sub(start.target).normalize();
   assert.ok(close.exit('manual'));
   assert.equal(close.exit('manual'), false);
-  assert.equal(follow, true);
-  assert.deepEqual(lens.snapshot(), before);
+  assert.equal(follow, false);
+  assert.deepEqual(lens.snapshot(), start);
+  let last = start.zoom;
+  for (let i = 0; i < 34; i++) {
+    lens.advance(i * 16);
+    lens.update();
+    const view = lens.snapshot();
+    assert.ok(view.target.distanceTo(start.target) < 1e-8);
+    assert.ok(lens.camera.position.clone().sub(start.target).normalize().distanceTo(axis) < 1e-8);
+    assert.ok(view.zoom <= last && view.zoom >= last * 0.85);
+    if (i === 14) assert.ok(view.zoom < start.zoom && view.zoom > 2.32);
+    last = view.zoom;
+  }
+  assert.ok(Math.abs(last - 2.32) < 1e-8);
+  assert.equal(lens.moving, false);
   assert.ok(close.enter(ctx, follow));
   settle();
   assert.ok(close.exit('locate'));

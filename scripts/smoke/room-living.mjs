@@ -91,7 +91,7 @@ export async function profiles({ page, capture, ready, saved }) {
   assert.equal(await page.locator('#qa svg').count(), 1);
   assert.deepEqual(
     await page.locator('#scene-bar .tool').evaluateAll((buttons) => buttons.map((button) => button.id)),
-    ['qa', 'people', 'map', 'prefs'],
+    ['qa', 'people', 'follow', 'map', 'prefs'],
   );
   await capture('room-toolbar');
   await page.click('#qa');
@@ -354,7 +354,7 @@ export async function profiles({ page, capture, ready, saved }) {
   await page.keyboard.press('Escape');
   await page.waitForSelector('#profiles', { state: 'hidden' });
   await capture('compact-house');
-  // 最窄布局中四个入口仍需处于同一行，防止问号与其它按钮分离。
+  // 最窄布局中五个入口仍需处于同一行，防止问号与其它按钮分离。
   await page.setViewportSize({ width: 320, height: 530 });
   // 按实际渲染的按钮上沿比较行位置，不依赖 CSS 声明的布局方式。
   const positions = await page

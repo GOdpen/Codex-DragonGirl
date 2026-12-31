@@ -26,7 +26,7 @@ export async function checkInteraction({ page, ready, project, saved, view, suit
     sessionStorage.setItem('save', JSON.stringify(snapshot));
   }, { version: STORE_VERSION, layout, clock: { mode: 'custom', period: 'day' }, life: sim.snapshot() });
   const canvas = page.locator('#apartment');
-  // 读取页面当前的跟随开关，检查退出近景后的还原结果。
+  // 读取页面当前的跟随开关，区分手动退镜和闲置回归。
   const follow = () => page.getAttribute('#locate', 'aria-pressed');
   // 读取当前近景中的角色标识。
   const close = () => canvas.getAttribute('data-closeup');
@@ -92,6 +92,7 @@ export async function checkInteraction({ page, ready, project, saved, view, suit
   } finally {
     await touch.detach();
   }
+  await top();
   await page.mouse.dblclick(...visitor);
   await jump(0);
   assert.equal(await canvas.getAttribute('data-reaction'), guest.id, '访客双击应命中模型');
@@ -116,8 +117,9 @@ export async function checkInteraction({ page, ready, project, saved, view, suit
   assert.equal(await page.evaluate(() => window.closedByUser), undefined);
   await jump(0);
   console.log('点击、触屏长按、抚摸、松手与退出近景通过');
-  // 原俯视图必须能再次准确点到同一访客，右键退出不能把龙娘另行派去休息。
-  await wheelIn(visitor, guest.id);
+  // 退出后画面中心仍是这位访客，可以直接再次入镜。
+  const center = [box.x + box.width / 2, box.y + box.height / 2];
+  await wheelIn(center, guest.id);
   assert.equal(await canvas.getAttribute('data-reaction'), null, '滚轮不派发互动');
   for (const button of ['right', 'left']) {
     // 右键从人物正面起拖，左键从背景短拖，都只能调镜头。
@@ -141,7 +143,7 @@ export async function checkInteraction({ page, ready, project, saved, view, suit
   await page.mouse.click(400, 330, { button: 'right' });
   assert.equal(await close(), null);
   assert.equal(await canvas.getAttribute('data-activity'), 'idle');
-  await jump(0);
+  await top();
   await wheelIn(visitor, guest.id);
   await jump(180);
   await page.mouse.wheel(0, 100);
@@ -150,7 +152,7 @@ export async function checkInteraction({ page, ready, project, saved, view, suit
   await page.mouse.wheel(0, 100);
   await page.waitForSelector('#apartment:not([data-closeup])');
   assert.equal(await follow(), 'false');
-  await wheelIn(visitor, guest.id);
+  await wheelIn(center, guest.id);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await jump(31000);
   assert.equal(await close(), guest.id, '失焦期间不能自动切换人物');
@@ -187,7 +189,10 @@ export async function checkInteraction({ page, ready, project, saved, view, suit
   assert.equal(await follow(), 'true', '龙娘特写同样回到常规跟随');
   await wheelIn([box.x + box.width / 2, box.y + box.height / 2], hero);
   await page.keyboard.press('Escape');
-  assert.equal(await follow(), 'true', '主动退出还原进入前的跟随');
+  assert.equal(await follow(), 'false', '主动退镜后保留自由观察');
+  await page.click('#locate');
+  await jump(0);
+  assert.equal(await follow(), 'true', '定位键可以立即恢复跟随');
   await jump(180);
   await page.mouse.move(box.x + box.width * 0.12, box.y + box.height * 0.62);
   await page.mouse.wheel(0, -100);

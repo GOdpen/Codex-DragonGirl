@@ -58,6 +58,7 @@ assert.ok(
     'interaction',
     'interaction-input',
     'interaction-locales',
+    'follow',
     'seams',
     'timing',
     'longLife',
@@ -254,6 +255,7 @@ try {
       'interaction',
       'interaction-input',
       'interaction-locales',
+      'follow',
       'wardrobe',
     ].includes(suite),
   );
@@ -396,6 +398,12 @@ try {
     await checkInteraction({ page, ready, project, saved, view, suite });
     assert.deepEqual(errors, []);
     console.log(suite, '无头验收通过', pkg.info.sha256);
+  }
+  if (suite === 'follow') {
+    const { checkFollow } = await import('./room-follow.mjs');
+    await checkFollow({ page, ready, saved });
+    assert.deepEqual(errors, []);
+    console.log('跟随选择、跨层定位、店员交班及闲置回归通过', pkg.info.sha256);
   }
   if (['profiles', 'residents', 'wardrobe'].includes(suite)) {
     const results = await page.evaluate(() => window.modelReport);

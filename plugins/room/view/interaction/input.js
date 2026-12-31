@@ -1,4 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
+import { pickSkin } from './pick-skin.js';
+import { sceneryBlocks, surfaceBlocks } from './pick-static.js';
 
 const holdDelay = 450,
   repeatDelay = 350;
@@ -42,47 +44,6 @@ export function wheelGestures() {
   return { scroll, cancel };
 }
 
-// 对每个网格仅扫描一次绑定姿势。蒙皮顶点是各骨骼变换结果的加权平均，
-// 因此当前姿势的各骨骼包围盒取并集，仍然包含网格上的每个三角形。
-const bounds = new WeakMap();
-// 按骨骼缓存受影响顶点的局部范围。
-function boneBoxes(mesh) {
-  if (bounds.has(mesh)) return bounds.get(mesh);
-  const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
-  const byBone = new Map(), v = new T.Vector3();
-  for (let i = 0; i < position.count; i++) {
-    v.fromBufferAttribute(position, i).applyMatrix4(mesh.bindMatrix);
-    for (let j = 0; j < 4; j++) {
-      if (!skinWeight.getComponent(i, j)) continue;
-      const id = skinIndex.getComponent(i, j);
-      if (!byBone.has(id)) byBone.set(id, new T.Box3());
-      byBone.get(id).expandByPoint(v);
-    }
-  }
-  bounds.set(mesh, byBone);
-  return byBone;
-}
-
-// 眼睛等真实形变通道使用原生逐顶点边界。其余只更新骨骼变换，射线命中后再精测。
-function skinFilter(ray) {
-  const box = new T.Box3(), moved = new T.Box3(), matrix = new T.Matrix4();
-  return (mesh) => {
-    if (mesh.geometry.morphAttributes.position?.length) {
-      mesh.computeBoundingSphere();
-      return true;
-    }
-    box.makeEmpty();
-    const { bones, boneInverses } = mesh.skeleton;
-    for (const [i, bind] of boneBoxes(mesh)) {
-      matrix.multiplyMatrices(bones[i].matrixWorld, boneInverses[i]).premultiply(mesh.bindMatrixInverse);
-      box.union(moved.copy(bind).applyMatrix4(matrix));
-    }
-    box.expandByScalar(0.001);
-    box.getBoundingSphere(mesh.boundingSphere ??= new T.Sphere());
-    return ray.ray.intersectsBox(box.applyMatrix4(mesh.matrixWorld));
-  };
-}
-
 // 所有部位均来自实际命中的网格。脸颊还需在头骨局部坐标中排除后脑和额头。
 export function actorPart(rig, hit, id) {
   const name = hit.object.name;
@@ -114,8 +75,13 @@ export function blocked(view, ray, distance) {
     const mat = obj.material;
     if (mat.visible === false || mat.transparent || mat.colorWrite === false) return;
     // 城市的静态实例已按街区分批，先排除射线段外的整批。车船的实例矩阵会随帧变化。
+    if (obj.isInstancedMesh && !obj.count) return;
+    const fixed = obj.isInstancedMesh ? sceneryBlocks(obj, ray, distance, hits) : surfaceBlocks(obj, ray, distance);
+    if (fixed !== undefined) {
+      covered = fixed;
+      return;
+    }
     if (obj.isInstancedMesh) {
-      if (!obj.count) return;
       if (!obj.boundingSphere || obj.instanceMatrix.usage === T.DynamicDrawUsage) obj.computeBoundingSphere();
       sphere.copy(obj.boundingSphere).applyMatrix4(obj.matrixWorld);
       if (ray.ray.origin.distanceToSquared(sphere.center) > (distance + sphere.radius) ** 2 ||
@@ -140,7 +106,6 @@ export function pickActor(x, y, view, targets, closeId) {
   ray.far = ray.camera.far;
   let chosen = null;
   const center = new T.Vector3(),
-    mayHit = skinFilter(ray),
     hits = [];
   for (const [id, rig] of targets) {
     if (!rig.root.visible) continue;
@@ -150,9 +115,8 @@ export function pickActor(x, y, view, targets, closeId) {
     if (ray.ray.distanceSqToPoint(center) > (1.64 * scale) ** 2) continue;
     rig.actor.model.traverseVisible((mesh) => {
       if (!mesh.isSkinnedMesh || mesh.material.visible === false) return;
-      if (!mayHit(mesh)) return;
       hits.length = 0;
-      mesh.raycast(ray, hits);
+      pickSkin(mesh, ray, hits);
       for (const hit of hits) {
         if (hit.distance >= ray.far) continue;
         ray.far = hit.distance;
