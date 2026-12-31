@@ -174,7 +174,6 @@ export function decorationPanel({ $, copy, canvas, enter, exit, run, locate, tra
       moving ? (valid ? copy.editPlace : copy.blocked) :
       state.warning ? copy.editWarnings : selected ? copy.editNudge : copy.editSelect;
     hint.textContent = group ? copy.editGroup + ' · ' + message : message;
-    hint.title = hint.textContent;
     hint.toggleAttribute('data-wall', wall);
     hint.toggleAttribute('data-blocked', moving && !valid && !state.wallHint);
     hint.toggleAttribute('data-warning', state.warning);
