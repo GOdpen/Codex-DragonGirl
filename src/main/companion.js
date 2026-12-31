@@ -241,14 +241,17 @@ export class Companion extends CompanionBase {
   }
 
   // 所有窗口几何集中更新，气泡始终跟随角色，且只发送变化后的布局。
-  applyCharacter() {
+  applyCharacter(previousBounds) {
     this.updateFacing();
     const window = this.windows.get('character');
     if (!window || window.isDestroyed()) return;
     // 菜单期间的后台状态更新不重复改动人物窗口；用户主动改大小或恢复位置时仍正常应用。
     const menuKeepsGeometry = this.contextMenu && this.menuCharacter
       && RECT_KEYS.every((key) => this.character[key] === this.menuCharacter[key]);
-    if (!menuKeepsGeometry) window.setBounds(this.characterBounds(), false);
+    // 表情、动画和额度刷新通常只影响内容，避免重复设置边界引起原生窗口闪动。
+    const nextBounds = this.characterBounds();
+    if (!menuKeepsGeometry && (!previousBounds || RECT_KEYS.some(key => nextBounds[key] !== previousBounds[key])))
+      window.setBounds(nextBounds, false);
     this.sendCharacterLayout();
     if (this.bubbleVisible) this.positionBubble();
     if (this.pluginBubbleVisible) this.positionPluginBubble();
@@ -314,6 +317,8 @@ export class Companion extends CompanionBase {
 
   // 状态变化只更新局部布局，换图时同步更新几何比例。
   setAppearance(appearance) {
+    // 比较设置切换前后的预留空间。换角色、缩放、跟随和系统工作区变化仍走完整的位置更新。
+    const previousBounds = this.character && this.characterBounds();
     const assetChanged = appearance.asset !== this.appearance.asset;
     const previousDialogueCharacter = this.dialogueCharacterId;
     this.appearance = appearance;
@@ -331,7 +336,7 @@ export class Companion extends CompanionBase {
     if (ratio !== this.imageRatio) {
       this.imageRatio = ratio;
       this.refreshPlacement();
-    } else this.applyCharacter();
+    } else this.applyCharacter(previousBounds);
     this.refreshUsageBubble();
   }
 

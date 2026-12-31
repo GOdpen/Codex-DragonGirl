@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
-import { MARO_ASSET } from '../../src/shared/characters.js';
+import { DEFAULT_CHARACTER_ASSET, MARO_ASSET } from '../../src/shared/characters.js';
 import { t as translate } from '../../src/shared/i18n.js';
 
 // 模拟系统事件和窗口边界，运行真实的角色跟随逻辑，不打开桌面窗口。
@@ -136,6 +136,27 @@ async function fixture(t, follow = true) {
   }
   return { pet, primary, secondary, host, offset, setDisplays: (value) => { displays = value; } };
 }
+
+// 无界面记录切换动作设置时的原生调用。只有需要额外头顶空间的场景才会移动窗口边界。
+test('切换动画反馈只更新内容，召唤改变边界时才调整原生窗口', async t => {
+  const { pet } = await fixture(t, false);
+  const window = pet.windows.get('character');
+  const appearance = { asset:DEFAULT_CHARACTER_ASSET, settings:{ motion:false, expressionsEnabled:true } };
+  pet.setAppearance(appearance);
+  const before = window.getBounds(), position = { ...pet.character };
+  const bounds = t.mock.method(window, 'setBounds');
+  const layout = t.mock.method(window.webContents, 'send');
+  pet.setAppearance({ ...appearance, settings:{ ...appearance.settings, motion:true } });
+  assert.equal(bounds.mock.callCount(), 0);
+  assert.ok(layout.mock.calls.some(c => c.arguments[0] === 'dg:layout' && c.arguments[1].appearance.settings.motion));
+  pet.setAppearance({ ...appearance, settings:{ ...appearance.settings, statusSummon:true } });
+  assert.equal(bounds.mock.callCount(), 1);
+  assert.ok(window.getBounds().height > before.height);
+  pet.setAppearance(appearance);
+  assert.equal(bounds.mock.callCount(), 2);
+  assert.deepEqual(window.getBounds(), before);
+  assert.deepEqual(pet.character, position);
+});
 
 // 角色已可交互时，账本首次推送独立桌面模式不应打断刚开始的按压。
 test('首次同步独立桌面设置保留已开始的手势', async (t) => {
