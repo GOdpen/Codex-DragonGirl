@@ -119,6 +119,7 @@
           <h1 id="title" data-i18n="ui.account-overview"></h1>
           <p id="subtitle">
             <span id="subtitle-copy" data-i18n="ui.view-quota-and-usage-for-each-instance"></span>
+            <span id="plugin-update-status" role="status" hidden></span>
           </p>
         </div>
         <div class="header-actions">
@@ -138,10 +139,14 @@
           </button>
           <span id="refresh-status" class="hint" role="status" hidden></span></div>
         </div>
-        <button id="plugin-import" class="primary" hidden>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
-          <span data-i18n="plugins.import"></span>
-        </button>
+        <!-- 目录检查与本地导入共用页头，插件列表从安装分组开始。 -->
+        <div id="plugin-actions" hidden>
+          <button id="plugin-check" type="button" class="plug-refresh" hidden></button>
+          <button id="plugin-import" type="button" class="primary">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>
+            <span data-i18n="plugins.import"></span>
+          </button>
+        </div>
         <div class="changelog-actions" id="changelog-actions" hidden>
           <button id="changelog-github" type="button">
             <span data-i18n="changelog.github"></span>

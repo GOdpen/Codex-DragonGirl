@@ -215,7 +215,10 @@ function renderPageHeader() {
   const hideUsageStatus = history || activeTab === 'plugins' || activeTab === 'dragon-config' || activeTab === 'reset-tracker';
   $('.header-actions').hidden = hideUsageStatus;
   $('.page-footer').hidden = hideUsageStatus;
-  $('#plugin-import').hidden = activeTab !== 'plugins' || game;
+  const pluginPage = activeTab === 'plugins' && !game;
+  $('#plugin-actions').hidden = !pluginPage;
+  $('#plugin-update-status').hidden = !pluginPage || !plugins?.online || !!plugins?.detailId;
+  $('#plugin-check').hidden = $('#plugin-update-status').hidden;
   $('#changelog-actions').hidden = !history;
   $('#reset-actions').hidden = activeTab !== 'reset-tracker';
   $('#index-state').hidden = hideUsageStatus || !$('#index-state').textContent;

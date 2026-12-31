@@ -370,8 +370,57 @@
 .plug-error {
   color: var(--error-text);
 }
-.plug-catalog { padding: 8px 0; gap: 12px; }
-.plug-catalog .plug-meta { flex: 1; }
+#plugin-actions, .plug-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#plugin-actions { flex-shrink: 0; }
+#plugin-update-status { overflow-wrap: anywhere; }
+.plug-filters { flex-wrap: wrap; gap: 4px; margin-inline-start: 8px; }
+.plug-filters button {
+  font-size: 13px;
+  font-weight: 500;
+  padding: 4px 10px;
+  min-height: 30px;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  background: transparent;
+}
+.plug-filters button:hover { color: var(--text); background: var(--surface); }
+.plug-filters button[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 650;
+  border-color: color-mix(in srgb, var(--accent) 27%, transparent);
+  background: var(--accent-soft);
+}
+.plug-filter[data-filter="official"], .plug-filter[data-filter="role"] { margin-inline-start: 10px; position: relative; }
+.plug-filter[data-filter="official"]::before, .plug-filter[data-filter="role"]::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -8px;
+  top: 25%;
+  height: 50%;
+  border-inline-start: 1px solid var(--control-border);
+}
+.plug-badge[data-origin="community"] {
+  background: color-mix(in srgb, #25aa90 13%, var(--surface));
+  color: color-mix(in srgb, #21997f 65%, var(--text));
+}
+.plug-empty {
+  padding: 20px;
+  text-align: center;
+  line-height: 1.6;
+  border-radius: var(--radius);
+  border: 1px dashed var(--border);
+  color: var(--text-secondary);
+  background: var(--surface);
+}
+@media (max-width: 980px) {
+  #plugin-actions button { padding-inline: 10px; }
+  .plug-filters { margin-inline-start: 0; gap: 2px; }
+  .plug-filters button { padding-inline: 8px; }
+}
 .plug-transfer { width: min(16rem,100%); display:block; margin-top:6px; accent-color:var(--accent); }
 .plug-preview {
   width: min(580px, 92%);

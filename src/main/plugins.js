@@ -8,7 +8,7 @@ import { matchesRule, quotaChanged, quotaWindows } from '../core/plugin-rules.js
 import { activeWindow, calendar, PluginClock } from '../core/plugin-clock.js';
 import { isQuiet } from '../core/settings.js';
 import { MATCH3_ID, pluginText, pluginMessage, parameter } from '../shared/plugins.js';
-import { ROOM_ID } from '../core/official-plugins.js';
+import { ROOM_ID, pluginPresentation } from '../core/official-plugins.js';
 import { locale, t } from '../shared/i18n.js';
 import { createOfficialHosts } from './official-hosts.js';
 import { CHARACTERS } from '../shared/characters.js';
@@ -166,6 +166,7 @@ export class PluginManager {
       last: item?.records.at(-1)?.time,
       manifest,
       official,
+      ...pluginPresentation(pkg),
       installed: !!item,
       retained: !item && this.store.retained.has(manifest.id),
       ...(host && host.describe(item)),

@@ -278,3 +278,54 @@ test('龙娘小屋与两个格式 3 角色按宿主版本分发，所有现有�
     if (hostVersion === '1.11.0') assert.equal(entries.get('official.room').version, '1.5.5');
   }
 });
+
+// 无界面回归，独立维护的投稿经目录签名后仍显示第三方，可正常更新并在离线重启后恢复。
+test('第三方角色的维护标签独立于目录验签、安装和自动更新', async t => {
+  // 使用真实格式 3 文件和隔离测试密钥，不访问或改写正式目录。
+  async function signedRole(version) {
+    const input = await buildFiles('dafeiyu');
+    Object.assign(input.manifest, { id: 'official.example-role', version, author: 'Example creator' });
+    input.files.set('manifest.json', Buffer.from(JSON.stringify(input.manifest)));
+    return signedPackage(privateKey, { ...input, maintainer: 'community' });
+  }
+  const first = await signedRole('1.0.0'), next = await signedRole('1.0.1');
+  const x = await fixture(t, [first]);
+  const m = await x.launch();
+  // 安装前的轻量目录并没有 character 对象，仍须按角色筛到它。
+  function verify(manager, installed, version) {
+    const [row] = manager.list().items;
+    assert.equal(row.official, true);
+    assert.equal(row.origin, 'community');
+    assert.equal(row.category, 'role');
+    assert.equal(row.installed, installed);
+    assert.equal(row.manifest.version, version);
+    assert.equal(row.manifest.author, 'Example creator');
+  }
+  verify(m, false, '1.0.0');
+  await m.command('install', { id: first.info.id });
+  verify(m, true, '1.0.0');
+  x.release([next]);
+  await m.updater.check();
+  verify(m, true, '1.0.1');
+  await m.stop();
+  x.services.clear();
+  verify(await x.launch(), true, '1.0.1');
+});
+
+// 使用旧目录字段验证内置角色、联合维护的角色、游戏及普通工具的兼容分类。
+test('维护方不从 ZIP 作者名推断，独立视图也不一概标成游戏', async () => {
+  const { pluginPresentation } = await import('../../src/core/official-plugins.js');
+  for (const [folder,category] of Object.entries({
+    kanna:'role', kokkoro:'role', maro:'role', jiqimao:'role', dafeiyu:'role', room:'game', match3:'game', water:'tool',
+  })) {
+    const { manifest, kind } = await buildFiles(folder);
+    assert.deepEqual(pluginPresentation({ official:true, entry:{ kind }, manifest:{ id:manifest.id } }),
+      { origin:'official', category });
+  }
+  const manifest = { id:'example.role', author:'Codex DragonGirl', character:{} };
+  assert.deepEqual(pluginPresentation({ official:false, manifest }), { origin:'community', category:'role' });
+  const other = { official:true, manifest:{ id:'official.new-view' }, entry:{ kind:'view' } };
+  assert.deepEqual(pluginPresentation(other), { origin:'community', category:'tool' });
+  assert.deepEqual(pluginPresentation({ ...other, entry:{ ...other.entry, category:'game', maintainer:'project' } }),
+    { origin:'official', category:'game' });
+});

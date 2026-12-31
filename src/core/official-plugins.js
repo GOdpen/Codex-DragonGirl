@@ -10,3 +10,19 @@ export const WATER_ID = 'official.water';
 export const ROOM_ID = 'official.room';
 export const OFFICIAL_PLUGINS = Object.freeze({ [WATER_ID]: 'water', [MATCH3_ID]: 'match3' });
 export const officialResources = new Set(publicFiles);
+
+// 这些存量目录包由项目持续维护。不能从作者署名、用户提供的编号或目录前缀推断维护方。
+const projectMaintained = new Set([
+  WATER_ID, MATCH3_ID, ROOM_ID, 'official.kanna', 'official.kokkoro', 'official.maro',
+  'official.dafeiyu', 'official.jiqimao',
+]);
+
+// 展示用途只影响标签和筛选。签名、更新、视图权限继续由原有的 official 和签名记录决定。
+export function pluginPresentation({ manifest, official, entry, role }) {
+  const { id, character } = manifest;
+  // 新目录可随包签名声明维护方。旧版本和离线安装沿用已核对过的项目清单。
+  const project = official && (entry?.maintainer === undefined ? projectMaintained.has(id) : entry.maintainer === 'project');
+  const isRole = character || role || entry?.kind === 'portrait' || entry?.kind === 'character';
+  const game = official && (id === ROOM_ID || id === MATCH3_ID || entry?.category === 'game');
+  return { origin: project ? 'official' : 'community', category: isRole ? 'role' : game ? 'game' : 'tool' };
+}

@@ -97,11 +97,20 @@ export async function buildFiles(folder) {
 }
 
 // 每个插件版本单独签名，同名同版本内容变化需要作者明确递增版本。
-export function signedPackage(key, { files, kind, manifest }, minimum = '1.10.6', maximum = '1.999.999') {
+export function signedPackage(key, { files, kind, manifest, maintainer, category }, minimum = '1.10.6', maximum = '1.999.999') {
   const bytes = pluginZip([...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0));
   const { id, version, author, name, description } = manifest;
   const info = { id, version, author, name, description, kind, minimum, maximum,
     size: bytes.length, sha256: pluginDigest(bytes) };
+  // 只有发布方提供的独立元数据可以进入签名；不采信第三方清单自报的来源和用途。
+  if (maintainer !== undefined) {
+    if (!['project','community'].includes(maintainer)) throw Error('插件维护方无效');
+    info.maintainer = maintainer;
+  }
+  if (category !== undefined) {
+    if (kind !== 'view' || !['game','tool'].includes(category)) throw Error('插件用途无效');
+    info.category = category;
+  }
   return { bytes, info, signed: envelope(key, 'package', info) };
 }
 

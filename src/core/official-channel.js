@@ -82,6 +82,8 @@ export class OfficialChannel {
     if (!isPackId(entry.id) || !entry.id.startsWith('official.') ||
         ![entry.version, entry.minimum, entry.maximum].every(v => typeof v === 'string' && STABLE_VERSION.test(v)) ||
         !['rules', 'portrait', 'character', 'view'].includes(entry.kind) ||
+        (entry.maintainer !== undefined && !['project', 'community'].includes(entry.maintainer)) ||
+        (entry.category !== undefined && (entry.kind !== 'view' || !['game', 'tool'].includes(entry.category))) ||
         !Number.isSafeInteger(entry.size) || entry.size <= 0 || entry.size > MAX_PACK ||
         !/^[0-9a-f]{64}$/.test(entry.sha256)) throw Error(t('plugins.badPackage'));
     return { ...entry, envelope };

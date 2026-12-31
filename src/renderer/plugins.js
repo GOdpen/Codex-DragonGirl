@@ -129,7 +129,24 @@ export class PluginsView {
         this.root.querySelector('[data-plugin="' + page.id + '"] .plug-play')?.focus({ preventScroll: true });
       };
     }
+    // 筛选只在当前管理窗口有效。刷新目录、进度变化或切换语言不重置选择。
+    this.filters = { origin: '', category: '' };
     document.getElementById('plugin-import').onclick = () => this.choose();
+    this.checkButton = document.getElementById('plugin-check');
+    this.updateHint = document.getElementById('plugin-update-status');
+    this.checkButton.onclick = async () => {
+      if (this.checkButton.disabled) return;
+      this.checkButton.disabled = true;
+      try {
+        await this.call('check');
+      } catch (error) {
+        console.warn(error.message);
+      } finally {
+        // 即使失败也按后台真实的检查状态恢复按钮，防止旧请求覆盖新页面。
+        if (this.active && !this.session && !this.detailId) await this.load();
+        this.checkButton.disabled = !!this.checking;
+      }
+    };
   }
 
   // 离开插件页时停止预览和回放，再次进入时读取最新列表。
@@ -462,8 +479,14 @@ export class PluginsView {
   render({ items, warnings, online, checking, offline }) {
     this.panel?.close();
     this.panel = null;
+    const focused = this.root.contains(document.activeElement) ? document.activeElement.dataset.filter : null;
     this.root.replaceChildren();
     this.online = online;
+    this.checking = checking;
+    this.updateHint.textContent = online ? t(offline ? 'plugins.offline' : 'plugins.autoUpdate') : '';
+    this.checkButton.textContent = t(checking ? 'plugins.checkingUpdates' : 'plugins.checkUpdates');
+    this.checkButton.disabled = !!checking;
+    this.renderHeader();
     // 模板和两份制作指南直接随包提供，离线也能复制。
     const kit = button(
       t('plugins.authorKit'),
@@ -473,14 +496,6 @@ export class PluginsView {
       'plug-kit'
     );
     for (const warning of warnings) this.root.append(el('div', 'index-state', warning));
-    if (online) {
-      const tools = el('div', 'plug-bar plug-catalog');
-      tools.append(el('span', 'plug-meta', t(offline ? 'plugins.offline' : 'plugins.autoUpdate')));
-      const retry = button(t(checking ? 'plugins.checking' : 'plugins.checkUpdates'), () => this.call('check'), 'plug-refresh');
-      retry.disabled = checking;
-      tools.append(retry);
-      this.root.append(tools);
-    }
     for (const installed of [true, false]) {
       const group = items.filter((item) => item.installed === installed);
       if (!group.length) continue;
@@ -490,11 +505,70 @@ export class PluginsView {
         el('h2', '', t(installed ? 'plugins.installed' : 'plugins.available')),
         el('span', 'plug-count', group.length)
       );
-      if (!kit.parentElement) bar.append(kit);
       section.append(bar);
-      for (const item of group) section.append(this.card(item));
+      if (installed) {
+        for (const item of group) section.append(this.card(item));
+      } else {
+        this.availableSection(section, bar, group);
+      }
+      if (!kit.parentElement) bar.append(kit);
       this.root.append(section);
     }
+    // 所有项目都卸载、目录未缓存时仍可导出模板。
+    if (!kit.parentElement) {
+      const bar = el('div', 'plug-bar');
+      bar.append(kit);
+      this.root.append(bar);
+    }
+    if (focused) this.root.querySelector('[data-filter="' + focused + '"]')?.focus({ preventScroll: true });
+  }
+
+  // 来源、用途各选一项，跨组取交集。筛选不重建按钮或已安装卡片，保留焦点和下载状态。
+  availableSection(section, bar, items) {
+    const controls = el('div', 'plug-filters');
+    controls.role = 'group';
+    controls.setAttribute('aria-label', t('plugins.filters'));
+    const count = bar.querySelector('.plug-count');
+    count.setAttribute('aria-live', 'polite');
+    const empty = el('p', 'plug-empty', t('plugins.noMatches'));
+    empty.role = 'status';
+    const cards = items.map(item => this.card(item));
+    const options = [
+      ['', 'all', 'filterAll'], ['origin', 'official', 'official'], ['origin', 'community', 'community'],
+      ['category', 'role', 'filterRoles'], ['category', 'game', 'filterGames'],
+    ];
+    // 同步已按下的按钮、匹配数量和空结果提示，工具类插件在未指定用途时仍可见。
+    const apply = () => {
+      const { origin, category } = this.filters;
+      let visible = 0;
+      for (let i = 0; i < items.length; i++) {
+        const item = items[i];
+        const show = (!origin || item.origin === origin) && (!category || item.category === category);
+        cards[i].hidden = !show;
+        if (show) visible++;
+      }
+      count.textContent = visible;
+      empty.hidden = visible !== 0;
+      for (const control of controls.children) {
+        const { group, filter } = control.dataset;
+        control.setAttribute('aria-pressed', String(group ? this.filters[group] === filter : !origin && !category));
+      }
+    };
+    for (const [key, value, label] of options) {
+      const choice = el('button', 'plug-filter', t('plugins.' + label));
+      choice.type = 'button';
+      choice.dataset.group = key;
+      choice.dataset.filter = value;
+      choice.onclick = () => {
+        if (!key) this.filters = { origin: '', category: '' };
+        else this.filters[key] = this.filters[key] === value ? '' : value;
+        apply();
+      };
+      controls.append(choice);
+    }
+    bar.append(controls);
+    section.append(...cards, empty);
+    apply();
   }
 
   // 卡片和侧栏共用隔离视图边界，插件内容不会覆盖主程序导航。
@@ -509,7 +583,7 @@ export class PluginsView {
     }
   }
 
-  // 官方标记放在名称前，版本跟随名称，保留社区包原有的来源位置。
+  // 卡片和详情统一先标维护方再写名称，签名通道仅用于更新和权限判断。
   heading(item) {
     const { manifest: m } = item;
     const header = el('div', 'plug-head');
@@ -522,13 +596,18 @@ export class PluginsView {
     } else icon.textContent = pluginText(m.name).slice(0, 1);
     const copy = el('div', 'plug-copy');
     const title = el('div', 'plug-title');
-    if (item.official) title.append(el('span', 'plug-badge', t('plugins.official')));
+    const origin = item.origin ?? (item.official ? 'official' : 'community');
+    const badge = el('span', 'plug-badge', t('plugins.' + origin));
+    badge.dataset.origin = origin;
+    title.append(badge);
     title.append(el('h2', '', pluginText(m.name)), el('span', 'plug-version', 'v' + m.version));
-    if (!item.official) title.append(el('span', 'plug-badge', t('plugins.community')));
     if (item.retained) title.append(el('span', 'plug-badge', t('plugins.retained')));
     copy.append(title, el('p', '', pluginText(m.description)));
-    if (item.downloadSize && !item.installed)
-      copy.append(el('small', 'plug-meta', (item.downloadSize / 1048576).toFixed(1) + ' MiB'));
+    // 保留联名和独立投稿署名。只写文本，导入的插件声明不能改变来源标记。
+    const meta = [];
+    if (m.author && (origin === 'community' || m.author !== 'Codex DragonGirl')) meta.push(m.author);
+    if (item.downloadSize && !item.installed) meta.push((item.downloadSize / 1048576).toFixed(1) + ' MiB');
+    if (meta.length) copy.append(el('small', 'plug-meta', meta.join(' · ')));
     if (item.progress !== undefined) {
       const progress = el('progress', 'plug-transfer');
       progress.max = 100;
@@ -617,6 +696,7 @@ export class PluginsView {
     this.panel?.close();
     this.panel = null;
     this.detailId = id;
+    this.renderHeader();
     this.detailTab = selected;
     this.editing = null;
     const data = this.detailTab === 'stats' ? await this.call('history', { id }) : null;

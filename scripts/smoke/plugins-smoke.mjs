@@ -91,7 +91,7 @@ async function match3() {
   const saved = legacyMatch3();
   await fs.writeFile(source, JSON.stringify(saved));
   // 独立版的棋盘只存在于沙箱，必须在实际隔离视图中读取并验证续玩和卸载。
-  if (await page.locator('.plug-refresh').count()) {
+  if (await page.locator('.plug-refresh').isVisible()) {
     const openScore = async expected => {
       await card.locator('.plug-play').click();
       await page.waitForFunction(async value => (await window.dragonGirl.command('plugins', { action: 'list' }))
@@ -211,7 +211,7 @@ async function community() {
   await chooseZip(v1);
   await page.locator('.plug-only').click();
   await card.waitFor();
-  assert.deepEqual(await card.locator('.plug-title > span').allTextContents(), ['v1.0.0', '社区']);
+  assert.deepEqual(await card.locator('.plug-title > span').allTextContents(), ['第三方', 'v1.0.0']);
   assert.equal(await card.locator('.switch').isChecked(), false);
   await card.locator('.switch').check();
   assert.equal(await card.locator('.plug-summary').count(), 0);
