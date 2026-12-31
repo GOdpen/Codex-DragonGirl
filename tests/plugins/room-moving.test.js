@@ -13,8 +13,10 @@ import { bearing } from '../../plugins/room/view/interaction/facing.js';
 import { createController, interactionContext } from '../../plugins/room/view/interaction/controller.js';
 
 const epoch = new Date(2026, 5, 1, 22, 1).getTime();
+// 将角度差折回最短转角。
 const wrap = (r) => Math.atan2(Math.sin(r), Math.cos(r));
 
+// 载入真实模型与行程，固定初始相机方向。
 async function scene(place, angle) {
   const c = createController();
   let now = 0;
@@ -39,7 +41,9 @@ async function scene(place, angle) {
     }
     p = state.party[0];
   } else assert.ok(sim.interact('tea'));
+  // 读取当前人物、场景与相机组成的交互上下文。
   const ctx = () => interactionContext({ id: hero, p, state, shifts, place, camera, rig });
+  // 同步推进生活模拟和互动控制器的时间。
   function advance(dt) {
     now += dt;
     c.tick(now, ctx());
@@ -53,6 +57,7 @@ async function scene(place, angle) {
   for (let i = 0; i < 80 && (!p.walking || p.gait % 0.5 < 0.12); i++) advance(20);
   assert.ok(p.walking);
   assert.equal(p.mode, 'walk');
+  // 相对人物设置观察方向以检验回身动作。
   function face(yaw) {
     const distance = map ? 34 : 4;
     camera.position.set(p.x + Math.sin(yaw) * distance, distance * (map ? 1 : 0.52) + 0.4,
@@ -61,9 +66,12 @@ async function scene(place, angle) {
     camera.updateMatrixWorld();
   }
   face(p.yaw + angle);
+  // 根据当前采样姿态更新模型骨骼。
   const draw = (sample) => poseActor(rig, p, null, state.clock, scale, sample);
   draw();
+  // 模拟同一角色的点击次数和输入时间。
   const tap = (count = 1) => c.accept({ id: hero, kind: 'tap', count, part: 'whole', at: now }, ctx());
+  // 按模拟时钟读取角色这一帧的回应。
   const sample = () => c.sample(hero, now, ctx());
   return { c, p, rig, state, sim, scale, camera, draw, advance, face, tap, sample };
 }
@@ -121,7 +129,9 @@ test('住宅真实步态下从前、两侧和背后点击，换脚回身，尾�
     const { rig, p, face, camera, draw, advance, tap, sample } = await scene('home', angle);
     try {
       const round = tap(), job = p.job, route = p.route;
+      // 将尾尖投影到画面，核对可见位移。
       const tip = () => rig.bones.TailTip.getWorldPosition(new T.Vector3()).project(camera);
+      // 读取两只脚的世界坐标，检查支撑脚是否滑动。
       const feet = () => ['FootL', 'FootR'].map((name) => rig.bones[name].getWorldPosition(new T.Vector3()));
       let maxTurn = 0, maxTip = 0, maxSlip = 0, stopped, prev, targetAngle;
       let grounded = Infinity, maxAnchorError = 0, startFeet, finalTurn;

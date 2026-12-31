@@ -84,11 +84,13 @@ function cameraStep(now, dt) {
 function actorAt(x, y) {
   return prefs.interactionEnabled && life ? life.actorAt(x, y, closeup.id) : null;
 }
+// 仅在允许互动且取景成功后记录当前近景目标。
 function enterCloseup(ctx) {
   if (!prefs.interactionEnabled || !prefs.interactionCloseup || !closeup.enter(ctx, following)) return false;
   canvas.dataset.closeup = ctx.id;
   return true;
 }
+// 复核当前角色后派发有效手势并请求重绘。
 function respond(intent) {
   if (!intent || !prefs.interactionEnabled) return;
   const ctx = life.context(intent.id);
@@ -97,6 +99,7 @@ function respond(intent) {
   controller.accept(intent, ctx);
   scene.request();
 }
+// 退出近景时清空手势，重新开始计算闲置时间。
 function leaveCloseup(reason) {
   if (!closeup?.exit(reason)) return false;
   delete canvas.dataset.closeup;
@@ -104,10 +107,12 @@ function leaveCloseup(reason) {
   activity();
   return true;
 }
+// 切换楼层或场景前清理近景和旧的拾取目标。
 function changeView() {
   if (!leaveCloseup('switch')) cancel();
   life?.invalidate();
 }
+// 视图失焦、隐藏或进入面板时关闭互动音效。
 function interactionVolume() {
   const active = visible && !document.hidden && !blurred && !ui?.open && !trip && !unavailable;
   controller?.setVolume(active ? volume : 0);
@@ -650,6 +655,7 @@ function bind() {
     const ctx = hit && life.context(hit.id);
     return ctx?.closeup ? { id: ctx.id, p: ctx.p, generation: ctx.generation } : null;
   }
+  // 滚动达到阈值后再次核对目标身份与场景。
   function wheelEnter(target) {
     const ctx = life.context(target.id);
     return !!ctx && ctx.p === target.p && ctx.generation === target.generation && enterCloseup(ctx);
@@ -672,6 +678,7 @@ function bind() {
     if (!scene.active.lens.wheelBy(step.pixels, step.x, step.y, now)) leaveCloseup('manual');
   }
   canvas.addEventListener('wheel', wheel, { passive: false });
+  // 视图重新获得焦点后恢复输入和互动音量。
   function resumeFocus() {
     if (blurred && document.hasFocus()) {
       blurred = false;

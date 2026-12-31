@@ -8,6 +8,7 @@ import { placeNames } from '../../plugins/room/view/life/nameplates.js';
 import { roster, modelFor } from '../../plugins/room/view/life/roster.js';
 import { packModel, unpackModel } from '../../plugins/room/view/life/model-data.js';
 
+// 固定视口、相机和指针位置，方便复核缩放前后的投影。
 function wheelView() {
   const canvas = { clientWidth: 1200, clientHeight: 800,
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 1200, height: 800 }) };
@@ -16,6 +17,7 @@ function wheelView() {
   lens.floor(1);
   lens.update();
   const anchor = lens.point(810, 430);
+  // 重新投影地面锚点，量出相对原始指针的偏移。
   function drift() {
     const screen = anchor.clone().project(lens.camera);
     return Math.hypot((screen.x + 1) * 600 - 810, (1 - screen.y) * 400 - 430);
@@ -42,6 +44,7 @@ test('住宅 1200×800 同帧连续缩放和反滚不丢失 (810,430) 锚点', (
 test('滚轮在帧内合并目标，途中反向立即接手，取消后不会残留倍率', () => {
   const { lens, drift } = wheelView();
   const before = lens.snapshot();
+  // 按传入的毫秒时刻把滚动增量交给镜头。
   const send = (px, now) => lens.wheelBy(px, 810, 430, now);
   send(-100, 0);
   send(100, 0);

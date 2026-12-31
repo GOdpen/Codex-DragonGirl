@@ -269,6 +269,7 @@ export function orbitCamera(canvas, redraw, area = null) {
     applyZoom(zoom * factor, x, y);
     redraw();
   }
+  // 中断当前平滑缩放，避免切换镜头后继续累积滚动。
   function cancelWheel() {
     rolling = null;
   }

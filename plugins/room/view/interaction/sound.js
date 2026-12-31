@@ -18,6 +18,7 @@ export function createInteractionSound({
   let device, bus, source, pending, volume = 0, lastRound = 0, lastPlay = -Infinity;
   const buffers = new Map();
 
+  // 停止当前音效并断开节点，避免重叠播放。
   function stop() {
     if (!source) return;
     source.onended = null;
@@ -26,6 +27,7 @@ export function createInteractionSound({
     source = null;
   }
 
+  // 停止播放、取消加载并释放音频上下文。
   function close() {
     stop();
     pending?.abort();
@@ -34,12 +36,14 @@ export function createInteractionSound({
     device = bus = pending = null;
   }
 
+  // 按照主程序的音量调整增益，静音时释放设备。
   function set(value) {
     volume = Math.min(1, Math.max(0, Number(value) || 0));
     if (!volume) close();
     else if (bus) bus.gain.value = 0.42 * volume;
   }
 
+  // 异步加载并解码包内音效，忽略已取消的结果。
   async function prepare(key, url, current, signal) {
     try {
       const bytes = await load(url, signal);
@@ -51,6 +55,7 @@ export function createInteractionSound({
     }
   }
 
+  // 用户首次操作时准备音频设备并缓存各类提示音。
   function prime() {
     if (!volume || !Object.keys(assets).length) return;
     try {
@@ -68,6 +73,7 @@ export function createInteractionSound({
     }
   }
 
+  // 同一轮只播一次，解码未完成或触发过密时跳过。
   function play(roundId, key) {
     if (roundId <= lastRound) return false;
     lastRound = roundId;

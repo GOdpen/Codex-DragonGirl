@@ -123,6 +123,7 @@ export function residents(scene, layout, initial, ui) {
       camera: scene.active.lens.camera,
     });
   }
+  // 清除上一场景的人物与拾取缓存。
   function invalidate() {
     generation++;
     lastPick = null;
@@ -518,6 +519,7 @@ export function residents(scene, layout, initial, ui) {
   return {
     context,
     invalidate,
+    // 只在当前可见角色中拾取指针指向的部位。
     actorAt(x, y, closeId) {
       // 同一已绘制帧中的同点按下和松开可以复用。跨帧或切景必须重新确认遮挡。
       if (lastPick && lastPick.x === x && lastPick.y === y && lastPick.closeId === closeId)

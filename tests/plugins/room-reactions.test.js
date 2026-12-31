@@ -17,6 +17,7 @@ import { createInteractionSound } from '../../plugins/room/view/interaction/soun
 const layout = defaults();
 const epoch = new Date(2026, 5, 1, 22, 1).getTime();
 
+// 用固定的初始布局与时钟创建独立模拟。
 function room() {
   const control = createController();
   let now = 0;
@@ -25,21 +26,25 @@ function room() {
   });
   const { state, shifts } = sim;
   state.outing = state.nextVisit = 1e6;
+  // 根据当前活动重建角色的互动限制。
   function context(p = state.party[0]) {
     const place = state.place;
     const site = place === 'home' ? sim.find(p.site) : sim.town.site(p);
     return interactionContext({ id: p.id, state, shifts, p, site, place, generation: 1 });
   }
+  // 同步推进生活模拟和互动控制器的时间。
   function advance(ms, live = true) {
     now += ms;
     if (control.activeId) control.tick(now, context(state.party.find((p) => p.id === control.activeId) ??
       state.walkers?.find((p) => p.id === control.activeId)));
     sim.advance(epoch + now, live);
   }
+  // 逐步推进模拟，确认目标条件在限定时间内出现。
   function until(done) {
     for (let i = 0; i < 900 && !done(); i++) advance(200);
     assert.ok(done());
   }
+  // 模拟同一角色的点击次数和输入时间。
   function tap(p = state.party[0], kind = 'tap', count = 1) {
     return control.accept({ id: p.id, kind, count, part: 'whole', at: now }, context(p));
   }
@@ -87,6 +92,7 @@ test('长抚摸只保留方向，松手有阻尼。重派同一家具、换任�
   control.stroke(0.6, -0.4, time());
   for (let i = 0; i < 32; i++) advance(1000);
   assert.ok(p.mode !== 'use' || p.time > first || p.site !== 'grand');
+  // 按模拟时钟读取角色这一帧的回应。
   const sample = () => control.sample(hero, time(), context());
   assert.ok(sample().stroke.x > 0.9 && sample().stroke.y < -0.5);
   assert.equal(sample().strength, 0);
@@ -119,6 +125,7 @@ test('连点接续上一姿势，挥手和短抚摸自然收势，总开关可�
   const p = state.party[0];
   sim.interact('sofa');
   until(() => p.mode === 'use');
+  // 按模拟时钟读取角色这一帧的回应。
   const sample = () => control.sample(hero, time(), context());
   const first = tap();
   advance(900);
@@ -428,6 +435,7 @@ test('情绪调整动作和节奏，关掉后保留回应，密集连点不会�
   const { state, context } = room();
   const emotion = createEmotionState(), control = createController({ emotion });
   const ctx = context();
+  // 在指定时刻注入点击，验证连续回应。
   const click = (at, count = 1) => control.accept({ id: hero, kind: 'tap', part: 'whole', at, count }, ctx);
   const first = click(0);
   assert.equal(first.motion, 'wave');

@@ -13,9 +13,11 @@ export function wheelPixels(event, height) {
 // 每串滚动只认起点，保护刚进入或退出的近景，剩余惯性不能操作另一人或下一场景。
 export function wheelGestures() {
   let group;
+  // 吞掉本轮剩余惯性，避免误触下一目标。
   function cancel() {
     if (group) group = { at: group.at, consumed: true };
   }
+  // 按起始位置累计滚轮输入，同一串滚动只尝试一次近景。
   function scroll(pixels, x, y, now, pick, enter) {
     if (!pixels) return null;
     if (!group || now - group.at >= 150) {
@@ -43,6 +45,7 @@ export function wheelGestures() {
 // 对每个网格仅扫描一次绑定姿势。蒙皮顶点是各骨骼变换结果的加权平均，
 // 因此当前姿势的各骨骼包围盒取并集，仍然包含网格上的每个三角形。
 const bounds = new WeakMap();
+// 按骨骼缓存受影响顶点的局部范围。
 function boneBoxes(mesh) {
   if (bounds.has(mesh)) return bounds.get(mesh);
   const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
@@ -105,6 +108,7 @@ export function actorPart(rig, hit, id) {
 export function blocked(view, ray, distance) {
   const hits = [], sphere = new T.Sphere();
   let covered = false;
+  // 跳过不可见物体，检测角色前方是否存在实体遮挡。
   function inspect(obj) {
     if (covered || !obj.isMesh || obj.isSkinnedMesh || !obj.layers.test(ray.layers)) return;
     const mat = obj.material;
@@ -167,13 +171,16 @@ export function pickActor(x, y, view, targets, closeId) {
 // 画布保留指针捕获和镜头操作。这里仅持有一个候选和最近一次有效的点击。
 export function actorGestures() {
   let current, recent;
+  // 丢弃当前目标和连点记录。
   function cancel() {
     current = recent = null;
   }
+  // 按下时记录目标和屏幕位置，等待区分点击、长按与拖动。
   function begin(hit, x, y, now, closeAllowed) {
     if (!hit) return cancel();
     current = { ...hit, x, y, now, closeAllowed, mode: 'candidate' };
   }
+  // 仅统计同一人物在连点时间窗内的连续点击。
   function intent(kind, now, dx = 0, dy = 0) {
     const { id, part } = current;
     const repeat = kind === 'tap' && recent?.id === id && now - recent.at <= repeatDelay;
@@ -187,6 +194,7 @@ export function actorGestures() {
     current.mode = 'held';
     if (pick(current.x, current.y)?.id === current.id) return intent('hold', now);
   }
+  // 近景头部拖动转为抚摸，其余拖动交回镜头。
   function move(x, y, travel, now) {
     if (!current) return null;
     if (current.mode === 'held') return { owner: 'actor' };
@@ -201,6 +209,7 @@ export function actorGestures() {
     current.mode = 'stroke';
     return { owner: 'actor', dx, dy, intent: first ? intent('stroke', now, dx, dy) : null };
   }
+  // 松手时复核命中对象，确保一个手势只触发一次回应。
   function release(x, y, now, pick) {
     if (!current) return null;
     let action = hold(now, pick);

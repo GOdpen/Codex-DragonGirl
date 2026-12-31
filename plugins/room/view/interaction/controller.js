@@ -23,6 +23,7 @@ function shopPassage(p, place) {
     visitorHeight(place, p.x - dx, p.z - dz)) > 0.05;
 }
 
+// 上下楼、通行和交接班时优先保证原有路线畅通。
 function passing(p, state, shifts, place) {
   if (!p || p.hidden || p.step || p.leg?.target?.stair || p.mode === 'greeting') return true;
   if (shifts?.commute(p.id) || shifts?.busy(p.id)) return true;
@@ -37,6 +38,7 @@ function passing(p, state, shifts, place) {
   return !!(!p.leg && p.route?.[0]?.stair);
 }
 
+// 判断停步后是否会挡住同层走来的角色。
 function roomToStand(p, state) {
   return state.party.every((q) => {
     if (q === p || q.hidden || p.level !== q.level || q.mode !== 'walk') return true;
@@ -145,6 +147,7 @@ function attention({ camera, p }, serial) {
 export function createController({ emotion, sound } = {}) {
   let round, track, hold, lastPause, serial = 0, volume = 0;
   let enabled = true, moods = true, audible = true;
+  // 按开关联动处理正在进行的回应、情绪记录和音量。
   function configure(prefs) {
     enabled = prefs.interactionEnabled !== false;
     moods = enabled && prefs.interactionEmotion !== false;
@@ -153,18 +156,22 @@ export function createController({ emotion, sound } = {}) {
     if (!moods) emotion?.clear();
     setVolume(volume);
   }
+  // 保留宿主音量，关闭互动音效时单独静音。
   function setVolume(value) {
     volume = value;
     sound?.set(audible ? value : 0);
   }
+  // 只将当前会话的生活事件送入已启用的情绪模拟。
   function event({ id, event }, now) {
     if (moods) emotion?.apply(id, event, now);
   }
+  // 解除局部暂停，提前中断转身时同步终止姿态。
   function releaseHold(interrupted = true) {
     if (!hold) return;
     if (interrupted && hold.angle != null && hold.round === round) cancel();
     else hold = null;
   }
+  // 每个模拟子步重新确认人物、路线和可暂停状态。
   function shouldHold(p, { state, shifts, at }) {
     if (!hold || p.id !== hold.id) return false;
     const { place, site, mode } = hold;
@@ -191,6 +198,7 @@ export function createController({ emotion, sound } = {}) {
   shouldHold.release = (p) => {
     if (!p || hold?.p === p) releaseHold();
   };
+  // 记录原任务和截止时间，防止连点反复暂停同一个动作。
   function pauseActor(ctx, count) {
     const { id, p, site, place } = ctx;
     if (!ctx.pause || count > 1 ||
@@ -198,14 +206,17 @@ export function createController({ emotion, sound } = {}) {
     hold = { id, p, job: p.job, route: p.route, mode: ctx.pause, site, place,
       start: round.start, end: round.end, camera: ctx.camera, round };
   }
+  // 比较角色实例、工作身份和场景代次，防止回应串到另一人。
   function matches(ctx) {
     return !!round && !!ctx && ctx.id === round.id && ctx.p === round.p && ctx.staff === round.staff &&
       ctx.place === round.place && ctx.generation === round.generation;
   }
+  // 一起结束动作、抚摸、暂停和当前声音。
   function cancel() {
     round = track = hold = null;
     sound?.stop();
   }
+  // 按人物和时限合并连点，新一轮才允许暂停和播放提示音。
   function accept(intent, ctx) {
     if (!enabled || !ctx || intent.id !== ctx.id || (intent.kind !== 'tap' && !ctx.closeup)) return null;
     const { id, kind, at, count = 1 } = intent;
@@ -234,18 +245,22 @@ export function createController({ emotion, sound } = {}) {
     track = kind === 'stroke' ? moveStroke(null, at, intent.dx ?? 0, intent.dy ?? 0) : null;
     return round;
   }
+  // 更新抚摸轨迹，忽略松手后的迟到事件。
   function stroke(dx, dy, now) {
     if (track && !track.released) track = moveStroke(track, now, dx, dy);
   }
+  // 松手后延续短暂的回正动作。
   function endStroke(now) {
     if (track && !track.released) track = moveStroke(track, now, 0, 0, true);
   }
+  // 回收已结束的回应，角色换场或换班时立即取消。
   function tick(now, ctx) {
     if (!round) return;
     if (!matches(ctx) || (!round.brief && ctx.restricted)) return cancel();
     if (track?.released && now - track.at >= 320) track = null;
     if (!track && now >= round.end) round = null;
   }
+  // 逐帧计算眼神与转身权重，地图行进中只叠加回眸。
   function sample(id, now, ctx) {
     if (!matches(ctx) || id !== round.id || (!round.brief && ctx.restricted)) return null;
     if (!track && now >= round.end) return null;
@@ -273,6 +288,7 @@ export function createController({ emotion, sound } = {}) {
     }
     return sample;
   }
+  // 视图关闭时释放音频并清空本轮互动记忆。
   function close() {
     enabled = audible = moods = false;
     cancel();

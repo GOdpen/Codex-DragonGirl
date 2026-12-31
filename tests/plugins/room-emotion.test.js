@@ -40,6 +40,7 @@ test('专注本身不提高烦躁，连点打扰比休息时更敏感，无限�
 
 const now = new Date(2026, 5, 1, 22, 1).getTime();
 const layout = defaults();
+// 用固定的初始布局与时钟创建独立模拟。
 function room(enabled = true) {
   const emotion = createEmotionState();
   const controller = createController({ emotion });
@@ -47,6 +48,7 @@ function room(enabled = true) {
   const events = [];
   const sim = simulation(layout, null, {
     now, seed: 17, excursions, shouldHold: controller.shouldHold,
+    // 记录生活事件，避免把重绘当作新的互动。
     notify(kind, value) {
       if (kind === 'emotion') {
         events.push(value);
@@ -57,6 +59,7 @@ function room(enabled = true) {
   sim.state.outing = sim.state.nextVisit = 1e6;
   return { sim, emotion, events };
 }
+// 逐步推进模拟，确认目标条件在限定时间内出现。
 function until(sim, done) {
   for (let i = 0; i < 500 && !done(); i++) sim.advance(sim.state.updated + 200, true);
   assert.ok(done());

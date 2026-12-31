@@ -16,6 +16,7 @@ import { nameplates } from '../../plugins/room/view/life/nameplates.js';
 import { createController, interactionContext } from '../../plugins/room/view/interaction/controller.js';
 
 const width = 1200, height = 800;
+// 用最小的节点模型记录姓名与气泡的布局结果。
 function node() {
   return {
     children: [], dataset: {}, style: { setProperty(k, v) { this[k] = v; } },
@@ -55,7 +56,9 @@ test('地图真实路程、连续跟随与转弯中，姓名和气泡跟随本�
     actors.push({ id: p.id, p, rig, label: { ...node(), pinWidth: 52 } });
   }
   const [lead, friend] = actors;
+  // 读取当前人物、场景与相机组成的交互上下文。
   const ctx = () => interactionContext({ ...lead, state, shifts, place: 'map', camera });
+  // 模拟同一角色的点击次数和输入时间。
   const tap = (count) => c.accept({ kind: 'tap', id: hero, part: 'whole', at: now, count }, ctx());
   const records = [];
   try {

@@ -27,13 +27,16 @@ function angleFor(view, ctx, point, reach) {
   return null;
 }
 
+// 记录原视角，近景期间只跟随进入时选中的角色。
 export function closeupCamera(scene, follow) {
   const point = new T.Vector3();
   let current = null;
+  // 只有场景、楼层和相机都未改变时才能恢复快照。
   function matches() {
     return current && scene.active.lens === current.lens && scene.current === current.place &&
       scene.level === current.level && scene.villaLevel() === current.floor;
   }
+  // 确认取景没有遮挡后保存当前镜头并进入近景。
   function enter(ctx, following) {
     if (!ctx?.closeup || current) return false;
     const lens = scene.active.lens;
@@ -50,6 +53,7 @@ export function closeupCamera(scene, follow) {
     lens.portrait(point, angle[0], angle[1], reach);
     return true;
   }
+  // 相机被拖动或双指接管时暂停跟随，目标失效时通知调用方退出。
   function track(ctx, dt, owner) {
     if (!matches() || !ctx?.closeup || ctx.id !== current.id || ctx.p !== current.p ||
         ctx.generation !== current.generation) return false;

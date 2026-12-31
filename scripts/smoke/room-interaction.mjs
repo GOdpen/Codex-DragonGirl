@@ -28,18 +28,23 @@ export async function checkInteraction({ page, ready, project, saved, view }) {
   await page.reload();
   await ready();
   const canvas = page.locator('#apartment');
+  // 读取页面当前的跟随开关，检查退出近景后的还原结果。
   const follow = () => page.getAttribute('#locate', 'aria-pressed');
+  // 读取当前近景中的角色标识。
   const close = () => canvas.getAttribute('data-closeup');
+  // 让模拟时钟前进，并等候连续两帧完成布局和绘制。
   async function jump(ms) {
     await page.evaluate(async (ms) => {
       window.elapsed += ms;
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     }, ms);
   }
+  // 切换俯视镜头并等候投影稳定。
   async function top() {
     await page.click('#top');
     await jump(0);
   }
+  // 先结束上一串滚动，再对指定角色进行入镜验证。
   async function wheelIn(point, id) {
     await jump(180);
     await page.mouse.move(...point);

@@ -19,8 +19,11 @@ test('滚动按起点分段，触控板累积和惯性只入镜一次，失败�
   assert.equal(wheelPixels({ deltaMode: 0, deltaY: 0.6 }, 800), 0.6);
   const wheels = wheelGestures();
   const picks = [], entered = [];
+  // 为手势测试提供确定的命中结果。
   const pick = (x) => { picks.push(x); return x === 0 ? null : { id: x }; };
+  // 记录入镜请求，同时模拟遮挡导致的失败。
   const enter = (ctx) => { entered.push(ctx.id); return ctx.id !== 3; };
+  // 让不同强度的输入使用同一滚轮分流逻辑。
   const scroll = (px, x, now) => wheels.scroll(px, x, 210, now, pick, enter);
   assert.equal(scroll(0, 55, 0), null);
   for (let i = 0; i < 6; i++) assert.equal(scroll(-6, i + 1, i * 10), null);
@@ -45,6 +48,7 @@ test('滚动按起点分段，触控板累积和惯性只入镜一次，失败�
 test('角色手势只结算一次，按下再漂出、拖动、长按及抚摸分别归属', () => {
   const g = actorGestures();
   const whole = { id: 'a', part: 'whole', width: 100 };
+  // 为手势测试提供确定的命中结果。
   const pick = () => whole;
   g.begin(whole, 0, 0, 0, true);
   assert.equal(g.release(0, 0, 100, pick).intent.count, 1);
@@ -97,6 +101,7 @@ test('九个实际模型可命中，前景遮挡、隐藏与别墅楼层过滤�
     rig.sample('Idle', 0.3);
     rig.root.updateMatrixWorld(true);
     const targets = new Map([[id, rig]]);
+    // 根据当前近景状态对真实模型执行射线拾取。
     const hit = (close) => pickActor(0, 0, view, targets, close);
     wall.visible = false;
     assert.equal(hit()?.part, 'whole', id);
@@ -125,6 +130,7 @@ test('脸颊使用头骨空间，背面不会误判为脸颊，角耳尾分开�
   const head = new T.Bone();
   head.rotation.y = 0.74;
   const rig = { bones: { Head: head } };
+  // 用指定网格和部位坐标验证命中分类。
   const part = (name, z, id) => actorPart(rig, {
     object: { name }, point: head.localToWorld(new T.Vector3(0.12, 0.06, z)),
   }, id);
@@ -157,6 +163,7 @@ test('近景退出分别恢复快照和常规跟随，切换镜头后丢弃旧�
   ctx.rig.bones.Head.position.set(1, 0.78, 1);
   let follow = true;
   const close = closeupCamera(scene, (next) => { follow = next; });
+  // 推进镜头缓动至稳定帧后再比较取景位置。
   function settle() {
     for (let i = 0; i < 20; i++) lens.advance(i * 50);
     lens.update();
@@ -236,6 +243,7 @@ test('独立室内外按当前状态进近景，地图和当班禁止。按头�
 
 // 使用真实相机投影和姓名排布，DOM 只负责记录两枚节点的坐标与可见状态。
 test('地图气泡按人物跟随，临界避让保持同侧，完全遮挡、离场和重入不留残影', () => {
+  // 用最小的节点模型记录姓名与气泡的布局结果。
   const node = () => ({
     children: [], style: { setProperty() {} }, dataset: {}, setAttribute() {},
     append(item) { this.children.push(item); }, remove() { this.removed = true; },
@@ -248,9 +256,11 @@ test('地图气泡按人物跟随，临界避让保持同侧，完全遮挡、�
   camera.updateMatrixWorld();
   const bubbles = moodBubbles(parent), names = nameplates();
   const space = { width, height, reserved: [] };
+  // 把屏幕横坐标换算为指定深度下的三维坐标。
   const project = (x) => (x - width / 2) * 40 / (height * camera.projectionMatrix.elements[5]);
   const a = { id: 'a', label: { ...node(), pinWidth: 50 } };
   const b = { id: 'b', label: { ...node(), pinWidth: 58 } };
+  // 在同一帧中排布姓名和气泡并检查对应关系。
   function frame(positions, priority = 'a') {
     const pins = [], items = [];
     for (const [actor, x] of positions) {

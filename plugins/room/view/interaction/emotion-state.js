@@ -2,9 +2,11 @@
 const neutral = { pleasure: 0.5, energy: 0.5, irritation: 0 };
 const clamp = (x) => Math.max(0, Math.min(1, x));
 
+// 为每位居民保留独立的短期记忆，退出时随会话释放。
 export function createEmotionState({ halfLife = 60000, memory = 30000 } = {}) {
   const people = new Map();
 
+  // 从最后一次事件计算情绪衰减，读取时不改变原记录。
   function read(id, now) {
     const last = people.get(id);
     if (!last) return { ...neutral };
@@ -21,6 +23,7 @@ export function createEmotionState({ halfLife = 60000, memory = 30000 } = {}) {
     return state;
   }
 
+  // 按生活事件或手势调整情绪，限制各项取值范围。
   function apply(id, event, now, context = {}) {
     const state = read(id, now);
     const at = Math.max(now, state.at ?? now);

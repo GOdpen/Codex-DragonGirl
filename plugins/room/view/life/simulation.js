@@ -234,6 +234,7 @@ export function simulation(
   // 仅当前人的实时子步可暂停。用子步中心判断覆盖，慢帧跨截止线时误差至多一步。
   const stepContext = { state, shifts, at: 0 };
   const release = shouldHold?.release;
+  // 检查本轮暂停是否仍有效，并同步冻结对应角色的动作时钟。
   function held(p, dt) {
     if (silent) return false;
     if (!shouldHold(p, stepContext)) return false;

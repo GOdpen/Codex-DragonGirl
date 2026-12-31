@@ -18,6 +18,7 @@ export function strokeAt(track, now) {
   };
 }
 
+// 沿用当前插值位置，按拖动距离更新目标和松手速度。
 export function moveStroke(track, now, dx, dy, released = false) {
   const { x, y } = track ? strokeAt(track, now) : { x: 0, y: 0 };
   return {
@@ -44,6 +45,7 @@ function beat(t, start, peak, hold, end) {
   return smooth((t - start) / (peak - start)) * (1 - smooth((t - hold) / (end - hold)));
 }
 
+// 按本轮经过的时间混合姿态，保持连续点击时的过渡。
 export function sampleReaction(round, now, stroke, limits) {
   const age = Math.max(0, (now - round.start) / 1000);
   const left = (round.end - now) / 1000;
@@ -113,6 +115,7 @@ function arms(rig, pose, side, weight) {
   }
 }
 
+// 根据当前姿势限制将回应叠加到人物骨骼。
 export function applyMotion(rig, sample) {
   if (sample.headTurn != null) {
     rig.bend('Head', 0, sample.headTurn);

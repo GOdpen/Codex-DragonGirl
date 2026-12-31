@@ -3,6 +3,7 @@ import { smooth } from '../life/movement.js';
 // 只叠加真实绑定的骨骼，原剪辑仍负责基础摆动、坐姿及尾根位置。缺骨时 rig.bend 自动跳过。
 const tails = ['TailRoot', 'Tail01', 'Tail02', 'Tail03', 'Tail04', 'Tail05', 'Tail06', 'Tail07', 'TailTip'];
 
+// 在指定时间段内平滑增强并减弱部位动作。
 function pulse(t, start, width) {
   const u = Math.max(0, Math.min(1, (t - start) / width));
   return Math.sin(u * Math.PI) ** 2;
@@ -38,6 +39,7 @@ function tail(rig, sample, amount, shape) {
   }
 }
 
+// 只驱动模型实际具有的耳朵、尾巴和装饰骨骼。
 export function applyParts(rig, sample) {
   const { id, t, part, side, accent, brief, limits, left, amplitude, motion } = sample;
   if (left <= 0 || limits.sleep) return;

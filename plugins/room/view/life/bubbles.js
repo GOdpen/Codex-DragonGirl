@@ -39,6 +39,7 @@ const ink = {
 // 侧面的两点伸向头部，方向变化也要给它们留出空间。
 function bubbleSpot(options, width, height, reserved, previous, map, age) {
   const [x, y] = options[0];
+  // 尝试气泡偏移位置，排除越界和遮挡区域。
   function trySpot(dx, dy, padding) {
     const u = Math.round(x + dx), v = Math.round(y + dy);
     const extent = map && dx ? Math.max(22, Math.ceil(31 * Math.abs(dx) / Math.hypot(dx, 33 - dy))) : 22;
@@ -108,10 +109,12 @@ export function moodBubbles(parent) {
     parent.append(el);
     return { el, path };
   });
+  // 清理过期的气泡位置，避免跨场景沿用旧锚点。
   function clear() {
     history.clear();
     for (const { el } of pool) if (!el.hidden) el.hidden = true;
   }
+  // 按互动优先级排列气泡，与姓名使用同一帧投影。
   function show(items, camera, scale, pins, space, priorityId) {
     if (!items.length) return clear();
     const width = parent.clientWidth, height = parent.clientHeight;
