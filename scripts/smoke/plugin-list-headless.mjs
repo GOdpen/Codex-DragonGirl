@@ -144,7 +144,7 @@ try {
     await press('[data-tab="plugins"]');
     await page.locator('.plug-filter').first().waitFor();
     // 以可见卡片的边缘为界，避免首页截图下面残留半张卡片。
-    const bottom = await page.locator('[data-plugin="official.match3"]').evaluate(el => el.getBoundingClientRect().bottom);
+    const bottom = await page.locator('[data-plugin="official.dafeiyu"]').evaluate(el => el.getBoundingClientRect().bottom);
     await page.setViewportSize({ width:1100, height:Math.ceil(bottom + 9) });
     await capture('plugins-'+code,'.workspace');
     await page.setViewportSize({ width:1100, height:775 });
@@ -163,7 +163,7 @@ try {
   await filter('community');
   await row.locator('.plug-empty').waitFor();
   assert.equal(await row.locator('.plug-count').textContent(),'0');
-  await page.evaluate(item=>{window.catalog.items.push(item);window.refreshPlugins();},illustration);
+  await page.evaluate(item=>{window.catalog.items.unshift(item);window.refreshPlugins();},illustration);
   await row.locator('.plug-card:visible').first().waitFor();
   await filter('role');
   assert.equal(await row.locator('.plug-card:visible').count(),1);
@@ -185,6 +185,60 @@ try {
   await filter('all');
   assert.equal(await row.locator('.plug-card:visible').count(),8);
   assert.equal(await page.locator('.plug-group').first().locator('.plug-card:visible').count(),1);
+  // 模拟小屋尚未安装、目录返回顺序不固定的情形。常用三项置顶，其余六个角色保持原顺序。
+  const pinned = ['official.room', 'official.match3', 'official.water'];
+  const roles = ['miku', 'dafeiyu', 'jiqimao', 'kanna', 'kokkoro', 'maro'];
+  const descriptions = [
+    '初音未来桌宠，在「陪伴配置」中切换 5 个系列、14 套形象。Hatsune Miku, © Crypton Future Media, Inc. 2007',
+    'Deepseek大肥鱼桌宠，安装后在「陪伴配置」中切换',
+    'Gemini极其猫，安装后在「陪伴配置」中切换',
+    ...['康娜','可可萝','麻吕'].map(name => name + '桌宠，安装后在「陪伴配置」中切换'),
+  ];
+  await page.evaluate(() => {
+    const items = window.catalog.items;
+    const [room] = items.splice(items.findIndex(item => item.manifest.id === 'official.room'), 1);
+    items.push({ ...room, installed:false, enabled:false });
+    window.refreshPlugins();
+  });
+  await row.locator('[data-plugin="official.room"] .plug-install').waitFor();
+  const ids = await row.locator('.plug-card').evaluateAll(cards => cards.map(card => card.dataset.plugin));
+  assert.deepEqual(ids, [...pinned, ...roles.map(id => 'official.' + id)]);
+  for (const [index, role] of roles.entries()) {
+    const card = row.locator('[data-plugin="official.' + role + '"]');
+    assert.equal(await card.locator('.plug-copy p').textContent(), descriptions[index]);
+    const meta = await card.locator('.plug-meta').textContent();
+    assert.match(meta, role === 'miku' ? /^wuchenovo · \d+\.\d MiB$/ : /^\d+\.\d MiB$/);
+  }
+  // 在内存中切换为本机预览包编号，核对安装前后的文案与第三方身份均不变。
+  await page.evaluate(() => {
+    const local = window.catalog.items.find(item => item.manifest.id === 'official.miku');
+    local.manifest.id = 'dragongirl.miku';
+    local.official = false;
+    window.refreshPlugins();
+  });
+  const local = row.locator('[data-plugin="dragongirl.miku"]');
+  await local.waitFor();
+  assert.equal(await local.locator('.plug-copy p').textContent(), descriptions[0]);
+  assert.match(await local.locator('.plug-meta').textContent(), /^wuchenovo · /);
+  if (shots) {
+    await page.setViewportSize({width:1200, height:1600});
+    await capture('plugin-cards-zh-CN', '#plugin-list');
+    await filter('role');
+    await capture('plugin-roles-zh-CN', '#plugin-list');
+    await filter('all');
+    await page.setViewportSize({width:1100,height:775});
+  }
+  // 安装后的列表单独排序，官方卡片既不显示联名，也不留下空白的大小行。
+  await page.evaluate(ids => {
+    for (const item of window.catalog.items) item.installed = ids.includes(item.manifest.id);
+    window.refreshPlugins();
+  }, [...pinned, 'official.dafeiyu']);
+  const installed = page.locator('.plug-group').first();
+  await installed.locator('[data-plugin="official.dafeiyu"] .plug-remove').waitFor();
+  assert.deepEqual(await installed.locator('.plug-card').evaluateAll(cards => cards.map(c => c.dataset.plugin)),
+    [...pinned, 'official.dafeiyu']);
+  assert.equal(await installed.locator('.plug-meta').count(), 0);
+  assert.equal(await installed.locator('[data-plugin="official.dafeiyu"] .plug-copy p').textContent(), descriptions[1]);
   // 检查更新中的按钮禁止重复操作，失败提示能随语言刷新且不清除筛选。
   await filter('community');
   await page.evaluate(()=>{Object.assign(window.catalog,{checking:true,offline:true});window.refreshPlugins();});

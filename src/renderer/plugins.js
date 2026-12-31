@@ -12,6 +12,34 @@ if (window.dragonGirl.bundledPlugins) {
 }
 for (const page of officialPages.values()) page.mount();
 
+// 只调整各分组的显示顺序。其他插件保留目录或安装记录中的相对位置。
+const pinnedPlugins = ['official.room', 'official.match3', 'official.water'];
+
+// 已安装和可安装共用优先级，第三方 ZIP 不能靠清单里的名称占用置顶位置。
+function pluginRank(item) {
+  const index = item.official ? pinnedPlugins.indexOf(item.manifest.id) : -1;
+  return index < 0 ? pinnedPlugins.length : index;
+}
+
+// 已发布的签名目录和本地缓存都可能带着旧版长简介。仅替换卡片文案，保留包内原始资料。
+function cardDescription({ manifest, official, category }) {
+  const { id, name, description } = manifest;
+  if (category !== 'role') return pluginText(description);
+  // 本次投稿的本地版与目录版共用简介，后续版本的形象数量以作者的新清单为准。
+  if (['official.miku', 'dragongirl.miku'].includes(id) && manifest.version === '1.1.5' && manifest.author === 'wuchenovo')
+    return t('plugins.mikuSummary');
+  if (!official) return pluginText(description);
+  const values = { name: pluginText(name) };
+  switch (id) {
+    case 'official.dafeiyu': return t('plugins.dafeiyuSummary', values);
+    case 'official.jiqimao': return t('plugins.jiqimaoSummary', values);
+    case 'official.kanna':
+    case 'official.kokkoro':
+    case 'official.maro': return t('plugins.roleSummary', values);
+    default: return pluginText(description);
+  }
+}
+
 // 所有第三方名称、选项和提示都写到纯文本节点。
 function el(tag, cls = '', text) {
   const node = document.createElement(tag);
@@ -497,7 +525,8 @@ export class PluginsView {
     );
     for (const warning of warnings) this.root.append(el('div', 'index-state', warning));
     for (const installed of [true, false]) {
-      const group = items.filter((item) => item.installed === installed);
+      const group = items.filter((item) => item.installed === installed)
+        .sort((a, b) => pluginRank(a) - pluginRank(b));
       if (!group.length) continue;
       const section = el('section', 'plug-group');
       const bar = el('div', 'plug-bar');
@@ -584,7 +613,7 @@ export class PluginsView {
   }
 
   // 卡片和详情统一先标维护方再写名称，签名通道仅用于更新和权限判断。
-  heading(item) {
+  heading(item, description = pluginText(item.manifest.description)) {
     const { manifest: m } = item;
     const header = el('div', 'plug-head');
     const icon = el('div', 'plug-icon');
@@ -602,10 +631,10 @@ export class PluginsView {
     title.append(badge);
     title.append(el('h2', '', pluginText(m.name)), el('span', 'plug-version', 'v' + m.version));
     if (item.retained) title.append(el('span', 'plug-badge', t('plugins.retained')));
-    copy.append(title, el('p', '', pluginText(m.description)));
-    // 保留联名和独立投稿署名。只写文本，导入的插件声明不能改变来源标记。
+    copy.append(title, el('p', '', description));
+    // 仅第三方卡片显示作者，包括通过签名目录分发的第三方投稿。
     const meta = [];
-    if (m.author && (origin === 'community' || m.author !== 'Codex DragonGirl')) meta.push(m.author);
+    if (m.author && origin === 'community') meta.push(m.author);
     if (item.downloadSize && !item.installed) meta.push((item.downloadSize / 1048576).toFixed(1) + ' MiB');
     if (meta.length) copy.append(el('small', 'plug-meta', meta.join(' · ')));
     if (item.progress !== undefined) {
@@ -625,7 +654,7 @@ export class PluginsView {
     const id = item.manifest.id;
     const card = el('article', 'plug-card plug-list-card');
     card.dataset.plugin = id;
-    const head = this.heading(item);
+    const head = this.heading(item, cardDescription(item));
     card.append(head);
     const actions = el('div', 'plug-list-actions');
     card.append(actions);

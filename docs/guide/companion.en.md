@@ -31,7 +31,9 @@
 
 Check for updates or import a ZIP at the top of **Plugins**. Under **Available**, select a maintainer and a type together, such as **Third-party** and **Characters**. Click a selected filter to clear it, or select **All**. Filters leave installed plugins untouched. Tools such as water reminders remain visible under All or a maintainer filter.
 
-The project maintains Dafeiyu and Jiqimao and credits their collaborators. Independently maintained submissions carry the **Third-party** label. Plugins installed through the official catalog can update automatically. Update a local third-party ZIP by importing the new version.
+In both **Installed** and **Available**, Dragon Home, DragonGirl Match 3 and Water break appear first, in that order. Only third-party cards display the author. See the [credits](credits.en.md) for the artists behind Dafeiyu and Jiqimao.
+
+Plugins installed through the official catalog can update automatically. Update a local third-party ZIP by importing the new version.
 
 - **Hatsune Miku** is an unofficial fan-made companion by wuchenovo. After installation, choose a series and then a look in **Companion Setup**. There are 14 looks across 5 series. Use either the ZIP or the catalog version, as they keep separate settings.
 
