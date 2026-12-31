@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      shared_checks:
+        type: boolean
+        default: false
       shared_plugins:
         type: boolean
         default: false
@@ -47,12 +50,15 @@ jobs:
             locales
             examples/plugins
       - name: 验证旧设置、账本、社区包、打卡和棋局跨版本保留
+        if: ${{ !inputs.shared_checks }}
         run: npm run test:upgrade
       - name: 检查语法与统计
+        if: ${{ !inputs.shared_checks }}
         run: |
           npm run check
           node scripts/tools/fetch-reference-audio.mjs --offline
           npm test
+      # 1440×900 不同于桌面组的 1920×1080，保留不同分辨率的检查。
       - name: 验证 X11 桌面互动与用量
         run: xvfb-run -a -s '-screen 0 1440x900x24 -dpi 96' dbus-run-session -- sh -c 'openbox & exec npm run test:linux'
       - name: 验证功能插件独立更新与失败回退
@@ -79,5 +85,6 @@ jobs:
             output/*-Linux-x64.deb
             output/*-Linux-x64.AppImage
             output/release-manifest-Linux-x64.json
+          compression-level: 0
           if-no-files-found: error
           retention-days: 14

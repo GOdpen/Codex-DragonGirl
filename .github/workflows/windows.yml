@@ -7,6 +7,9 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      shared_checks:
+        type: boolean
+        default: false
       shared_plugins:
         type: boolean
         default: false
@@ -17,7 +20,9 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2022
-    timeout-minutes: 35
+    timeout-minutes: 25
+    outputs:
+      artifact: ${{ steps.stage.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
       # 只在联合构建中使用经过同一签名的独立镜像，单平台开发验收仍可在本机生成。
@@ -32,7 +37,9 @@ jobs:
           cache: npm
       - name: 安装开发依赖
         run: npm ci
+      # 联合入口的升级、语法、单元及独立插件更新由同系统桌面分组覆盖。
       - name: 读取固定版本的升级夹具
+        if: ${{ !inputs.shared_checks }}
         uses: actions/checkout@v4
         with:
           ref: 72356f5700d0e6b0de96fc41a9eb1b7caad197d8
@@ -44,14 +51,18 @@ jobs:
             locales
             examples/plugins
       - name: 验证旧设置、账本、社区包、打卡和棋局跨版本保留
+        if: ${{ !inputs.shared_checks }}
         run: npm run test:upgrade
       - name: 编译窗口桥
         run: npm run build:native
       - name: 检查语法
+        if: ${{ !inputs.shared_checks }}
         run: npm run check
       - name: 准备隔离音效测试缓存
+        if: ${{ !inputs.shared_checks }}
         run: node scripts/tools/fetch-reference-audio.mjs --offline
       - name: 验证统计、交互与真实 Windows 窗口
+        if: ${{ !inputs.shared_checks }}
         run: npm run test:isolated
       - name: 验证输入栏定位、暂停采集及恢复
         timeout-minutes: 4
@@ -59,51 +70,90 @@ jobs:
           DG_PLUGIN_CHANNEL_FILE: ${{ inputs.shared_plugins && format('{0}/plugin-check/plugin-channel.json', runner.temp) || '' }}
         run: npm run test:composer
       - name: 验证功能插件独立更新与失败回退
+        if: ${{ !inputs.shared_checks }}
         run: npm run test:plugin-update
       - name: 构建 Windows 便携包与安装版
         env:
           DG_PLUGIN_CHANNEL_FILE: ${{ inputs.shared_plugins && format('{0}/plugin-check/plugin-channel.json', runner.temp) || '' }}
         run: npm run package:win
-      - name: 在临时 Windows 环境验证安装、应用内升级和重启
-        run: node scripts/smoke/windows-update-install-smoke.mjs
-      # 桌面功能统一用解压后的便携包验收，包含原先源码阶段的账号测智。
-      - name: 验证便携包与桌面功能
-        run: npm run verify:windows
+      # 暂存两种成品、同次编译的原生文件及公开镜像。最终签收前不使用发行产物的名称。
       - uses: actions/upload-artifact@v4
+        id: stage
         with:
-          name: Windows-x64
+          name: Windows-input
           path: |
             output/*-Windows-x64.zip
             output/*-Windows-x64-Setup.exe
             output/release-manifest-Windows-x64.json
-            output/verification-Windows-x64.json
+            native/bin/dragongirl-native.exe
+            native/bin/dragongirl-mouse.node
+            native/bin/dragongirl-startup.exe
+            .artifacts/plugin-dist/plugin-channel.json
+            .artifacts/plugin-dist/public/catalog.json
+            .artifacts/plugin-dist/public/*.zip
+          include-hidden-files: true
+          compression-level: 0
+          overwrite: true
           if-no-files-found: error
           retention-days: 14
+
+  # 每个成品分组独占一台托管桌面。重试失败组直接读取原成品，无需编译、签名或重新打包。
+  verify:
+    needs: windows
+    runs-on: windows-2022
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [install, core, interaction, characters, plugins, outfits]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: 获取固定版本的真实旧档读写器
+        uses: actions/checkout@v4
+        with:
+          ref: 72356f5700d0e6b0de96fc41a9eb1b7caad197d8
+          path: .artifacts/refactor/v1.10.5
+          persist-credentials: false
+          sparse-checkout: |
+            src
+            assets/plugins
+            locales
+            examples/plugins
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows-input
+          path: ${{ github.workspace }}
+      - run: node scripts/tools/fetch-reference-audio.mjs --offline
+      - name: 核对两个摘要和原生组件后串行验收本组
+        env:
+          DG_WINDOWS_ARTIFACT: ${{ needs.windows.outputs.artifact }}
+        run: npm run verify:windows -- --group ${{ matrix.group }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-result-${{ matrix.group }}
+          path: output/verification-Windows-x64-${{ matrix.group }}.json
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 14
+      # 日志和截图单列，只收集验收材料，同组重试用尝试编号区分。
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Windows-window-validation
+          name: Windows-audit-${{ matrix.group }}-${{ github.run_attempt }}
           path: |
+            .artifacts/windows-audit/
+            .artifacts/project-audit/
             .artifacts/follow-report.json
             .artifacts/follow-drag-report.json
             .artifacts/menu-report.json
             .artifacts/app-failure.json
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Windows-performance-validation
-          path: .artifacts/project-audit/
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Windows-expression-validation
-          path: |
             .artifacts/eyes-*.png
             .artifacts/eyes-report.json
             .artifacts/blink-*.png
@@ -114,29 +164,50 @@ jobs:
             .artifacts/sad-*.json
             .artifacts/facing-*.png
             .artifacts/facing-report.json
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Windows-character-validation
-          path: |
             .artifacts/maro-integration/
             .artifacts/maro-audit/frame-audit.json
             .artifacts/maro-interaction/
             .artifacts/maro-gaze-pixels/
-          include-hidden-files: true
-          if-no-files-found: ignore
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: Windows-bubble-validation
-          path: |
             .artifacts/bubble-scrollbar-*.png
             .artifacts/bubble-scrollbar-report.json
             .artifacts/bubble-refresh-report.json
           include-hidden-files: true
-          if-no-files-found: ignore
+          if-no-files-found: warn
+          retention-days: 14
+
+  collect:
+    needs: [windows, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows-input
+          path: ${{ github.workspace }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Windows-result-*
+          merge-multiple: true
+          path: .artifacts/windows-results
+      - name: 确认所有通过记录绑定本提交的同一对安装包
+        env:
+          DG_WINDOWS_ARTIFACT: ${{ needs.windows.outputs.artifact }}
+        run: node scripts/release/collect-windows-checks.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-x64
+          path: |
+            output/*-Windows-x64.zip
+            output/*-Windows-x64-Setup.exe
+            output/release-manifest-Windows-x64.json
+            output/verification-Windows-x64.json
+          compression-level: 0
+          overwrite: true
+          if-no-files-found: error
           retention-days: 14

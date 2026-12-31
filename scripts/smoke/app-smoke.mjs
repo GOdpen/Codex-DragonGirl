@@ -1656,24 +1656,27 @@ async function verifyDashboard() {
   await bubble.locator('#bubble').click();
   await until(() => application.evaluate(() => !globalThis.__dragonGirlApp.companion.bubbleVisible), '自定义模板切换后的语录无法关闭');
   // 各桶单独应用周限制：耗尽桶的 5h 归零，其他桶仍保留不足 1% 与真实余额。
-  const multiBucket = await application.evaluate(() => {
+  const multiBucket = await application.evaluate(async () => {
     const a = globalThis.__dragonGirlApp;
-    const instance = a.dashboard.latest.instances.find((i) => i.id === a.companion.instanceId);
-    const quota = instance.quota;
-    const stale = instance.stale;
-    instance.stale = false;
-    instance.quota = {
-      ...quota,
+    // 将读数保持到全部断言结束，后台刷新仍然走真实快照与气泡联动。
+    const id = a.companion.instanceId;
+    const previous = a.monitor.readings.get(id);
+    globalThis.__weeklyQuotaFixture = { id, previous };
+    const quota = {
+      ...previous.quota, capturedAt: Date.now(),
       buckets: [
         { name: 'Codex', windows: [{ label: '5 小时', minutes: 300, remaining: 100, resetsAt: Date.now() + 3600000 }, { label: '周额度', minutes: 10080, remaining: 0 }] },
         { name: '研究', windows: [{ label: '5 小时', minutes: 300, remaining: 0.4 }, { label: '周额度', minutes: 10080, remaining: 100 }] },
       ],
     };
-    const original = JSON.stringify(instance.quota);
+    const original = JSON.stringify(quota);
+    a.monitor.readings.set(id, { ...previous, quota });
+    // 发布会合并 250ms 内的刷新，收到真实事件之后再读取面板。
+    const refreshed = new Promise(resolve => a.monitor.once('update', resolve));
+    a.monitor.publish();
+    await refreshed;
     const content = a.dashboard.bubbleFor(a.companion);
-    const rawPreserved = original === JSON.stringify(instance.quota);
-    instance.quota = quota;
-    instance.stale = stale;
+    const rawPreserved = original === JSON.stringify(a.monitor.readings.get(id).quota);
     a.companion.showBubble(content, 'usage');
     return { rawPreserved, text: content.text };
   });
@@ -1692,9 +1695,8 @@ async function verifyDashboard() {
   // 用同一份真实发布快照验证总览和气泡双零、清空电量条，以及周额度恢复后的自动回升。
   const quotaCardIndex = await application.evaluate(() => {
     const a = globalThis.__dragonGirlApp;
-    const id = a.companion.instanceId;
-    const previous = a.monitor.readings.get(id);
-    globalThis.__weeklyQuotaFixture = { id, previous };
+    // 接续多桶场景，最终恢复进入两组用例前的同一条真实读数。
+    const { id, previous } = globalThis.__weeklyQuotaFixture;
     a.monitor.readings.set(id, { ...previous, account: { ...previous.account, planType: 'plus' }, quota: {
       ...previous.quota, capturedAt: Date.now(), buckets: [{ id: 'codex', name: 'Codex', windows: [
         { id: 'primary', label: '5 小时', minutes: 300, usedPercent: 0, remaining: 100, resetsAt: Date.now() + 3600000 },

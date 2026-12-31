@@ -141,46 +141,66 @@ async function verifyDashboardWindow() {
     const win = globalThis.__dragonGirlApp.dashboard.window;
     return win.isVisible() && !win.isMinimized();
   }), '从托盘再次打开后管理窗口仍在最小化');
+  // macOS 原生状态可能先于恢复动画和网页可见性变化。
+  await smallPage.waitForFunction(() => !document.hidden, null, { timeout: 15000 });
+  await smallPage.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 }
 
 // 加载尚未结束时关闭并连点重开，不能误报启动失败，也不能把重开请求交给即将销毁的窗口。
 async function verifyInterruptedOpen() {
-  const result = await application.evaluate(async ({ BrowserWindow }) => {
-    const { dashboard } = globalThis.__dragonGirlApp;
-    const previous = dashboard.window;
-    // 将每个关闭和重开阶段单独限时，明确记录是哪一次原生事件或页面加载没有返回。
-    async function step(promise, phase) {
-      let timer;
-      try {
-        return await Promise.race([promise, new Promise((_, reject) => {
-          timer = setTimeout(() => reject(new Error(phase + '超时，正在关闭 ' + !!dashboard.closing +
-            '，正在加载 ' + !!dashboard.opening + '，窗口已销毁 ' + !!dashboard.window?.isDestroyed())), 30000);
-        })]);
-      } finally {
-        clearTimeout(timer);
-      }
+  // 计时和日志由独立的验收进程持有，避免原生事件卡住时丢掉具体阶段。
+  async function step(phase, operation) {
+    console.log('窗口验收开始', phase);
+    let timer;
+    try {
+      const value = await Promise.race([application.evaluate(operation), new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(phase + '超时')), 30000);
+      })]);
+      console.log('窗口验收完成', phase);
+      return value;
+    } finally {
+      clearTimeout(timer);
     }
+  }
+  // 在新的调试请求里重建窗口，让 AppKit 先走完上一扇窗口的原生关闭回调。
+  await step('关闭原管理窗口', async () => {
+    const previous = globalThis.__dragonGirlApp.dashboard.window;
     const closed = new Promise(resolve => previous.once('closed', resolve));
     previous.close();
-    await step(closed, '关闭原管理窗口');
-    // 等原生关闭事件退出调用栈，再实际中断一个仍在加载的独立管理页。
-    await new Promise(resolve => setImmediate(resolve));
+    await closed;
+    globalThis.__closedDashboard = previous;
+  });
+  const result = await step('中断正在加载的管理页并连续重开', async ({ BrowserWindow }) => {
+    const { dashboard } = globalThis.__dragonGirlApp;
     const loading = dashboard.open();
     const first = dashboard.window;
-    if (!first || first === previous || !dashboard.opening) throw Error('未进入新的管理页加载阶段');
+    if (!first || first === globalThis.__closedDashboard || !dashboard.opening) throw Error('未进入新的管理页加载阶段');
+    delete globalThis.__closedDashboard;
+    // 等主文档开始提交再关闭。关闭、连点和复用都走真实窗口和正式入口。
+    await new Promise(resolve => first.webContents.once('did-navigate', resolve));
+    if (!first.webContents.isLoading() || !dashboard.opening || first.isVisible())
+      throw new Error('未命中管理页加载期间的关闭场景');
     first.close();
-    await Promise.all([step(loading, '中断加载'), step(dashboard.open(), '首次重开'), step(dashboard.open(), '连续重开')]);
+    await Promise.all([loading, dashboard.open(), dashboard.open()]);
+    return { closed: first.isDestroyed(), visible: dashboard.window?.isVisible(),
+      count: BrowserWindow.getAllWindows().filter(win => win.webContents.getURL().endsWith('/dashboard.html')).length };
+  });
+  assert.deepEqual(result, { closed: true, visible: true, count: 1 });
+  // 只有渲染器和操作系统都确认已显示，才模拟用户取消关闭。
+  await until(() => application.evaluate(async () => {
+    const win = globalThis.__dragonGirlApp.dashboard.window;
+    return win.isVisible() && await win.webContents.executeJavaScript("!document.hidden && !!document.querySelector('#app-version')?.textContent");
+  }), '重开的管理页面未就绪');
+  const reuse = await step('取消关闭后复用窗口', async ({ BrowserWindow }) => {
+    const { dashboard } = globalThis.__dragonGirlApp;
     const current = dashboard.window;
-    const visible = current?.isVisible();
     current.once('close', event => event.preventDefault());
     current.close();
-    await step(dashboard.open(), '取消关闭后复用窗口');
-    return {
-      closed: first.isDestroyed(), visible, reused: dashboard.window === current && current.isVisible(),
-      count: BrowserWindow.getAllWindows().filter(win => win.webContents.getURL().endsWith('/dashboard.html')).length,
-    };
+    await dashboard.open();
+    return { reused: dashboard.window === current && current.isVisible(),
+      count: BrowserWindow.getAllWindows().filter(win => win.webContents.getURL().endsWith('/dashboard.html')).length };
   });
-  assert.deepEqual(result, { closed: true, visible: true, reused: true, count: 1 });
+  assert.deepEqual(reuse, { reused: true, count: 1 });
 }
 
 // 只终止隔离测试窗口的渲染器，必须回到同一个原生窗口，并保留用户选择的显隐状态。
@@ -271,10 +291,17 @@ try {
   await launch();
   assert.deepEqual(await offset(), { x: 1, y: 1 });
   await verifySharedHome();
-  console.log('位置恢复与多进程切换通过，检查小屏管理窗口');
+  // 加载中断和小屏最小化是独立场景，避免在系统仍执行恢复动画时同步销毁同一扇窗口。
+  console.log('位置恢复与多进程切换通过，检查加载时中断并再次打开');
+  // 由独立测试进程记录失败阶段，即使应用退出时卡住，仍能保留这条错误。
+  try {
+    await verifyInterruptedOpen();
+  } catch (error) {
+    console.error('打开中断检查失败', error);
+    throw error;
+  }
+  console.log('检查小屏管理窗口');
   await verifyDashboardWindow();
-  console.log('检查加载时中断并再次打开');
-  await verifyInterruptedOpen();
   console.log('检查角色、气泡和管理窗口渲染进程恢复');
   await verifyRendererRecovery();
   await fs.mkdir(path.join(root, '.artifacts'), { recursive: true });

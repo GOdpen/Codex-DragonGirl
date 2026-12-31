@@ -4,6 +4,9 @@ on:
   workflow_dispatch:
   workflow_call:
     inputs:
+      shared_checks:
+        type: boolean
+        default: false
       shared_plugins:
         type: boolean
         default: false
@@ -29,9 +32,10 @@ jobs:
           node-version: '24'
           architecture: arm64
           cache: npm
-      - name: 安装依赖并检查语法
+      - run: npm ci
+      - name: 独立构建检查语法和插件
+        if: ${{ !inputs.shared_checks }}
         run: |
-          npm ci
           npm run check
           node --test tests/plugins/*.test.js
       - name: 读取固定版本的升级夹具
@@ -46,6 +50,7 @@ jobs:
             locales
             examples/plugins
       - name: 验证旧设置、账本、社区包、打卡和棋局跨版本保留
+        if: ${{ !inputs.shared_checks }}
         run: npm run test:upgrade
       - name: 编译窗口桥和启动助手
         run: |
@@ -76,5 +81,6 @@ jobs:
             output/*-macOS-arm64.zip
             output/release-manifest.json
             output/installation-verification.json
+          compression-level: 0
           if-no-files-found: error
           retention-days: 14

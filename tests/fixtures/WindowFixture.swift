@@ -251,6 +251,11 @@ func execute(_ command: String) {
     case "raise": window.orderFrontRegardless(); report("raised")
     case "activate": window.makeKeyAndOrderFront(nil); application.activate(ignoringOtherApps: true); report("activated")
     case "pulse": recordActivation()
+    // 用真实位移单独验证静止后的首帧响应，随后按原位、原速完成 72 次移动。
+    case "glide-left", "glide-return":
+        var origin = window.frame.origin
+        origin.x += command == "glide-left" ? -12 : 12
+        window.setFrameOrigin(origin)
     case "glide": glideHost()
     case "open-floating-menu": openFloatingMenu()
     case "close-floating-menu": floatingMenu?.orderOut(nil); floatingMenu = nil
