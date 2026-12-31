@@ -26,6 +26,7 @@ function outline(level) {
 export function orbitCamera(canvas, redraw, area = null) {
   // 城市使用窄视角镜头，减少俯视时画面边缘的倾斜，让楼与路的间距直接可见。
   const camera = new T.PerspectiveCamera(area?.fov ?? 30, 1, area?.near ?? 0.169, area?.far ?? 570);
+  const normalZoom = area?.fov === 11 ? 2.27 : 2.32;
   const target = new T.Vector3(),
     origin = new T.Vector3();
   const ray = new T.Raycaster(),
@@ -244,6 +245,10 @@ export function orbitCamera(canvas, redraw, area = null) {
     portraitLimit = Math.max(limitZoom(Infinity), scale * 1.5);
     fly({ target: point.clone(), yaw: angle, pitch: tilt, zoom: scale }, 485);
   }
+  // 沿当前视线退到常规距离。入镜途中取消时，镜头只向后走。
+  function pullBack() {
+    fly({ target: target.clone(), yaw, pitch, zoom: Math.min(zoom, limitZoom(normalZoom)) }, 485);
+  }
   // 连续按加减时在上一次目标焦距上累积，立即从当前可见镜头改向。
   function zoomBy(factor) {
     const base = goal ?? { yaw, pitch, zoom, target };
@@ -252,7 +257,8 @@ export function orbitCamera(canvas, redraw, area = null) {
   // 在同一帧的下一次取点之前，同步倍率和锚点补偿后的最终矩阵。
   function applyZoom(scale, x, y) {
     const at = level && Number.isFinite(x) ? point(x, y) : null;
-    zoom = limitZoom(scale);
+    // 退镜途中重新滚动或双指缩放时，允许从当前倍率逐步回到普通范围。
+    zoom = Math.max(limitZoom(scale), Math.min(zoom, scale));
     update();
     if (at) {
       const to = point(x, y);
@@ -281,7 +287,7 @@ export function orbitCamera(canvas, redraw, area = null) {
     const targetLog = rolling?.log ?? here;
     let log = targetLog + step;
     if (rolling?.drawn && (log - here) * step < -1e-10) log = here + step;
-    // 入镜倍率是临时上限的 2/3，至少向外滚过入镜倍率的 66% 才退回快照。
+    // 入镜倍率是临时上限的 2/3，向外滚过入镜倍率的 66% 才开始退镜。
     if (portraitLimit) {
       if (pixels > 0 && Math.exp(log) < portraitLimit * (0.66 / 1.5)) return false;
       x = y = undefined;
@@ -388,7 +394,6 @@ export function orbitCamera(canvas, redraw, area = null) {
   function track(x, y, z, delta, focus = false, framing = null) {
     if (focus) {
       if (focus === 'travel' && zoom >= 1.61) return;
-      const normal = area?.fov === 11 ? 2.27 : 2.32;
       fly(
         {
           target: new T.Vector3(x, y, z),
@@ -396,7 +401,7 @@ export function orbitCamera(canvas, redraw, area = null) {
           zoom:
             focus === 'uncover'
               ? zoom
-              : limitZoom(focus === 'returnHero' ? normal : Math.max(zoom, focus === 'travel' ? 1.673 : normal)),
+              : limitZoom(focus === 'returnHero' ? normalZoom : Math.max(zoom, focus === 'travel' ? 1.673 : normalZoom)),
           yaw: framing?.[0] ?? yaw,
           pitch: framing?.[1] ?? clamp(pitch, 0.46, 1.13),
         },
@@ -447,6 +452,7 @@ export function orbitCamera(canvas, redraw, area = null) {
     target,
     track,
     portrait,
+    pullBack,
     // 调度器可据此判断何时停止绘制。
     get moving() {
       return !!(tween || rolling);

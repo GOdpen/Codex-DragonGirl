@@ -99,7 +99,7 @@ test('减弱动态效果即时缩放，无多余动画，反向仍对齐指针',
   assert.ok(drift() < 1);
 });
 
-test('近景围绕头部连续调焦，单格不误退，越过下界才请求还原', () => {
+test('近景围绕头部连续调焦，单格不误退，越过下界才请求退镜', () => {
   const { lens } = wheelView();
   const target = new T.Vector3(0.5, 1.03, -0.3);
   lens.portrait(target, 0.18, 0.29, 2.46);
@@ -111,6 +111,31 @@ test('近景围绕头部连续调焦，单格不误退，越过下界才请求�
     assert.ok(lens.snapshot().target.distanceTo(target) < 1e-8);
   }
   assert.equal(lens.wheelBy(100, 810, 430, 1520), false);
+});
+
+test('进场时立即取消不会反向拉近，退镜途中可以直接接管镜头', () => {
+  const { lens } = wheelView();
+  const head = new T.Vector3(0.5, 1.03, -0.3);
+  lens.portrait(head, 0.18, 0.29, 1.5);
+  lens.advance(0);
+  const early = lens.snapshot();
+  lens.portrait(null);
+  lens.pullBack();
+  assert.deepEqual(lens.snapshot(), early);
+  assert.equal(lens.moving, false);
+  lens.portrait(head, 0.18, 0.29, 1.5);
+  for (let i = 0; i < 20; i++) lens.advance(i * 50);
+  lens.portrait(null);
+  lens.pullBack();
+  lens.advance(1000);
+  const current = lens.snapshot().zoom;
+  assert.ok(current > 5.41);
+  lens.magnify(0.99);
+  assert.ok(Math.abs(lens.snapshot().zoom - current * 0.99) < 1e-8);
+  lens.orbit(20, 10);
+  const held = lens.snapshot();
+  lens.advance(2000);
+  assert.deepEqual(lens.snapshot(), held);
 });
 
 // 无界面模拟图形上下文。仅已知的软件光栅器降档，硬件和不公开驱动名的设备保留原设置。
