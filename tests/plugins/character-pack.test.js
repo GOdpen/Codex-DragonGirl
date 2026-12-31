@@ -197,6 +197,46 @@ test('角色插件只需清单和一张图，角色编号随偏好保存', async
   assert.deepEqual(packOutfit(pkg.manifest.character).slots, []);
 });
 
+// 同一包的每套立绘独立选择身体跟随，单图角色也能使用。
+test('角色包可按立绘声明身体跟随，使用原图内的双眼中点', () => {
+  const files = makeFiles(m => {
+    const { character } = m;
+    character.portrait.bodyMotion = { x: 0, y: 0 };
+    character.slots = { preset: { label: '造型', choices: [
+      { id: 'default', name: '默认' },
+      { id: 'still', name: '静态', portrait: { idle } },
+    ] } };
+  });
+  const pkg = parsePlugin(files);
+  const role = pkg.manifest.character;
+  assert.deepEqual(packOutfit(role).portrait.bodyMotion, { x: 0, y: 0 });
+  assert.equal(packOutfit(role, { preset: 'still' }).portrait.bodyMotion, undefined);
+  for (const bodyMotion of [true, null, {}, { x: 0 }, { x: -1, y: 0 }, { x: 0.5, y: 0 },
+    { x: pkg.size.width, y: 0 }, { x: 0, y: pkg.size.height }, { x: 1, y: 1, extra: true }]) {
+    assert.throws(() => parsePlugin(makeFiles(m => { m.character.portrait.bodyMotion = bodyMotion; })));
+  }
+  assert.throws(() => parsePlugin(makeFiles(m => {
+    m.character.slots = { style: { label: '画风', choices: [
+      { id: 'bad', name: '越界', portrait: { idle, bodyMotion: { x: 0, y: pkg.size.height } } },
+    ] } };
+  })));
+});
+
+// 官方包和社区包共用同一套角色数据校验，不以作者身份决定是否可跟随。
+test('已核验的官方角色使用同样的身体跟随字段和边界', () => {
+  const id = 'official.example';
+  const files = makeFiles(m => {
+    m.id = id;
+    m.character.portrait.bodyMotion = { x: 1, y: 1 };
+  });
+  const pkg = parsePlugin(files, id, false, true);
+  assert.deepEqual(pkg.manifest.character.portrait.bodyMotion, { x: 1, y: 1 });
+  assert.throws(() => parsePlugin(makeFiles(m => {
+    m.id = id;
+    m.character.portrait.bodyMotion = { x: pkg.size.width, y: 1 };
+  }), id, false, true));
+});
+
 // 代码、外部地址、伪造身份和未声明的文件不能进入角色包。
 test('角色包拒绝越权输入和无效素材', () => {
   for (const change of [

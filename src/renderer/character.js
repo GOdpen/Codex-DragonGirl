@@ -13,7 +13,6 @@ import { FlipMotion } from '../shared/facing.js';
 import { CharacterSprites } from './character-sprites.js';
 import { PortraitFace } from './portrait-face.js';
 import { PORTRAIT_ARTWORK } from './portrait-artwork.js';
-import { REST_POSE } from './portrait-motion.js';
 import { KANNA_ASSET, MARO_ASSET, characterByAsset, isCharacterMenuPoint, isDragonAsset } from '../shared/characters.js';
 import { EYE_ARTWORK } from '../shared/gaze.js';
 import { isDragonFace } from '../shared/expression.js';
@@ -94,7 +93,7 @@ const sprites = new CharacterSprites(character, portraitSlot, (next) => {
 });
 // 局部表情沿用底图的透明命中区域，同时只保留当前角色的控制器。
 let portraitFace;
-const packMotion = new PackMotion();
+const packMotion = new PackMotion(paintCharacter);
 
 // 从原图读取一次透明度，不按白色抠图，因此白发、衣服和眼睛高光都能正常响应。
 function buildAlphaMask(image) {
@@ -159,10 +158,7 @@ function updateInteractive() {
 // 只有真实鼠标消息改变目标，原生输入状态仍只在命中变化时切换。
 function routeCursor(point) {
   lastCursor = point;
-  // 鼠标坐标先还原缩放和镜像，再交给可选的瞳孔图层。
-  if (portraitArtwork?.look && layout)
-    portraitArtwork.look(point && layout.appearance.settings.eyeTracking !== false
-      ? imagePoint(point, layout.rect, renderedPose) : { x: 0.5, y: 0.5 });
+  packMotion.follow(point);
   if (point) {
     eyes.follow(point);
     sprites.follow(point);
@@ -325,8 +321,8 @@ function gesturePose(swayScale = 1) {
 function configureEyes() {
   if (!layout || !decodedPortrait) return;
   // 先清理旧角色的图层和计时器，正在解码的旧表情也不能接管新的立绘。
-  const changingCharacter = paintedAsset !== layout.asset;
-  packMotion.configure(changingCharacter ? null : portraitArtwork, changingCharacter ? {} : layout, activePointer !== null);
+  const changingCharacter = paintedAsset !== layout.asset ||
+    Boolean(layout.appearance?.pack && assetLoading && assetLoading.key !== paintedKey);
   const artwork = changingCharacter ? undefined : PORTRAIT_ARTWORK.get(layout.asset);
   // 切换材质时一起换掉眼睑和表情缓存，迟到的旧贴图不能覆盖新脸。
   const material = decodedPortrait.dataset.artStyle || 'original';
@@ -347,6 +343,8 @@ function configureEyes() {
   configureDragonMotion();
   const pressed = activePointer !== null;
   const gazePose = gesturePose();
+  const packReady = !changingCharacter && layout.appearance?.pack;
+  packMotion.configure(packReady ? portraitArtwork : null, layout, pressed, gazePose);
   // 解码完成以前保留上一张立绘，等新画面提交后再让眼区动作接管。
   if (paintedAsset === layout.asset) eyes.configure(portraitArtwork, layout, gazePose, pressed);
   else eyes.reset();
@@ -561,7 +559,7 @@ function paintCharacter() {
   if (!layout) return;
   dragonFaces.updateMotion(portraitArtwork, dragonMotion, layout.rect);
   // 身体轻摆、脸部图层与透明点击区域共用同一变换。
-  const sway = portraitFace?.pose ?? REST_POSE;
+  const sway = portraitFace?.pose ?? packMotion.pose;
   renderedPose = gesturePose(sway.scaleY);
   renderedPose.translateX = bodyPose.translateX + sway.translateX;
   renderedPose.translateY = renderedPose.translateY + bodyPose.translateY + sway.translateY - layout.rect.height * dragonMotion.breath;
@@ -872,6 +870,7 @@ async function start() {
     eyes.reset();
     sprites.destroy();
     portraitFace?.destroy();
+    packMotion.configure(null, {}, false);
   });
   bridge.ready();
 }

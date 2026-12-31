@@ -97,6 +97,8 @@ try {
   const manifest = structuredClone(example.manifest);
   manifest.version = '1.1.0';
   const idle = manifest.character.portrait.idle;
+  // 单图角色没有瞳孔层，光标离开窗口后仍应驱动整张立绘。
+  manifest.character.portrait.bodyMotion = { x: Math.floor(example.size.width / 2), y: Math.floor(example.size.height / 2) };
   const slots = ['preset', 'style', 'hair', 'clothes', 'eyes'];
   manifest.character.slots = Object.fromEntries(slots.map(slot => [slot,
     { label: slot, choices: [{ id: 'default', name: '原版' }, { id: 'other', name: '试穿', layer: idle }] }]));
@@ -105,6 +107,20 @@ try {
   await install(second.page, files);
   await second.page.locator('[data-tab=dragon-config]').click();
   await second.page.locator('.dragon-slot[data-slot="clothes"]').waitFor();
+  await waitForOutfit(second.pet, 'example.portrait', 0);
+  await second.pet.locator('#portrait[data-asset*="plugin-assets/"]').waitFor();
+  // 使用主进程的窗口外坐标消息，检查实际绘制的平移和侧倾。
+  for (const direction of [1, -1]) {
+    await application.evaluate((_, direction) => {
+      const window = globalThis.__dragonGirlApp.companion.windows.get('character');
+      window.webContents.send('dg:cursor', { x: direction * 10000, y: 100 });
+    }, direction);
+    await second.pet.waitForFunction(direction => {
+      const character = document.getElementById('character');
+      const pose = new DOMMatrixReadOnly(getComputedStyle(character).transform);
+      return direction * pose.e / character.offsetWidth > 0.003 && direction * pose.c < -0.01;
+    }, direction);
+  }
   assert.equal(await second.page.locator('.dragon-slot').count(), 5);
   for (const [i, slot] of slots.entries()) {
     const category = second.page.locator('.dragon-slot[data-slot="' + slot + '"]');
@@ -178,7 +194,7 @@ try {
   await third.page.locator('#companion-chooser button[aria-pressed=true]').first().waitFor();
   assert.equal(await third.page.locator('.dragon-gear-picker').isVisible(), false, '切换角色应收起上一角色的选项');
   assert.deepEqual(errors, []);
-  console.log('角色包单图导入、切换、更新、五组换装、重启恢复与停用通过');
+  console.log('角色包单图导入、身体跟随、切换、更新、五组换装、重启恢复与停用通过');
 } finally {
   if (errors.length) console.error(errors);
   await application?.close();
