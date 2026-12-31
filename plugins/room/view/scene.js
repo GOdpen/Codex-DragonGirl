@@ -13,14 +13,16 @@ import { skyline, storeyWindows } from './city.js';
 import { furnish } from './furniture.js';
 import { optics, studioLight } from './optics.js';
 import { orbitCamera } from './camera.js';
+import { softwareRenderer } from './motion.js';
 import { RISE, levels, flights, onFloor, footprint } from './layout.js';
 
 // 方向光产生连续的建筑投影；局部光源根据所选楼层跟随真实灯具及家具移动。
-function lighting(scene, renderer, kit, skyline, interior) {
+function lighting(scene, renderer, kit, skyline, interior, software) {
   const sky = new T.HemisphereLight('#fff8ef', '#c9ab98', 1.21);
   const key = new T.DirectionalLight('#ffe7cf', 2.211);
   key.castShadow = true;
-  const side = Math.min(2560, renderer.capabilities.maxTextureSize);
+  // 纯软件模式压低阴影贴图开销，保留楼层、时段和场景切换时的投影。
+  const side = Math.min(software ? 1024 : 2560, renderer.capabilities.maxTextureSize);
   key.shadow.mapSize.set(side, side);
   Object.assign(key.shadow.camera, { left: -12, right: 12, bottom: -12, top: 12, near: 0.8, far: 64 });
   key.shadow.camera.updateProjectionMatrix();
@@ -191,6 +193,7 @@ export function createScene(canvas, initial, project) {
     powerPreference: 'low-power',
     alpha: false,
   });
+  const software = softwareRenderer(renderer.getContext());
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.shadowMap.autoUpdate = false;
@@ -202,7 +205,7 @@ export function createScene(canvas, initial, project) {
     city = skyline(scene);
   const decor = furnish(kit),
     surfaces = finishes(kit),
-    lights = lighting(scene, renderer, kit, city, interior);
+    lights = lighting(scene, renderer, kit, city, interior, software);
   const sets = new Map(),
     groups = new Map(),
     stairs = flights.map((route) => staircase(scene, kit, route));
@@ -568,7 +571,9 @@ export function createScene(canvas, initial, project) {
     if (disposed || !visible) return;
     const w = Math.max(2, canvas.clientWidth),
       h = Math.max(2, canvas.clientHeight);
-    const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(3250000 / (w * h)), 4096 / Math.max(w, h));
+    // 软件渲染只缩小内部帧缓冲，布局、相机比例和点击坐标仍按 CSS 像素计算。
+    const budget = software ? 360000 : 3250000;
+    const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(budget / (w * h)), 4096 / Math.max(w, h));
     const width = Math.max(2, Math.round(w * ratio)),
       height = Math.max(2, Math.round(h * ratio));
     lens.camera.aspect = active.lens.camera.aspect = w / h;

@@ -70,7 +70,7 @@ assert.ok(
 );
 const directory = process.env.DG_ROOM_SHOTS;
 if (directory) await fs.mkdir(directory, { recursive: true });
-const appVersion = '1.10.8',
+const appVersion = '1.11.0',
   origin = 'https://room.invalid/';
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const input = await buildFiles('room');

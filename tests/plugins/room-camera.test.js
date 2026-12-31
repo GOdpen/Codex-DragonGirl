@@ -2,10 +2,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../../plugins/room/view/vendor/three.module.min.js';
 import { orbitCamera } from '../../plugins/room/view/camera.js';
+import { softwareRenderer } from '../../plugins/room/view/motion.js';
 import { cameraInput, followDelay } from '../../plugins/room/view/life/camera-input.js';
 import { placeNames } from '../../plugins/room/view/life/nameplates.js';
 import { roster, modelFor } from '../../plugins/room/view/life/roster.js';
 import { packModel, unpackModel } from '../../plugins/room/view/life/model-data.js';
+
+// 无界面模拟图形上下文。仅已知的软件光栅器降档，硬件和不公开驱动名的设备保留原设置。
+test('小屋软件渲染识别不影响硬件加速和受限环境', () => {
+  // 仅返回虚构的驱动标识，不访问设备。
+  const context = name => ({ getExtension: () => name && { UNMASKED_RENDERER_WEBGL: 1 }, getParameter: () => name });
+  for (const driver of ['Google SwiftShader', 'Mesa llvmpipe', 'Microsoft Basic Render Driver'])
+    assert.equal(softwareRenderer(context(driver)), true);
+  for (const driver of ['ANGLE Metal Renderer: Apple', 'Intel UHD', 'AMD Radeon', 'NVIDIA', null])
+    assert.equal(softwareRenderer(context(driver)), false);
+});
 
 // 所有用例只检查无界面的数学状态，使用本地模型，不调用系统设备或真实窗口。
 test('自由相机只累计可操作的三十秒，按键、暂停和失焦均重新计时', () => {

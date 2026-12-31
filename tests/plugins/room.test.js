@@ -247,7 +247,7 @@ test('小屋独立签名、版本限制、侧栏启停、升级和保留存档�
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const input = await buildFiles('room');
   assert.equal(input.kind, 'view');
-  const pkg = signedPackage(privateKey, input, '1.10.8');
+  const pkg = signedPackage(privateKey, input, '1.11.0');
   const config = {
     publicKey: publicKey.export({ format: 'pem', type: 'spki' }),
     baseURL: 'https://room.invalid/',
@@ -257,7 +257,7 @@ test('小屋独立签名、版本限制、侧栏启停、升级和保留存档�
   // 包与宿主的边界来自 manifest 和当前收录的模块，不能把更新写死为小于当前版本。
   const host = JSON.parse(await fs.readFile(new URL('../../package.json', import.meta.url), 'utf8'));
   assert.equal(host.dependencies?.three, undefined);
-  const expected = new OfficialChannel(config, { hostVersion: '1.10.8', directory });
+  const expected = new OfficialChannel(config, { hostVersion: '1.11.0', directory });
   const altered = Buffer.from(pkg.bytes);
   altered[altered.length - 1] ^= 1;
   await assert.rejects(expected.open(pkg.signed, altered));
@@ -291,7 +291,7 @@ test('小屋独立签名、版本限制、侧栏启停、升级和保留存档�
   await fs.writeFile(path.join(mirror, pkg.info.sha256 + '.zip'), pkg.bytes);
   // 主程序只认识独立页面和 JSON 快照，不导入模型实现。
   async function start() {
-    const channel = new OfficialChannel(config, { hostVersion: '1.10.8', directory, mirror });
+    const channel = new OfficialChannel(config, { hostVersion: '1.11.0', directory, mirror });
     channel.manual = true;
     const host = {
       // 测试替身不挂载真实菜单。
@@ -362,7 +362,7 @@ test('小屋独立签名、版本限制、侧栏启停、升级和保留存档�
   const nextVersion = nextInput.manifest.version.replace(/\d+$/, (n) => String(Number(n) + 1));
   nextInput.manifest.version = nextVersion;
   nextInput.files.set('manifest.json', Buffer.from(JSON.stringify(nextInput.manifest)));
-  const newer = signedPackage(privateKey, nextInput, '1.10.8');
+  const newer = signedPackage(privateKey, nextInput, '1.11.0');
   await fs.writeFile(path.join(mirror, newer.info.sha256 + '.zip'), newer.bytes);
   config.catalog = envelope(privateKey, 'index', { revision: 2, entries: [newer.signed] });
   await fs.writeFile(path.join(mirror, 'catalog.json'), JSON.stringify(config.catalog));

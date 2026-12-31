@@ -1,3 +1,12 @@
+// 只在创建画布后识别已知的 CPU 光栅器，不保存或上传驱动名。拿不到信息时沿用原画质。
+export function softwareRenderer(gl) {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  if (!info) return false;
+  return /SwiftShader|llvmpipe|softpipe|Microsoft Basic Render Driver|Software Rasterizer|WARP\b/i.test(
+    gl.getParameter(info.UNMASKED_RENDERER_WEBGL) || '',
+  );
+}
+
 // 系统开启减弱动态效果时，镜头和实体门一次到位，手动拖动不受影响。
 export function reducedMotion() {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;

@@ -3,7 +3,7 @@ import { roster, friendName } from './roster.js';
 import { lineup, pickedSlot, wrap, arcDistance } from './lineup.js';
 import { makeActor } from './models.js';
 import { eyelidsFor } from './blink.js';
-import { reducedMotion } from '../motion.js';
+import { reducedMotion, softwareRenderer } from '../motion.js';
 import { wardrobe } from './wardrobe.js';
 
 const total = roster.length;
@@ -28,6 +28,7 @@ export function profileStage($, copy, locale) {
   const marks = roster.map(() => shadows.appendChild(document.createElement('i')));
   const dots = roster.map(() => position.appendChild(document.createElement('i')));
   let renderer,
+    software = false,
     frame = 0,
     previous = 0,
     previewTime = 0,
@@ -75,7 +76,7 @@ export function profileStage($, copy, locale) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return false;
-    const pixel = Math.min(devicePixelRatio, 2, Math.sqrt(2650000 / (w * h)));
+    const pixel = Math.min(devicePixelRatio, 2, Math.sqrt((software ? 400000 : 2650000) / (w * h)));
     const width = Math.round(w * pixel),
       height = Math.round(h * pixel);
     if (canvas.width !== width || canvas.height !== height) renderer.setSize(width, height, false);
@@ -108,7 +109,7 @@ export function profileStage($, copy, locale) {
   // 两侧保持正面，正中可手动转身。出屏后保留模型，只停掉不可见的骨架更新和绘制。
   function draw(dt, t) {
     const { slots, width, height } = layout();
-    const still = reducedMotion();
+    const still = software || reducedMotion();
     if (!still) previewTime += dt;
     for (const [i, { actor, scale, eyelids }] of cast) {
       const { x, y, size, depth, visible } = slots[i],
@@ -146,7 +147,7 @@ export function profileStage($, copy, locale) {
       else identity(active, focus);
       if (t >= 1) spin = null;
     }
-    if (sheet.advance(dt, reducedMotion())) geometry = null;
+    if (sheet.advance(dt, software || reducedMotion())) geometry = null;
     draw(dt, t);
     if (
       cast.size === total &&
@@ -159,7 +160,8 @@ export function profileStage($, copy, locale) {
       canvas.setAttribute('aria-busy', 'false');
       spinner.hidden = true;
     }
-    if (spin || sheet.moving || (!reducedMotion() && cast.size)) schedule();
+    // CPU 光栅器只在用户操作或尺寸改变时绘制，避免九人轮盘无人操作时持续占用处理器。
+    if (spin || sheet.moving || (!software && !reducedMotion() && cast.size)) schedule();
   }
   // 一次打开只加载每位角色一次。旧预览仍在排队的结果无法进入新会话。
   async function prepare(i, token) {
@@ -201,7 +203,7 @@ export function profileStage($, copy, locale) {
     const range = arcDistance(active, cursor);
     yaw = 0;
     canvas.setAttribute('aria-busy', 'true');
-    if (!range || reducedMotion()) {
+    if (!range || software || reducedMotion()) {
       spin = null;
       cursor = active;
       identity(active);
@@ -337,7 +339,10 @@ export function profileStage($, copy, locale) {
       identity(0);
       dialog.showModal();
       enabled = true;
-      renderer ??= new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
+      if (!renderer) {
+        renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'low-power' });
+        software = softwareRenderer(renderer.getContext());
+      }
       resize();
       void fill(session);
     },

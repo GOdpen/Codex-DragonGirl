@@ -1964,7 +1964,7 @@ function belt(a,p){
     thread(a,u=>yoke(u*TAU,y,3.51),r,c,92);
   }
 }
- 
+
 // 布料有独立的内壁和包边，用同一副腿部骨骼保证腰头与裤脚连续变形。
 function buildShorts(a){
   const p=palette;
