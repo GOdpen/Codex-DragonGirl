@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 import { isInheritedEvent, parserState, parseUsageEvent, TASK_END_EVENTS, tokens } from '../core/usage-parser.js';
-import { readLogLines } from '../core/log-lines.js';
+import { readLogLines, compactedEvent } from '../core/log-lines.js';
 import { waitResolutions, DesktopWaitReader } from '../core/desktop-waits.js';
 
 // 定期检查近期日志，目录监听跟踪旧会话的追加，低频核对补齐漏掉的系统事件。
@@ -24,17 +24,41 @@ let activity, enabledTools, ToolActivity, trackTools = false, trackSummon = fals
 // 切回内置角色时恢复信封中仍在等待的提问和审批，不为已隐藏的通知重建信封。
 let visibleWaits = [];
 
+const TOOL_MARKERS = ['custom_tool_call','function_call','item_started','item_completed','context_compacted',
+  'compacted','compaction','compaction_summary','context_compaction','image_generation_begin',
+  'image_generation_end','image_generation_call'].map(type => '"' + type + '"');
+
+// 结果记录中的大图只保留元数据，其他超长工具输出仍然跳过。
+function parseActivity(line) {
+  if (line.subarray(0,1024).includes('"compacted"')) {
+    const summary = compactedEvent(line);
+    if (summary) return summary;
+  }
+  if (line.length > 1024 * 1024) {
+    const head = line.subarray(0,65536).toString('utf8');
+    if (!/"(image_generation_call|image_generation_end|ImageGeneration|image_gen\.generation)"/.test(head)) return;
+    const match = /"result"\s*:\s*"/.exec(head);
+    if (!match) return;
+    const start = Buffer.byteLength(head.slice(0,match.index + match[0].length));
+    const end = line.indexOf(34,start);
+    if (end < 0 || line.length - end > 65536) return;
+    line = Buffer.concat([line.subarray(0,start),line.subarray(end)]);
+  }
+  try { return JSON.parse(line.toString('utf8')); } catch { return null; }
+}
+
 // 仅在有待确认的创建请求时读取对应的小型回执，不解析普通对话和其它工具输出。
 function activityEvent(line, state, event, home) {
   if (!state.thread || state.source !== '主任务' || !state.turn || state.turnFinished) return;
   if (!event) {
-    if (!line || line.length > 1024 * 1024) return;
-    const spawn = trackSummon && (line.includes('"spawn_agent"') && line.includes('"function_call"')
+    if (!line) return;
+    const spawn = trackSummon && line.length <= 1024 * 1024 && (line.includes('"spawn_agent"') && line.includes('"function_call"')
       || (line.length < 8192 && line.includes('"function_call_output"') && state.spawn?.pending.size
-        && [...state.spawn.pending.keys()].some(id => line.includes(id))));
-    if (!spawn && !(trackTools && ToolActivity && ['"custom_tool_call"', '"function_call"', '"item_completed"']
-      .some(mark => line.includes(mark)))) return;
-    try { event = JSON.parse(line.toString('utf8')); } catch { return; }
+        && [...state.spawn.pending.keys()].some(id=>line.includes(id))));
+    const header = line.subarray(0,65536);
+    if (!spawn && !(trackTools && ToolActivity && TOOL_MARKERS.some(mark => header.includes(mark)))) return;
+    event = parseActivity(line);
+    if (!event) return;
   }
   const time = Date.parse(event.timestamp), p = event.payload;
   if (!p || !(time > workerData.startedAt) || isInheritedEvent(event, state, time)
@@ -49,8 +73,8 @@ function activityEvent(line, state, event, home) {
   if (event.type === 'token_usage_record' || p.type === 'token_count') {
     const usage = completedTurnUsage(state);
     if (usage) return { ...record, usage };
-  } else if (trackTools && ToolActivity && (event.type === 'response_item' || p.type === 'item_completed')) {
-    const actions = (state.statusTools ??= new ToolActivity()).read(event, time, enabledTools);
+  } else if (trackTools && ToolActivity && ['response_item','event_msg','compacted'].includes(event.type)) {
+    const actions = (state.statusTools ??= new ToolActivity()).read(event, time, enabledTools, state.turn);
     if (actions.length) return { ...record, actions };
   }
 }
@@ -62,6 +86,8 @@ function identity(stat) {
 
 // 只解析会话、轮次和计数记录，跳过对话正文与工具输出。
 function taskEvent(line) {
+  // 替换历史可能含有旧的任务边界，先检查外层，避免解码整份历史。
+  if (line?.length > 1024 * 1024 && line.subarray(0,1024).includes('"compacted"')) return null;
   if (!line || !(LOG_MARKERS.some((marker) => line.includes(marker))
     || (line.includes('"event_msg"') && EVENT_MARKERS.some((marker) => line.includes(marker))))) return null;
   try {

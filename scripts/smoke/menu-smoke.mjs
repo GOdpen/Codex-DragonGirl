@@ -64,7 +64,8 @@ async function snapshot() {
       bounds, area: c.display.workArea, screen: c.display.bounds, state: c.state, character: c.character,
       position: { x: bounds.x + model.rect.x, y: bounds.y + model.rect.y },
       labels: c.contextMenu?.items.map((item) => item.label),
-      expressions: c.contextMenu?.items.find((item) => item.label === '动作')?.submenu.items.map((item) => item.label) };
+      actions: c.contextMenu?.items.find((item) => item.label === '动作')?.submenu.items.map((item) => item.label),
+      expressions: c.contextMenu?.items.find((item) => item.label === '表情')?.submenu.items.map((item) => item.label) };
   });
 }
 
@@ -167,6 +168,7 @@ async function verifyOmuriceRender() {
     // 从独立画布读取像素，避免反复读回时改变正在显示的画布的渲染路径。
     const context = new OffscreenCanvas(width, height).getContext('2d', { willReadFrequently: true });
     context.drawImage(canvas, 0, 0);
+    context.drawImage(document.getElementById('dragon-prop'),0,0,width,height);
     // 采样点按原画坐标换算，覆盖桌宠缩放和不同屏幕像素比。
     const sample = (x, y) => context.getImageData(Math.round(x * width / artwork.width),
       Math.round(y * height / artwork.height), 1, 1).data;
@@ -385,7 +387,8 @@ try {
     // 右键菜单不再提供容易误触的持久化开关。
     assert.ok(!opened.labels.includes('靠近屏幕边缘时吸附'));
     assert.ok(!opened.labels.includes('点击时显示气泡'));
-    assert.deepEqual(opened.expressions, [...expressions.map(([label]) => label), '托腮思考', '敲键盘', '举起信封', '举手庆祝']);
+    assert.deepEqual(opened.expressions, expressions.filter(([,id]) => !['prayer','omurice'].includes(id)).map(([label]) => label));
+    assert.deepEqual(opened.actions,['蛋包饭','魔法书','打瞌睡','祈祷','降智','托腮思考','敲键盘','举起信封','举手庆祝']);
     assert.deepEqual(opened.position, before.position, '菜单展开移动了屏幕上的角色');
     assert.deepEqual(opened.state, before.state, '菜单展开改写了偏好');
     assert.deepEqual(opened.bounds, before.bounds, '右键菜单改变了人物原生窗口，可能先显示一帧旧坐标');
@@ -407,7 +410,7 @@ try {
       c.setAppearance({ ...c.appearance, status: 'working' });
       const state = { interactive: c.interactive.get('character'), character: { ...c.character } };
       // 执行原生菜单自己的回调，继续验证关闭后的恢复和动画通道。
-      menu.items.find((item) => item.label === '动作').submenu.items.find((item) => item.label === label).click();
+      menu.items.find((item) => item.label === (['蛋包饭','祈祷'].includes(label) ? '动作' : '表情')).submenu.items.find((item) => item.label === label).click();
       menu.closePopup(c.windows.get('character'));
       return state;
     }, label);

@@ -165,7 +165,7 @@ try {
   assert.equal(await page.locator('.eye-layer:not([hidden])').count(), 0);
 
   // 保持系统动画关闭，白衣待机仍应呼吸，并在第三次自然眨眼后开始第一个动作。
-  const idle = { dragonOutfitId: 'white', blinkEnabled: true, expressionsEnabled: true, motion: true, idleActionCycle: true };
+  const idle = { dragonOutfitId: 'white', blinkEnabled: true, expressionsEnabled: true, motion: true, idleFaceCycle: true };
   await appearance(idle);
   await until(() => page.evaluate(() => {
     const matrix = new DOMMatrix(getComputedStyle(document.getElementById('character')).transform);
@@ -174,7 +174,7 @@ try {
   const character = page.locator('#character');
   await until(async () => await character.getAttribute('data-expression') === 'sad', '三次眨眼后未开始待机动作', 26000);
   // 单独关闭循环应立即撤销它触发的表情，手动表情开关保持开启。
-  await appearance({ ...idle, idleActionCycle: false });
+  await appearance({ ...idle, idleFaceCycle: false });
   await until(async () => await character.getAttribute('data-expression') === null, '关闭循环后没有停止待机动作');
   assert.deepEqual(errors, []);
   await fs.writeFile(path.join(artifacts, 'blink-report.json'), JSON.stringify({ passed: true, open, half, closed, natural, lifecycle, asset: DEFAULT_CHARACTER_ASSET }, null, 2));

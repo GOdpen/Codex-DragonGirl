@@ -1,14 +1,32 @@
 import { statusKey } from './status-expressions.js';
 import { chooseAction, isWorkAction, actionKey } from './work-actions.js';
 
-// 思考和敲命令共用闭眼概率，每次新动作只抽取一次。
+// 思考、敲命令和压缩上下文共用闭眼概率，每次新动作只抽取一次。
 const CLOSED_EYE_CHANCE = .25;
+// 仅允许具备闭眼姿势的动作抽取闭眼帧。
+export const canCloseEyes = name => ['think','command','compact'].includes(name);
 
 // 桌宠和设置预览共用播放时长（毫秒），不改变任务触发门槛和抽取概率。
 export const DURATIONS = Object.freeze({
   sleep: 12000, wink: 1600, think: 8000, idea: 4000, stopped: 4000, sweat: 5000,
-  search: 6000, command: 6000, computer: 10000, summon: 12000,
+  compact: 6400, paint: 6400,
+  read: 6000, write: 6000, search: 6000, command: 6000, computer: 10000, summon: 12000, skill: 8000,
 });
+
+// 同批按优先级，读写同级。不同批在实时模式下以最新事件为准。
+export const COOLDOWN_MS = 5000;
+const TOOL_RANK = { compact: 7, paint: 6, computer: 5, search: 4, skill: 3, read: 2, write: 2, command: 1 };
+// 按优先级选择本批已开启的动作，同级保留首项。
+export function selectTool(actions, enabled) {
+  let best;
+  for (const name of actions) {
+    if (TOOL_RANK[name] > (TOOL_RANK[best] ?? 0) && enabled(name)) best = name;
+  }
+  return best;
+}
+
+// 实时模式的待机接管没有动作队列。结束时只重新检查当前快照的最新事件。
+const holdsWork = settings => settings?.statusCooldown === false && settings.idleOverridesStatus === true;
 
 // 每个角色独立计时。一次调用只消耗一次，关闭开关、隐藏或手动接管后均不追播。
 export class StatusCycle {
@@ -16,10 +34,15 @@ export class StatusCycle {
   constructor(now, random = Math.random) {
     this.random = random;
     this.lastTool = this.lastSummon = 0;
-    this.nextSweat = this.nextThink = this.nextTool = 0;
+    this.ends = new Map();
     this.interrupt(now);
     this.lastStart = -Infinity;
     this.dismissedAt = -Infinity;
+  }
+
+  // 记录各通道的结束时刻。切换开关即时生效，不再有独立的技能或随机休息计时器。
+  ready(channel,now,settings) {
+    return settings.statusCooldown === false || now >= (this.ends.get(channel) ?? -Infinity) + COOLDOWN_MS;
   }
 
   // 工作线程的事件编号递增。多任务切换时只前进，不倒退到旧快照的编号。
@@ -28,14 +51,14 @@ export class StatusCycle {
   }
 
   // 区分主动操作与自动待机，后者不取消即将到达的主任务反馈。
-  interrupt(now, tool, keepSleep = false) {
-    if (!keepSleep) this.lastStart = this.dismissedAt = now;
+  interrupt(now, tool, automatic = false, settings, level = 0) {
+    this.trackLoad(now,automatic && settings?.statusSweat ? level : 0);
+    if (!automatic) this.lastStart = this.dismissedAt = now;
     this.pendingSummon = null;
     this.rendered = this.waitingSince = this.intro = null;
-    this.pose = this.idea = this.sweat = this.stoppedAt = null;
-    // 自动待机动作不属于用户交互，不应反复推迟打瞌睡。
-    if (!keepSleep) this.nextSleep = now + 600000;
-    this.consumeTool(tool);
+    this.pose = this.idea = this.stoppedAt = null;
+    if (!automatic || !holdsWork(settings)) this.consumeTool(tool);
+    if (automatic) return this.frame(now,settings);
   }
 
   // 只改变展示方式，事件消耗、优先级、闭眼概率及工具冷却仍由原场景决定。
@@ -58,7 +81,7 @@ export class StatusCycle {
 
   // 待机让位与实际播放必须使用相同的回执时效和轮次判断。
   canSummon(now, { turns, summon }, settings) {
-    return settings.statusSummon && summon && summon.id > this.lastSummon
+    return settings.statusSummon && this.ready('summon',now,settings) && summon && summon.id > this.lastSummon
       && summon.time > this.dismissedAt && now - summon.time < 5000
       && turns.some(t => t.id === summon.turn);
   }
@@ -69,21 +92,22 @@ export class StatusCycle {
       && status.turns.some(t => t.started && t.since > this.lastStart && now - t.since < 5000));
   }
 
-  // 忙碌五秒后才出汗。保持每轮的休息时间，短暂降档、换任务或切换工具均不提前触发。
-  updateSweat(now, level) {
-    if (!level) {
-      this.busyAt = this.heavyAt = this.sweat = null;
-      return 0;
-    }
-    this.busyAt ??= now;
+  // 负载独立于工作道具和自动待机。降档和空闲都应及时结束相应计时。
+  trackLoad(now, level) {
+    if (level > 0) this.busyAt ??= now;
+    else this.busyAt = this.sweat = null;
     if (level >= 2) this.heavyAt ??= now;
     else this.heavyAt = null;
-    if (now - this.busyAt >= 5000 && now >= this.nextSweat) {
+  }
+
+  // 忙碌五秒后才出汗，换工作道具不重新计时。
+  updateSweat(now, settings) {
+    if (this.busyAt == null) return 0;
+    if (now - this.busyAt >= 5000 && (this.sweat == null || now >= this.sweat + DURATIONS.sweat) && this.ready('sweat',now,settings)) {
       this.sweat = now;
       // 每一波单独决定强度，避免中途降档时已经滑落的汗珠突然消失。
       this.sweatPeak = this.heavyAt == null ? .35 : Math.min(1, .35 + (now - this.heavyAt) / 10000);
-      const rest = level >= 2 ? 20000 + this.random() * 10000 : 35000 + this.random() * 15000;
-      this.nextSweat = now + DURATIONS.sweat + rest;
+      this.ends.set('sweat',now + DURATIONS.sweat);
     }
     if (this.sweat == null) return 0;
     const elapsed = now - this.sweat;
@@ -94,11 +118,15 @@ export class StatusCycle {
     return this.sweatPeak * Math.min(1, elapsed / 2200);
   }
 
-  // 依次处理任务边界、互斥动作和允许叠加的负载效果。
-  tick(now, status, settings, waiting = false) {
+  // 在任务状态和时间变化时更新当前姿态与冷却。
+  tick(now, status, settings, waiting = false, idlePending = false, eyesBusy = false) {
     const { turns, level, tool, summon } = status;
-    // 灵感灯泡沿用思考开关，其他动作分别读取各自的偏好。
+    const live = settings.statusCooldown === false;
+
+    // 灵感灯泡沿用思考开关，其余场景独立判断。
     const on = name => settings[statusKey(name === 'idea' ? 'think' : name)] !== false;
+    const active = turns.length > 0;
+    this.trackLoad(now,active && on('sweat') ? level : 0);
     // 同批主任务只招呼一次。先消费时间戳，避免切换开关、重绘或中止后补播。
     let started;
     for (const turn of turns) {
@@ -114,28 +142,26 @@ export class StatusCycle {
       return { pose: { name: 'stopped', start: this.stoppedAt } };
     }
     this.stoppedAt = null;
-    const active = turns.length > 0;
 
-    if (active || waiting) this.nextSleep = now + 600000;
     // 手持信封不修改真实待办，最后一张处理完后重新读取当前任务，不补播过期道具。
     if (waiting && settings.actionWaiting === 'waiting') {
       this.waitingSince ??= now;
       this.pose = this.pendingSummon = this.idea = this.intro = null;
-      this.nextThink = 0;
+      this.ends.delete('think');
       this.consumeTool(tool);
       if (summon) this.lastSummon = Math.max(this.lastSummon, summon.id);
-      this.updateSweat(now, 0);
+      this.trackLoad(now, 0);
       return { pose: { name: 'waiting', start: this.waitingSince } };
     }
     this.waitingSince = null;
     if (!active) {
       this.idea = null;
-      this.nextThink = 0;
+      this.ends.delete('think');
     }
     const pose = this.pose;
     if (pose) {
       const turn = turns.find(t => t.id === pose.turn);
-      if (!on(pose.name) || (pose.name === 'sleep' ? active || waiting : !turn)) this.pose = null;
+      if (!on(pose.name) || !turn) this.pose = null;
       else if (now >= (pose.end ?? pose.start + DURATIONS[pose.name])) {
         if (pose.name === 'think' && this.rendered?.name !== 'thinking') this.idea = { ...turn, until: now + 15000 };
         this.pose = null;
@@ -161,48 +187,51 @@ export class StatusCycle {
     }
     // 开工眨眼播完再召唤。批量创建只演一次，旧回执、关闭分项和手动打断均不补播。
     if (this.canSummon(now, status, settings) && this.pose?.name !== 'summon') {
-      this.pendingSummon = { turn: summon.turn, until: now + DURATIONS.wink + 500 };
+      this.pendingSummon = { turn: summon.turn, eventTime:summon.time, until: now + DURATIONS.wink + 500 };
     }
     if (summon) this.lastSummon = Math.max(this.lastSummon, summon.id);
     // 回执在眨眼期间可能从下一次快照过期，只为仍在运行的同一主任务保留一次。
     if (this.pendingSummon) {
       const {turn,until}=this.pendingSummon;
       if (!settings.statusSummon || now>until || !turns.some(t=>t.id===turn)) this.pendingSummon=null;
-      else if (this.pose?.name!=='wink') {
-        this.pose={name:'summon',start:now,turn};
+      else if (live || this.pose?.name!=='wink') {
+        this.pose={name:'summon',start:now,turn,eventTime:this.pendingSummon.eventTime};
         this.pendingSummon=this.idea=null;
-        this.nextTool=0;
+        this.ends.delete('tool');
+        this.ends.set('summon',now+DURATIONS.summon);
       }
     }
-    if (this.pose?.name === 'summon') {
-      // 召唤期间消费工具事件，不补播旧道具。汗珠仍可独立叠加。
+    if (this.pose?.name === 'summon' && (!live || !tool || tool.time <= this.pose.eventTime)) {
+      // 冷却模式下保护召唤，实时模式只跳过旧事件和同一时刻的工具。
       this.consumeTool(tool);
     }
-    if (tool && tool.id > this.lastTool && this.pose?.name !== 'wink') {
+    // 已到眨眼阈值，淡出时不再抬起新道具。开工、召唤、中止仍走上面的优先通道。
+    const yielding = idlePending && holdsWork(settings) && !this.protectsFeedback;
+    if (!yielding && tool && tool.id > this.lastTool && (live || this.pose?.name !== 'wink')) {
       this.consumeTool(tool);
-      const options = [...new Set(tool.actions.filter(on))];
-      // 同批调用含当前道具时优先续时。保留动作起点，仅把结束时间推到最后一次调用之后。
       const current = this.pose;
-      const renew = current && options.includes(current.name);
-      const name = renew ? current.name : options[Math.floor(options.length * this.random())];
+      const name = selectTool(live ? tool.latest ?? tool.actions : tool.actions,on);
+      const renew = name && current?.name === name;
+      const promote = current && TOOL_RANK[name] > TOOL_RANK[current.name];
       const turn = tool.turn ?? turns[0]?.id;
       // 具体工具可直接接替思考与灵感，工具之间仍保留冷却，避免多个调用频繁切换。
       const thinking = current?.name === 'think' || current?.name === 'idea';
-      if (name && turns.some(t => t.id === turn) && (renew || thinking || now >= this.nextTool) && now - tool.time < 5000) {
+      const available = live || renew || promote || ((!current || thinking) && this.ready('tool', now, settings));
+      if (name && available && now - tool.time < 5000 && turns.some(t => t.id === turn)) {
         const end = now + DURATIONS[name];
         const next = { name, start: renew ? current.start : now, turn, end };
-        if (name === 'command') next.closed = renew ? current.closed : this.random() < CLOSED_EYE_CHANCE;
+        if (canCloseEyes(name)) next.closed = renew ? current.closed : this.random() < CLOSED_EYE_CHANCE;
         if (renew) {
-          // 若已开始淡出，从当前透明度平滑回升，命令行动作的眼睑也不会突然重闭。
+          // 若已开始淡出，从当前透明度平滑回升，闭眼动作的眼睑也不会突然重闭。
           next.fadeStart = Math.max(current.fadeStart ?? current.start, now - (current.end - now));
         }
         this.pose = next;
         this.idea = null;
-        this.nextTool = end + 5000;
+        this.ends.set('tool',end);
       }
     }
     // 转圈后的同一轮首次新增输出才抽取灯泡，输入变化、其他轮次和审批均不触发。
-    if (this.idea) {
+    if (!yielding && this.idea) {
       const ticket = this.idea, turn = turns.find(t => t.id === ticket.id);
       if (!on('think') || !turn || now > ticket.until || turn.output < ticket.output) this.idea = null;
       else if (ticket.output === null) ticket.output = turn.output;
@@ -210,10 +239,6 @@ export class StatusCycle {
         this.idea = null;
         if (this.random() < .3) this.pose = { name: 'idea', start: now, turn: turn.id };
       }
-    }
-    if (!this.pose && !active && !waiting && now >= this.nextSleep && on('sleep')) {
-      this.pose = { name: 'sleep', start: now };
-      this.nextSleep = now + 120000 + 120000 * this.random();
     }
     const intro = this.intro;
     let fallback;
@@ -223,11 +248,17 @@ export class StatusCycle {
       // 只延长这一轮开场，真实工具或召唤已抵达时仍按经典开场时长交接。
       this.pose.end = intro.start + 2500;
     }
-    if (!fallback && !this.pose && active && on('think') && now >= this.nextThink && now - turns[0].since >= 3000) {
+    // 背景思考会重新闭眼，先让已经达到眨眼阈值的表情播完。真实任务信号不受此限制。
+    if (!eyesBusy && !yielding && !fallback && !this.pose && active && on('think') && this.ready('think', now, settings) && now - turns[0].since >= 3000) {
       this.pose = { name: 'think', start: now, turn: turns[0].id, closed: this.random() < CLOSED_EYE_CHANCE };
-      this.nextThink = now + 25000 + this.random() * 20000;
+      this.ends.set('think',now + DURATIONS.think);
     }
-    const sweatIntensity = this.updateSweat(now, active && on('sweat') ? level : 0);
+    return this.frame(now,settings,fallback);
+  }
+
+  // 先选中场景再映射到展示手势，使重绘和续时不重复抽取随机动作。
+  frame(now,settings,fallback) {
+    const sweatIntensity = this.updateSweat(now,settings);
     return { pose: fallback ?? this.displayPose(this.pose, settings), sweat: this.sweat, sweatIntensity };
   }
 }

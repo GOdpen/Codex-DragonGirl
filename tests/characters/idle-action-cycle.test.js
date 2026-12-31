@@ -22,9 +22,9 @@ test('待机动作默认关闭，与自然眨眼和点击表情的开关互相�
   assert.equal(settings.expressionsEnabled, false);
 });
 
-test('每三次完整自然眨眼播放一个动作，六个动作按顺序重复', () => {
+test('每三次完整自然眨眼播放一个动作，五种表情按顺序重复', () => {
   const cycle = new IdleActionCycle();
-  const order = ['sad', 'prayer', 'heart', 'white-eyes', 'spiral-eyes', 'omurice'];
+  const order = ['sad', 'heart', 'white-eyes', 'spiral-eyes', 'happy'];
   for (const expected of [...order, ...order]) assert.equal(nextAction(cycle), expected);
 });
 
@@ -47,7 +47,7 @@ test('循环可选三到六次，切换频率或跳过冲突轮次不会改变�
     for (let n=0;n<interval;n++) assert.equal(cycle.afterBlink(true),null);
     for (let n=1;n<interval;n++) assert.equal(cycle.afterBlink(),null);
     assert.equal(cycle.dueOnNextBlink,true);
-    assert.equal(cycle.afterBlink(),['sad','prayer','heart','white-eyes'][index]);
+    assert.equal(cycle.afterBlink(),['sad','heart','white-eyes','spiral-eyes'][index]);
   }
   for (const invalid of [0,2,7,12,24,4.5,'5x',true]) assert.equal(normalizeSettings({idleActionBlinks:invalid}).idleActionBlinks,3);
 });
@@ -57,7 +57,7 @@ test('第三次眨眼遇到冲突，跳过整轮且不跳过下一个动作', ()
   const cycle = new IdleActionCycle();
   assert.equal(nextAction(cycle),'sad');
   for (let i=0; i<3; i++) assert.equal(cycle.afterBlink(true),null);
-  assert.equal(nextAction(cycle),'prayer');
+  assert.equal(nextAction(cycle), 'heart');
 });
 
 // 检查整个过渡区间的连续性和单调性。
@@ -72,7 +72,7 @@ test('交互打断清空眨眼计数，关闭再开启则从哭泣重新开始',
   assert.equal(cycle.afterBlink(), null);
   assert.equal(cycle.afterBlink(), null);
   cycle.resetInterval();
-  assert.equal(nextAction(cycle), 'prayer');
+  assert.equal(nextAction(cycle), 'heart');
   assert.equal(cycle.afterBlink(), null);
   cycle.restart();
   assert.equal(nextAction(cycle), 'sad');

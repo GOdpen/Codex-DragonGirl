@@ -29,7 +29,7 @@ test('经典动作兼容旧设置，手势和自定义映射只接受对应场�
   const old = await store.load();
   assert.equal(old.actionPreset, 'classic');
   assert.equal(old.statusSuccess, false);
-  assert.deepEqual(enabledToolActions(old), ['search']);
+  assert.deepEqual(enabledToolActions(old), ['paint', 'search', 'read', 'write', 'command', 'computer']);
   for (const [key, choices] of Object.entries(ACTION_CHOICES)) {
     assert.equal(old[actionKey(key)], choices[0]);
     assert.equal(gestures[actionKey(key)], choices[1]);
@@ -42,7 +42,7 @@ test('经典动作兼容旧设置，手势和自定义映射只接受对应场�
   assert.equal(mixed.actionWaiting, 'badge');
   assert.equal(mixed.actionThink, 'random');
   assert.deepEqual((await store.load()), mixed);
-  assert.equal(activityMode(normalizeSettings()), false);
+  assert.equal(activityMode(normalizeSettings()), 'tools');
   for (const change of [{ expressionsEnabled:false }, { characterId:'maro' }, { characterAsset:'custom.png' }])
     assert.equal(activityMode({ ...gestures, ...change }), false);
 });
@@ -90,7 +90,8 @@ test('自定义组合区分工具，连续命令只抽取一次手势，结束�
   const mixed = normalizeSettings({ ...gestures, actionPreset:'custom', actionCommand:'random', actionSearch:'search' });
   assert.equal(chooseAction('success', { actionSuccess:'random' }, () => .1),'success');
   assert.equal(chooseAction('success', { actionSuccess:'random' }, () => .9),'celebrate');
-  const rolls = [.3, .1, .8];
+  // 新调度按优先级选择工具，仅在闭眼与手势选择时各抽一次。
+  const rolls = [.3, .8];
   const cycle = new StatusCycle(0, () => rolls.shift() ?? .1);
   const task = { turns: [{ id:1, since:0 }], level:0 };
   // 命令续时只更新结束时间，不应重抽键盘或代码雨。
@@ -101,6 +102,7 @@ test('自定义组合区分工具，连续命令只抽取一次手势，结束�
   assert.equal(second.name,first.name);
   assert.equal(second.start,first.start);
   assert.equal(second.end,7500);
+  assert.equal(rolls.length,0);
   assert.equal(cycle.tick(1700,none,mixed).pose,null);
   assert.equal(new StatusCycle(0).tick(500,{ ...task,
     tool:{ id:3,time:500,turn:1,actions:['search'] } },mixed).pose.name,'search');
@@ -203,4 +205,17 @@ test('三端运行清单均包含独立双臂和四种手势画笔', async () =>
       assert.ok(files.has(path.join('src','renderer','dragon-'+name+'.js')));
     assert.ok(files.has(path.join('src','shared','work-actions.js')));
   }
+});
+
+// 无界面回归，冷却归零不能打断刚由自然眨眼触发的表情。
+test('思考等眼区空闲再重新开始，实际读文件仍可立即呈现', () => {
+  const cycle = new StatusCycle(0, () => 0);
+  const task = { turns: [{id: 1, since: 0}], level: 0 };
+  const s = normalizeSettings();
+  assert.equal(cycle.tick(3000,task,s).pose.name,'think');
+  assert.equal(cycle.tick(11000,task,s).pose,null);
+  assert.equal(cycle.tick(16000,task,s,false,false,true).pose,null);
+  assert.equal(cycle.tick(16400,task,s).pose.name,'think');
+  const tool = {id: 1, time: 16500, turn: 1, actions: ['read']};
+  assert.equal(cycle.tick(16500,{...task, tool},s,false,false,true).pose.name,'read');
 });

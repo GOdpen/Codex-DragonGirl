@@ -1,4 +1,4 @@
-// 共用「动态表情」总开关。升级时仅开启原有反馈，新增动作按需勾选。
+// 共用「动态表情」总开关。首次开启常用工作反馈，升级时明确保存的开关优先。
 export const BASIC_EXPRESSIONS = ['tap', 'success', 'failure'];
 export const IDLE_FREQUENCIES = [3, 4, 5, 6];
 export const DEFAULT_IDLE_BLINKS = 3;
@@ -6,16 +6,18 @@ export const DEFAULT_IDLE_BLINKS = 3;
 export const statusKey = name => 'status' + name[0].toUpperCase() + name.slice(1);
 export const BASIC_DEFAULTS = Object.freeze(Object.fromEntries(BASIC_EXPRESSIONS.map(name => [statusKey(name), true])));
 // 工具动作列表也用于向 Worker 发送当前开启的类别。
-const TOOL_ACTIONS = ['search', 'command', 'computer'];
+export const TOOL_ACTIONS = ['compact', 'paint', 'search', 'read', 'write', 'command', 'skill', 'computer'];
 export const STATUS_GROUPS = [
-  ['idle', 'sleep'],
+  ['idle'],
   ['rhythm', 'wink', 'think', 'stopped'],
   ['load', 'sweat'],
   ['tools', ...TOOL_ACTIONS, 'summon'],
 ];
+// 仅对从未配置过的常用场景补默认值，负载、额度和循环效果仍需用户选择。
+const COMMON_ACTIONS = new Set(['wink', 'think', 'search', 'command', 'read', 'write', 'paint', 'computer']);
 export const STATUS_DEFAULTS = Object.freeze({
   statusCircles: false,
-  ...Object.fromEntries(STATUS_GROUPS.flatMap(([, ...names]) => names.map(name => [statusKey(name), false]))),
+  ...Object.fromEntries(STATUS_GROUPS.flatMap(([, ...names]) => names.map(name => [statusKey(name), COMMON_ACTIONS.has(name)]))),
 });
 
 // 角色包和自定义图片不显示基础分项，保持它们原有的点击和任务反馈。
@@ -28,9 +30,14 @@ export function supportsBasicSettings(role, custom) {
   return !custom && ['dragon', 'maro', 'kanna', 'kokkoro'].includes(role);
 }
 
+// 只有内置龙娘共享这套事件分项。其他角色继续接收原来的点击与任务回调。
+export function dragonSettings(settings) {
+  return settings?.characterId === 'dragon' && !settings.characterAsset;
+}
+
 // 额度只使用已有的账户快照，不依赖动画、眨眼和任务日志开关。
 export function shadeEnabled(settings) {
-  return settings?.statusCircles === true && settings.characterId === 'dragon' && !settings.characterAsset;
+  return settings?.statusCircles === true && dragonSettings(settings);
 }
 const actionKeys = Object.keys(STATUS_DEFAULTS).filter(key => key !== 'statusCircles');
 // 只有内置龙娘可使用新增动作，黑眼圈与原有的基础表情单独判断。
@@ -72,7 +79,7 @@ export function enabledToolActions(settings) {
 
 // 仅启用待机循环时只数本地眨眼，不需要采集任务状态。
 export function activityMode(settings) {
-  if (settings?.expressionsEnabled === false || settings?.characterId !== 'dragon' || settings.characterAsset) return false;
+  if (settings?.expressionsEnabled === false || !dragonSettings(settings)) return false;
   const tools = enabledToolActions(settings).length > 0;
   if (settings.statusSummon) return tools ? 'tools+summon' : 'summon';
   if (tools) return 'tools';

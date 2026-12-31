@@ -1,7 +1,15 @@
+import { DRAGON_ACTIONS } from '../shared/expression.js';
 import { DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 
 // 播放顺序与设置页的说明一致。
-const IDLE_ACTIONS = ['sad', 'prayer', 'heart', 'white-eyes', 'spiral-eyes', 'omurice'];
+export const IDLE_FACES = ['sad', 'heart', 'white-eyes', 'spiral-eyes', 'happy'];
+export const IDLE_ACTIONS = DRAGON_ACTIONS.map(([,name]) => name);
+
+// 所有循环动作都保留自己的眼神。技能等睁眼工作状态仍可叠加循环表情。
+export function acceptsFace(name,pose,prop) {
+  return IDLE_FACES.includes(name) && !IDLE_ACTIONS.includes(prop) && !pose?.closed &&
+    !['sleep','wink','stopped'].includes(pose?.name);
+}
 
 // 利用原有 900 毫秒停顿的最后 360 毫秒平滑淡出，道具、眼睑与背景共用同一进度。
 export function statusFade(remaining) {
@@ -11,6 +19,10 @@ export function statusFade(remaining) {
 
 // 只数自然眨眼，用户打断时重新计数，下一次继续轮到的动作。
 export class IdleActionCycle {
+  // 两个实例独立维护计数、顺序和频率。
+  constructor(items = IDLE_FACES) {
+    this.items = items;
+  }
   blinks = 0;
   nextIndex = 0;
   interval = DEFAULT_IDLE_BLINKS;
@@ -38,12 +50,16 @@ export class IdleActionCycle {
   }
 
   // 眨眼达到阈值后返回本轮动作，再推进序号。
-  afterBlink(skip = false) {
+  afterBlink(skip = false, random = false, allowed = () => true) {
     if (++this.blinks < this.interval) return null;
     this.resetInterval();
     if (skip) return null;
-    const name = IDLE_ACTIONS[this.nextIndex];
-    this.nextIndex = (this.nextIndex + 1) % IDLE_ACTIONS.length;
-    return name;
+    // 顺序模式绕过不兼容项；随机模式允许连续抽到同一动作。
+    const items = random ? this.items : this.items.slice(this.nextIndex).concat(this.items.slice(0,this.nextIndex));
+    const order = items.filter(allowed);
+    if (!order.length) return null;
+    if (random) return order[Math.floor(Math.random()*order.length)];
+    this.nextIndex = (this.items.indexOf(order[0])+1) % this.items.length;
+    return order[0];
   }
 }

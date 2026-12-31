@@ -8,8 +8,9 @@ import { EyeTracker } from '../eyes.js';
 import { dragonHairstyle, dragonOutfit, dragonEyeTone } from '../../shared/dragon-gear.js';
 import { loadDragonPortrait, tintedDragonPortrait } from '../dragon-portrait.js';
 import { paintStatus, paintCodeRain } from '../status-art.js';
-import { summonArt, paintSummon } from '../status-summon.js';
-import { DURATIONS } from '../../shared/status-cycle.js';
+import { summonArt, paintSummon, SUMMON_TOP, SUMMON_WIDTH } from '../status-summon.js';
+import { prepareReadingFonts } from '../reading-fonts.js';
+import { DURATIONS, canCloseEyes } from '../../shared/status-cycle.js';
 import { t } from '../../shared/i18n.js';
 
 // 为运行时创建的控件保留翻译键，切换语言时与静态表单一起刷新。
@@ -55,7 +56,7 @@ export function previewFrame(name, time, closed = true) {
   const start = 0;
   if (name === 'sweat') return { sweat:start, sweatIntensity:Math.min(1,time/2200) };
   if (name === 'think' && time >= DURATIONS.think) return { pose: { name:'idea', start:DURATIONS.think } };
-  return { pose: { name, start, closed: closed && (name === 'think' || name === 'command') } };
+  return { pose: { name, start, closed: closed && canCloseEyes(name) } };
 }
 
 // 右侧画布只有在动作页可见时播放。所有动作使用一个帧循环，异步素材失效后不再触碰新画面。
@@ -104,6 +105,7 @@ function makePreview(panel, getSettings) {
       }
       art = await cached;
       if (request !== sequence) return;
+      if (name === 'skill') await prepareReadingFonts();
       if (name === 'summon') helpers = await summonArt(art.portrait.dataset.artStyle || 'original');
       if (BASIC_EXPRESSIONS.includes(scene)) await (prepared ??= eyes.prepareSad());
     } catch {
@@ -115,11 +117,13 @@ function makePreview(panel, getSettings) {
     }
     if (request !== sequence) return;
     stage.hidden = false;
-    stage.classList.toggle('summoning', !!helpers);
-    canvas.width = helpers ? 672 : 600;
-    canvas.height = helpers ? 618 : 533;
-    layer.width = 600;
-    layer.height = 533;
+    // 压缩法阵和分身在头顶留白，切换回普通手势时恢复原始比例。
+    const expanded = helpers || name === 'compact';
+    stage.classList.toggle('summoning', !!expanded);
+    canvas.width = expanded ? Math.round(SUMMON_WIDTH * .6) : 600;
+    canvas.height = expanded ? Math.round((SUMMON_TOP + 889) * .6) : 533;
+    layer.width = canvas.width;
+    layer.height = canvas.height;
     let round = 0;
     // 随机选项交替展示两个候选，经典思考与敲命令轮流展示睁眼和闭眼。
     function play() {
@@ -153,7 +157,12 @@ function makePreview(panel, getSettings) {
         const sample = isWorkAction(current) ? { pose: { name: current, start: 0, end: duration } }
           : current === 'circles' ? { darkness: .9 } : previewFrame(current, elapsed, closed);
         if (helpers) paintSummon(canvas, helpers, elapsed, { portrait: art.portrait, still });
-        else {
+        else if (current === 'compact') {
+          c.clearRect(0, 0, canvas.width, canvas.height);
+          c.drawImage(art.portrait, (canvas.width - 600) / 2, SUMMON_TOP * .6, 600, 889 * .6);
+          paintStatus(layer, sample, elapsed, { ...art, still, compactRoom: SUMMON_TOP });
+          c.drawImage(layer, 0, 0);
+        } else {
           const material = { ...art, still };
           if (current === 'command') paintCodeRain(canvas, sample.pose, elapsed, material);
           else c.clearRect(0, 0, canvas.width, canvas.height);
@@ -181,9 +190,14 @@ function makePreview(panel, getSettings) {
 
 // 场景和动作名称分开翻译，例如「执行命令」可以选「代码雨」或「敲键盘」。
 function actionTitle(name) {
-  if (isWorkAction(name)) return t('companion.' + name);
-  return t((['think', 'wink', 'command', 'computer', 'search', 'success', 'badge', 'random'].includes(name)
-    ? 'actions.' : 'status.') + name);
+  return t(actionLabel(name));
+}
+
+// 分开任务状态和动作名称，避免把工作读文件和待机魔法书混为一项。
+function actionLabel(name) {
+  if (isWorkAction(name)) return 'companion.' + name;
+  return (['think', 'wink', 'command', 'computer', 'search', 'success', 'badge', 'random'].includes(name)
+    ? 'actions.' : 'status.') + name;
 }
 
 // 动作页和所有设置共用草稿。预设改变映射，单项变更只影响对应场景。
@@ -239,7 +253,8 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
       for (const name of options) {
         const option = element('option');
         option.value = name;
-        option.dataset.i18n = (isWorkAction(name) ? 'companion.' : 'actions.') + name;
+        // 预览标题与下拉选项复用同一套六语动作名称。
+        option.dataset.i18n = actionLabel(name);
         select.append(option);
       }
       // 主动选择一个动作时同步启用该项，原来关闭的其它场景不受影响。
@@ -269,14 +284,14 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
 
   // 任务相关动作集中排列。其他内置角色仍仅显示支持的三种基础反馈。
   group.append(element('div', 'rhythm', 'status-heading'));
-  for (const scene of ['wink', 'think', 'command', 'search', 'computer', 'waiting']) addScene(group, scene);
+  for (const scene of ['wink', 'think', 'command', 'search', 'computer', 'read', 'write', 'paint', 'compact', 'skill', 'waiting']) addScene(group, scene);
   basic.append(element('div', 'basic', 'status-heading'));
   for (const scene of ['success', 'failure', 'tap']) addScene(basic, scene);
   const other = form.querySelector('#status-extras');
   const extraHeading = element('div', null, 'status-heading');
   extraHeading.dataset.i18n = 'actions.extra';
   other.append(extraHeading);
-  for (const scene of ['stopped', 'summon', 'sweat', 'sleep']) addScene(other, scene);
+  for (const scene of ['stopped', 'summon', 'sweat']) addScene(other, scene);
 
   // 切换到手势预设时一次启用对应的可选动作。经典预设不清空用户原有分项选择。
   preset.addEventListener('change', () => {
@@ -288,7 +303,8 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
       }
       syncSelects(list);
     }
-    select('wink', true);
+    // 保持用户正在对比的场景，不把预览跳回任务开始。
+    select(selected, true);
   });
 
   // 处理换装、角色切换、恢复草稿和国际化更新，保持右侧预览与用户看到的角色一致。
@@ -309,6 +325,7 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
     help.dataset.i18n = dragon ? 'status.help' : 'status.basic-help';
     help.textContent = t(help.dataset.i18n);
     help.hidden = !supported;
+    form.querySelector('#idle-face-options').hidden = !form.elements.idleFaceCycle.checked;
     form.querySelector('#idle-options').hidden = !form.elements.idleActionCycle.checked;
     if (!dragon || !active || document.hidden) preview.cancel(true);
     else select(selected, true);
@@ -319,6 +336,7 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
     sync();
   };
   master.addEventListener('change', sync);
+  form.elements.idleFaceCycle.addEventListener('change', sync);
   form.elements.idleActionCycle.addEventListener('change', sync);
   document.addEventListener('visibilitychange', sync);
   window.addEventListener('pagehide', () => preview.cancel(true));

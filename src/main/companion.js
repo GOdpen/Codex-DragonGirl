@@ -14,8 +14,8 @@ import { shouldFaceLeft } from '../shared/facing.js';
 import { CHARACTERS, characterByAsset, characterById, isDragonAsset } from '../shared/characters.js';
 import { packOutfit } from '../shared/character-packs.js';
 import { dragonHairstyle } from '../shared/dragon-gear.js';
-import { isDragonFace } from '../shared/expression.js';
 import { isWorkAction } from '../shared/work-actions.js';
+import { DRAGON_ACTIONS, isDragonFace } from '../shared/expression.js';
 
 const SHORTCUT = 'CommandOrControl+Shift+Alt+D';
 // 启动、切换角色和多实例共用素材规则，所选发型用于内置龙娘，自定义图片优先。
@@ -196,7 +196,7 @@ export class Companion extends CompanionBase {
   characterBounds() {
     const settings = this.appearance.settings;
     return stageBounds(this.character, isDragonAsset(this.appearance.asset) &&
-      settings?.expressionsEnabled !== false && settings?.statusSummon === true);
+      settings?.expressionsEnabled !== false && (settings?.statusSummon === true || settings?.statusCompact === true));
   }
 
   // 用系统实际窗口位置换算角色局部坐标，避免 macOS 收回透明边距后把角色一起顶离边缘。
@@ -354,7 +354,7 @@ export class Companion extends CompanionBase {
     const supported = ['happy', 'sad'].includes(name)
       || this.appearance.pack?.portrait.motions?.some(motion => 'pack.' + motion.id === name)
       || (name === 'hair' && characterId === 'maro')
-      || (characterId === 'dragon' && (name === 'prayer' || name === 'stopped' || isDragonFace(name)
+      || (characterId === 'dragon' && !this.appearance.pack && (DRAGON_ACTIONS.some(([, id]) => id === name) || name === 'stopped' || isDragonFace(name)
         || (isWorkAction(name) && (preview || name === 'celebrate'))));
     if (!supported || this.stopping || this.gesture.active || this.appearance.settings?.expressionsEnabled === false
       || !this.ready.has('character') || !window || window.isDestroyed() || !window.isVisible()) return;
@@ -370,7 +370,7 @@ export class Companion extends CompanionBase {
     // 信封提示只传声音事件，不占用正在显示的气泡。
     if (event) this.windows.get('character')?.webContents.send('dg:sound', event);
     // 祷文与震荡波期间暂停显示任务通知，提示音仍然照常播放。
-    if (content && this.state.speechEnabled && !this.prayerWave && !(this.bubbleVisible && this.bubbleKind === 'prayer'))
+    if (content && this.state.speechEnabled && !(this.readingUntil > Date.now()) && !this.prayerWave && !(this.bubbleVisible && this.bubbleKind === 'prayer'))
       return this.showBubble(content, 'notice', { focusOnClick });
   }
 

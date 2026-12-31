@@ -20,6 +20,9 @@ const runtimeFolders = [
   ['examples/plugins/character-full', /\.(?:json|png)$/],
   ['assets/characters', /\.(?:png|webp)$/],
 ];
+// 阅读字体已按书名和技能菜单裁剪。固定列出文件名，随三端应用一并附带授权。
+const readingFiles = ['ma-shan-zheng.ttf','caveat.ttf','caveat-OFL.txt','mashanzheng-OFL.txt']
+  .map(name => path.join('assets/characters/reading',name));
 const audioFiles = [...AUDIO_FILES.map((file) => file.localFile), 'original-audio-sources.json'];
 // 中英文说明一同打包，离线也能通过页首链接切换。
 const readmeFiles = ['README.md', 'README_CN.md'];
@@ -161,6 +164,7 @@ export async function releaseFiles(root, nativeExtension) {
     ...['package.json', 'LICENSE', 'dist/acorn.mjs'].map(file => path.join('node_modules', 'acorn', file)),
     ...['yauzl','pend'].flatMap(pkg => ['package.json','index.js','LICENSE',
       ...(pkg === 'yauzl' ? ['crc32.js','fd-slicer.js'] : [])].map(file => path.join('node_modules',pkg,file))),
+    ...readingFiles,
     ...audioFiles.map((name) => path.join('assets/audio', name)),
     ...(nativeExtension === null ? [] : ['dragongirl-native', 'dragongirl-startup']
       .map((name) => path.join('native/bin', name + nativeExtension))),

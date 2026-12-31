@@ -1,7 +1,9 @@
+import { WorkTransition } from '../shared/work-transition.js';
 import { paintStatus, paintCodeRain, statusClosure, winkClosure } from './status-art.js';
+import { prayerHandLayer } from './status-material.js';
 import { paintSummon, summonArt, SUMMON_TOP, SUMMON_WIDTH } from './status-summon.js';
 import { paintQuotaShade, SHADE_RECT } from './quota-shade.js';
-import { StatusCycle } from '../shared/status-cycle.js';
+import { StatusCycle, DURATIONS } from '../shared/status-cycle.js';
 import { statusEnabled, shadeEnabled, quotaDarkness, masksQuotaShade, coversNaturalBlink, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 import { requestMotionFrame, cancelMotionFrame } from './motion-frame.js';
 import { t, useLanguage } from '../shared/i18n.js';
@@ -11,7 +13,9 @@ import { PressSpring } from '../shared/spring.js';
 import { imagePoint, opaqueAt, roundedRectContains } from '../shared/hit-test.js';
 import { waitBadgeBounds } from '../shared/wait-layout.js';
 import { EyeTracker } from './eyes.js';
-import { IdleActionCycle, statusFade } from './idle-action-cycle.js';
+import { DragonProps } from './dragon-props.js';
+import { prepareReadingFonts } from './reading-fonts.js';
+import { IdleActionCycle, IDLE_ACTIONS, acceptsFace, statusFade } from './idle-action-cycle.js';
 import { DragonMotion } from './dragon-motion.js';
 import { DragonFaces } from './dragon-expressions.js';
 import { FlipMotion } from '../shared/facing.js';
@@ -21,7 +25,7 @@ import { PORTRAIT_ARTWORK } from './portrait-artwork.js';
 import { REST_POSE } from './portrait-motion.js';
 import { KANNA_ASSET, MARO_ASSET, characterByAsset, isCharacterMenuPoint, isDragonAsset } from '../shared/characters.js';
 import { EYE_ARTWORK } from '../shared/gaze.js';
-import { HAPPY_DURATION, isDragonFace } from '../shared/expression.js';
+import { BONK_HIT, HAPPY_DURATION, isDragonFace } from '../shared/expression.js';
 import { isWorkAction } from '../shared/work-actions.js';
 import { workTilt } from './dragon-work.js';
 import { DRAGON_PRAYER_EYES, dragonEyeTone, dragonHairstyle, dragonOutfit } from '../shared/dragon-gear.js';
@@ -56,7 +60,10 @@ const faceCanvas = document.getElementById('dragon-expression');
 const originalFaces = new DragonFaces(faceCanvas);
 let dragonFaces = originalFaces;
 const eyes = new EyeTracker(character, paintBodyPose, { onFace: paintDragonFace, onNaturalBlinkEnd: onIdleBlink });
-const idleCycle = new IdleActionCycle();
+const faceCycle = new IdleActionCycle();
+const idleCycle = new IdleActionCycle(IDLE_ACTIONS);
+const props = new DragonProps(character);
+let propTimer, propRequest = 0, pendingProp = false;
 const spring = new PressSpring();
 const flip = new FlipMotion();
 const sound = new SoundEngine();
@@ -66,8 +73,9 @@ let assetLoading;
 // 用序号识别仍在解码的预览，后续表情或手势可以作废它。
 let expressionRequest = 0;
 let preparingFace = null;
-let idleAction = null;
+let idleFace = null;
 const IDLE_PAUSE_MS = 900;
+const IDLE_GRACE_MS = 500;
 let idlePauseTimer = 0;
 let idleDue = 0;
 let decodedPortrait;
@@ -93,6 +101,7 @@ let originalActions;
 let prayerTone;
 let fittedPrayer;
 let prayerProgress = null;
+let cyclingPrayer = false;
 let prayerFrame = 0;
 let prayerTimer = 0;
 // 每次换表情或动作帧都同步命中，切回普通图片时恢复原始透明图。
@@ -183,7 +192,13 @@ character.append(helpers);
 const helpersBack = helpers.cloneNode();
 helpersBack.id = 'summon-back';
 character.prepend(helpersBack);
-let summonRequest, departing;
+let summonRequest;
+const workTransition = new WorkTransition();
+
+// 召唤和上下文压缩使用同一段屏幕留白，靠近上沿时法阵随可用空间下移。
+function magicRoom() {
+  return Math.max(0, Math.min(SUMMON_TOP, 1000 * (layout.headroom ?? layout.rect.y) / layout.rect.width));
+}
 
 // 分身独立于原画命中区。异步加载只更新当前请求，换画风或中止后丢弃旧结果。
 function drawSummon(pose,now,width,still,strength) {
@@ -198,7 +213,7 @@ function drawSummon(pose,now,width,still,strength) {
     character.removeAttribute('data-summoning');
     return;
   }
-  const room = Math.min(SUMMON_TOP, 1000 * (layout.headroom ?? layout.rect.y) / layout.rect.width);
+  const room = magicRoom();
   const key = still ? [width, room, layout.rect.width, strength].join(':') : null;
   if (key && summonRequest.staticFrame === key) return;
   summonRequest.staticFrame = key;
@@ -278,7 +293,7 @@ function idleCanOverride() {
 }
 // 只有即将让位给待机动作时才降低状态层的不透明度。
 function statusStrength() {
-  return idlePauseTimer && idleCanOverride()
+  return idlePauseTimer && pendingProp && idleCanOverride()
     ? statusFade(idleDue - performance.now()) : 1;
 }
 
@@ -294,9 +309,9 @@ function followEyelids() {
   const prayer = prayerProgress == null ? 0 : shapes ? Math.min(1, prayerProgress / .42)
     : prayerProgress >= .42 ? 1 : prayerProgress >= .12 ? .5 : 0;
   const wink = statusWink;
-  const closure = statusClosed || Math.max(prayer,eyes.blink);
+  const closure = props.closure || statusClosed || Math.max(prayer,eyes.blink);
   const sad = eyes.expressionName === 'sad' ? eyes.expression.amount : 0;
-  const slowClosure = statusClosed > 0 || (prayer > 0 && prayer >= eyes.blink);
+  const slowClosure = props.closure > 0 || statusClosed > 0 || (prayer > 0 && prayer >= eyes.blink);
   const gaze = eyes.dragonFace || prayerProgress != null || statusClosed ? 0 : 1-closure;
   const dx = eyes.current.x * EYE_ARTWORK.travel.x * gaze;
   const dy = eyes.current.y * EYE_ARTWORK.travel.y * gaze;
@@ -334,20 +349,26 @@ function syncShade() {
   if (quota.expires) shadeExpiry = setTimeout(syncShade, Math.min(2147483647, quota.expires - now));
 }
 
-// 手动接管和角色隐藏时停止当前动作，保留额度的独立显示。
-function stopStatus(keepSleep = false) {
+// 停止工作反馈，自动待机时保留负荷计时，隐藏时释放前景资源。
+function stopStatus(automatic = false) {
   clearTimeout(statusTimer);
   transientWork = null;
   updateWorkPose(null);
-  departing = null;
+  workTransition.reset();
+  character.removeAttribute('data-compacting');
   hideSummon();
   releaseLayer(codeRain);
   releaseLayer(statusCanvas);
   lastStaticFrame = null;
   statusBusy = false;
   statusClosed = statusWink = 0;
-  eyes.setBlinkBlocked(false);
-  statusCycle?.interrupt(Date.now(), layout?.statusActivity?.tool,keepSleep);
+  eyes.setBlinkBlocked(props.name === 'sleep' || props.impact || !!props.closure);
+  const activity = layout?.statusActivity, now = Date.now();
+  const frame = statusCycle?.interrupt(now,activity?.tool,automatic,layout?.appearance?.settings,activity?.level);
+  // 自动待机只接管道具。即使没有新日志，仍需刷新汗珠，并在待机期间检查开工回执。
+  statusCanvas.hidden = frame?.sweat == null;
+  if (!statusCanvas.hidden) drawStatusFrame(frame,now,1,0);
+  if (automatic && statusCycle) statusTimer = setTimeout(syncStatus,statusCanvas.hidden ? 250 : 33);
   followEyelids();
 }
 
@@ -369,98 +390,129 @@ function syncStatus() {
   const data = active?.turns ? active : (transientWork || (waiting && settings?.actionWaiting === 'waiting'))
     ? { turns: [], level: 0 } : null;
   // 采集线程重建后编号重新从头分配。只有额度的快照不属于上一轮动作序列。
-  if (!data || (!transientWork && !statusEnabled(settings)) || !isDragonAsset(layout.asset)) {
+  if (!data || layout.appearance.pack || (!transientWork && !statusEnabled(settings)) || !isDragonAsset(layout.asset)) {
     stopStatus();
     statusCycle = null;
     return;
   }
   statusCycle ??= new StatusCycle(now);
-  // 暂时隐藏继续消费当前事件，释放画布和定时器。恢复显示后不得补播旧命令或召唤。
+  // 隐藏时消耗本次状态但不重置事件编号，避免恢复时回放过期道具。
   if (layout.visible === false || document.hidden) {
     stopStatus();
     return;
   }
-  if ((idleAction || idlePauseTimer) && ((waiting && settings.actionWaiting === 'waiting')
-    || statusCycle.hasNewFeedback(now, data, settings, waiting)))
-    interruptIdleAction(true);
-  // 手动菜单、祷文、按压、原任务表情和换装永远先完成。
-  const occupied = preparingFace || prayerProgress !== null || (eyes.expressionStarted !== null &&
-    !(transientWork?.name === 'celebrate' && eyes.expressionName === 'happy'));
-  // 同一角色换画风时旧立绘和道具一起保留，解码完成后同帧替换，不重置动作计时。
-  if (!canPreviewDragonFace() || (assetLoading && !assetLoading.styleChange) || (occupied && (!idleAction || settings.idleOverridesStatus))
-      || dragonMotion.pokeStarted !== null) {
-    stopStatus(!!idleAction);
-    statusTimer = setTimeout(syncStatus, 250);
+  const feedback = transientWork || (waiting && settings.actionWaiting === 'waiting')
+    || statusCycle.hasNewFeedback(now, data, settings, waiting);
+  if (feedback && !props.manual) {
+    stopCyclingPrayer();
+    if (props.name) stopProp();
+    if (pendingProp && idlePauseTimer) { pendingProp=false; idleCycle.resetInterval(); }
+  }
+  // 手动道具受保护。循环道具只在允许打断时占用普通工作时间，睁眼表情不占用道具层。
+  if (props.name && !props.manual && !settings.idleOverridesStatus &&
+      (data.tool?.id > statusCycle.lastTool && now-data.tool.time < 5000)) stopProp();
+  if (cyclingPrayer && !settings.idleOverridesStatus && data.tool?.id > statusCycle.lastTool &&
+      now-data.tool.time < 5000) stopCyclingPrayer();
+  if (!canPreviewDragonFace() || (assetLoading && !assetLoading.styleChange) || prayerProgress !== null ||
+      props.name || dragonMotion.pokeStarted !== null) {
+    const automatic = cyclingPrayer || !!props.name && !props.manual;
+    stopStatus(automatic);
+    if (!automatic) statusTimer = setTimeout(syncStatus,250);
     return;
   }
-  const previous = statusCycle.displayPose(statusCycle.pose, settings);
-  const frame = transientWork ? { pose: transientWork } : statusCycle.tick(now, data, settings, waiting);
-  const strength = statusStrength(), still = settings.motion === false;
-  const summoning = frame.pose?.name==='summon';
-  // 法阵亮起时给前一个道具或思考留出 300 毫秒收尾，眼睑和代码雨一起淡出。
-  if (summoning && previous && previous!==frame.pose && !still) departing=previous;
-  if (!summoning || still || now-frame.pose.start>=300) departing=null;
-  const foreground = summoning ? departing : frame.pose;
+  const idlePending = !!idlePauseTimer && pendingProp && settings.idleActionCycle;
+  // 用户的手动预览和本轮庆祝占用同一个前景层，防止叠加两双手。
+  const eyesBusy = !!idlePauseTimer || !!preparingFace || eyes.expressionStarted !== null;
+  const target = transientWork ? { pose: transientWork }
+    : statusCycle.tick(now, data, settings, waiting, idlePending, eyesBusy);
+  const still = settings.motion === false;
+  // 召唤已有完整的退场动画。到时直接交给下一姿势，避免额外保留两块透明画布。
+  const previous = workTransition.visible;
+  if ((previous?.name === 'summon' && now >= previous.start + DURATIONS.summon) ||
+      (previous?.name === 'waiting' && !waiting) || target.pose?.name === 'waiting' && previous?.name !== 'waiting')
+    workTransition.reset();
+  const transition = workTransition.frame(target.pose,now,still);
+  const frame = {...target,pose:transition.pose};
+  // 闭眼和符号眼独占眼区。睁眼状态允许表情自然播完，任务的时间轴继续前进。
+  if (idleFace && !acceptsFace(idleFace,frame.pose,null)) stopIdleFace();
+  if (coversNaturalBlink(frame.pose) && eyes.expressionStarted !== null) {
+    eyes.cancelExpression();
+    eyes.paint();
+  }
+  if (frame.pose?.name === 'skill') void prepareReadingFonts();
+  const weight = statusStrength() * transition.weight;
+  const foreground = frame.pose?.name === 'summon' ? null : frame.pose;
   updateWorkPose(foreground, now, still);
-  // 召唤接替闭眼动作时，等前景淡出再恢复本体眨眼。
   eyes.setBlinkBlocked(coversNaturalBlink(foreground));
-  const weight = departing ? strength*(1-(now-frame.pose.start)/300) : strength;
   statusClosed = statusClosure(foreground,now,still)*weight;
-  statusWink = winkClosure(frame.pose,now,still)*strength;
+  statusWink = winkClosure(frame.pose,now,still)*weight;
   followEyelids();
   statusBusy = Boolean(frame.pose || frame.sweat != null);
-  if (statusBusy && idleAction) interruptIdleAction(true);
-  // 停顿期间才出现的状态表情也遵循同一规则，跳过后重新计数。
-  if (statusBusy && idlePauseTimer && !idleCanOverride()) interruptIdleAction();
-  // 分身在独立的前后层绘制。人物前景只负责原道具的淡出和可叠加的汗珠。
-  if (summoning) drawSummon(frame.pose, now, statusWidth(), still, strength);
-  else if (summonRequest) hideSummon();
-  if (foreground || frame.sweat != null) {
-    frame.pose = foreground;
-    if (still && frame.sweat != null) frame.sweatIntensity = statusCycle.sweatPeak;
-    drawStatusLayers(frame, now, still, strength, weight);
-  } else {
-    releaseLayer(codeRain);
+  // 停顿期间出现工作动作时只取消道具，不丢弃同一轮表情。
+  if (statusBusy && idlePauseTimer && pendingProp && !idleCanOverride()) {
+    pendingProp = false;
+    idleCycle.resetInterval();
+  }
+  statusCanvas.hidden = !statusBusy;
+  drawStatusFrame(frame,now,weight,transition.drop);
+  const delay = statusBusy && !still ? 33 : statusBusy || data.turns.length ? 250 : Infinity;
+  if (Number.isFinite(delay)) statusTimer = setTimeout(syncStatus, delay);
+}
+
+// 只为可见的层分配像素缓冲，高分屏上限制在素材的原始分辨率内。
+function drawStatusFrame(frame,now,weight,drop) {
+  const still = layout.appearance.settings.motion === false;
+  const summoning = frame.pose?.name === 'summon';
+  const foreground = summoning ? null : frame.pose;
+  // 木板铜夹会经过下眼睑。跟随实际显示的道具切层，退场时也不让阴影染到前景。
+  const compacting = foreground?.name === 'compact';
+  character.toggleAttribute('data-compacting',compacting && !still);
+  statusCanvas.toggleAttribute('data-expanded',compacting);
+  statusCanvas.toggleAttribute('data-file-prop', ['read','write','paint','compact'].includes(foreground?.name));
+  codeRain.hidden = foreground?.name !== 'command';
+  if (!summoning && summonRequest) hideSummon();
+  if (codeRain.hidden) releaseLayer(codeRain);
+  if (statusCanvas.hidden) {
     releaseLayer(statusCanvas);
     lastStaticFrame = null;
+    return;
   }
-  // 关闭动画反馈后使用静态姿势，只低频检查动作是否到期。
-  const delay = statusBusy && !still ? 33 : statusBusy || data.turns.length ? 250
-    : settings.statusSleep && !layout.mail ? Math.max(100, statusCycle.nextSleep - now) : Infinity;
-  if (Number.isFinite(delay)) statusTimer = setTimeout(syncStatus, delay);
+  const width = statusWidth();
+  const height = Math.min(EYE_ARTWORK.height, Math.ceil(layout.rect.height * Math.max(2, devicePixelRatio)));
+  if (summoning) drawSummon(frame.pose, now, width, still, weight);
+  if (still && frame.sweat != null) frame.sweatIntensity = statusCycle.sweatPeak;
+  const key = still ? [frame.pose?.name, frame.pose?.closed, frame.sweat != null, frame.sweatIntensity,
+    portraitArtwork, flip.value < 0, width, height, weight, magicRoom()] : null;
+  if (key && lastStaticFrame && key.every((value, index) => value === lastStaticFrame[index])) return;
+  lastStaticFrame = key;
+  if (!statusCanvas.hidden) {
+    const overlayWidth = compacting ? Math.round(width*SUMMON_WIDTH/1000) : width;
+    const overlayHeight = compacting ? Math.round(width*(889+SUMMON_TOP)/1000) : height;
+    if (statusCanvas.width !== overlayWidth || statusCanvas.height !== overlayHeight) {
+      statusCanvas.width = overlayWidth;
+      statusCanvas.height = overlayHeight;
+    }
+    if (!codeRain.hidden) {
+      if (codeRain.width !== width || codeRain.height !== height) {
+        codeRain.width = width;
+        codeRain.height = height;
+      }
+      paintCodeRain(codeRain,foreground,now,{portrait:portraitArtwork,still,strength:weight});
+    }
+    paintStatus(statusCanvas, summoning ? {...frame, pose:foreground} : frame, now, {
+      portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
+      clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
+      flipped: flip.value < 0, still, poseStrength:weight, drop,
+      width:layout.rect.width,
+      shade:compacting && statusClosed && !shade.hidden && !shade.hasAttribute('data-masked') ? shade : null,
+      compactRoom:compacting ? magicRoom() : undefined,
+    });
+  }
 }
 
 // 每个逻辑像素至少保留两份采样。高分屏按实际物理尺寸绘制，最多使用立绘原生分辨率。
 function statusWidth() {
   return Math.min(EYE_ARTWORK.width, Math.ceil(layout.rect.width * Math.max(2, devicePixelRatio)));
-}
-
-// 代码雨和前景一起淡出，汗珠维持原强度。未换装、翻转或改变层次时复用静止画面。
-function drawStatusLayers(frame, now, still, strength, poseStrength) {
-  const scale = Math.max(2, devicePixelRatio);
-  const width = statusWidth();
-  const height = Math.min(EYE_ARTWORK.height, Math.ceil(layout.rect.height * scale));
-  const flipped = flip.value < 0;
-  const command = frame.pose?.name === 'command';
-  const key = still ? [frame.pose?.name, frame.pose?.closed, frame.sweat != null, frame.sweatIntensity,
-    portraitArtwork, flipped, width, height, strength] : null;
-  if (key && lastStaticFrame && key.every((value, i) => value === lastStaticFrame[i])) return;
-  lastStaticFrame = key;
-  for (const canvas of [statusCanvas, codeRain]) {
-    if (canvas === codeRain && !command) {
-      releaseLayer(canvas);
-      continue;
-    }
-    if (canvas.hidden) canvas.hidden = false;
-    if (canvas.width !== width) canvas.width = width;
-    if (canvas.height !== height) canvas.height = height;
-  }
-  if (command) paintCodeRain(codeRain, frame.pose, now, { portrait: portraitArtwork, still, strength: poseStrength });
-  paintStatus(statusCanvas, frame, now, {
-    portrait: portraitArtwork, closed: portraitArtwork?.whiteBlink || prayerPortrait, hands: prayerHands.firstElementChild,
-    clean: portraitArtwork?.whiteBlinkClean, eyeAtlas: dragonFaces.atlas,
-    flipped, still, strength, poseStrength,
-  });
 }
 
 // 只有真实鼠标消息改变目标，原生输入状态仍只在命中变化时切换。
@@ -510,6 +562,7 @@ function clearPrayerTiming() {
 function stopPrayer() {
   if (prayerProgress === null) return;
   clearPrayerTiming();
+  cyclingPrayer = false;
   prayerProgress = null;
   followEyelids();
   fittedPrayer = undefined;
@@ -769,10 +822,8 @@ function selectDragonActions(assets, material) {
   dragonFaces.reset();
   dragonFaces = material === 'original' ? originalFaces : new DragonFaces(faceCanvas, assets);
   prayerEyes = assets.eyelids;
-  const { hands } = assets;
-  hands.alt = '';
-  hands.draggable = false;
-  prayerHands.replaceChildren(hands);
+  prayerHands.replaceChildren();
+  if (assets.ready) prayerHands.append(prayerHandLayer(assets.hands));
   prayerReady = assets.ready;
   prayerRow = prayerTone = undefined;
   activeDragonStyle = material;
@@ -810,7 +861,13 @@ async function loadPortrait(model, request) {
   assetLoading = request;
   try {
     const picture = await preparePortrait(model.asset, request);
+    // 材质准备完成后同时替换本体与小龙，不让旧请求重置飞行进度。
+    const art = props.name === 'bonk' ? await prepareBonk(picture.raw.dataset.artStyle) : null;
     if (assetLoading !== request) return;
+    if (props.name === 'bonk') {
+      if (art) props.art = art;
+      else stopProp();
+    }
     // 角色刚切换时，手动预览可能先于动作素材到达。只接续本次请求里最后一次有效预览。
     const pending = request.expression;
     const resume = pending && pending.sequence === expressionRequest;
@@ -819,9 +876,12 @@ async function loadPortrait(model, request) {
     configureEyes();
     paintCharacter();
     routeCursor(lastCursor);
-    // 发型、眼色和服装改变也可能替换眼睑图集，提交后立即重定位阴影。
-    if (request.styleChange) syncStatus();
-    syncShade();
+    if (request.styleChange) {
+      if (props.name === 'omurice' && !dragonFaces.canPlay('omurice')) void dragonFaces.prepare('omurice');
+      paintProp();
+      syncShade();
+      syncStatus();
+    }
     if (resume) void showExpression(pending.message);
   } catch {
     if (assetLoading === request) bridge.assetError();
@@ -840,19 +900,34 @@ function applyLayout(model) {
   if (model.asset !== layout?.asset || model.visible === false || document.hidden || model.praying
     || model.appearance?.settings?.expressionsEnabled === false) expressionRequest += 1;
   layout = model;
-  const frequency = model.appearance?.settings?.idleActionBlinks ?? DEFAULT_IDLE_BLINKS;
-  if (idleCycle.interval !== frequency) {
+  const settings = model.appearance?.settings ?? {};
+  const frequency = settings.idleActionBlinks ?? DEFAULT_IDLE_BLINKS;
+  const faceFrequency = settings.idleFaceBlinks ?? DEFAULT_IDLE_BLINKS;
+  if (idleCycle.interval !== frequency || faceCycle.interval !== faceFrequency) {
     clearTimeout(idlePauseTimer);
     idlePauseTimer = 0;
-    idleCycle.setFrequency(frequency);
+    if (idleCycle.interval !== frequency) idleCycle.setFrequency(frequency);
+    if (faceCycle.interval !== faceFrequency) faceCycle.setFrequency(faceFrequency);
   }
+  if (!canPreviewDragonFace() || model.appearance?.pack || settings.characterAsset) stopProp();
   if (model.visible === false || document.hidden) finishPointer(null, true);
   const request = portraitRequest(model);
-  if (!idleCycleEnabled() || paintedKey !== request.key) {
+  const changingStyle = request.outfit && model.asset === paintedAsset &&
+    request.outfit.id === portraitArtwork?.dataset.outfit && request.material !== activeDragonStyle;
+  if (!idleCycleEnabled() || (paintedKey !== request.key && !changingStyle)) {
     // 祈祷式编程可直接接过待机合掌，避免先放手再抬手。
-    if (model.praying && idleAction === 'prayer' && paintedKey === request.key) idleAction = null;
+    if (model.praying && paintedKey === request.key) cyclingPrayer = false;
     interruptIdleAction();
-    if (model.appearance?.settings?.idleActionCycle !== true || !request.outfit) idleCycle.restart();
+  }
+  if (!settings.idleActionCycle || !request.outfit) {
+    idleCycle.restart();
+    pendingProp=false;
+    stopCyclingPrayer();
+    if (props.name && !props.manual) stopProp();
+  }
+  if (!settings.idleFaceCycle || !request.outfit) {
+    faceCycle.restart();
+    stopIdleFace();
   }
   // 同步控制合掌光束和任务完成时的光晕动画。
   character.toggleAttribute('data-motion', motion);
@@ -954,6 +1029,7 @@ function beginPointer(event) {
   event.preventDefault();
   expressionRequest += 1;
   stopStatus();
+  stopProp();
   activePointer = event.pointerId;
   syncStatus();
   interruptIdleAction();
@@ -1002,75 +1078,210 @@ function finishPointer(event, cancelled, notify = true) {
 
 // 局部表情只对可见的内置龙娘开放，解码前后都检查当前角色和手势。
 function canPreviewDragonFace() {
-  return isDragonAsset(layout?.asset) && paintedAsset === layout.asset
+  const settings = layout?.appearance?.settings;
+  return isDragonAsset(layout?.asset) && !layout.appearance?.pack && !settings?.characterAsset &&
+    (!settings?.characterId || settings.characterId === 'dragon') && paintedAsset === layout.asset
     && layout.visible !== false && !document.hidden && !layout.praying && activePointer === null
     && layout.appearance?.settings?.expressionsEnabled !== false;
 }
 
-// 龙娘各套服饰共用待机动作。换装期间暂停计数，等对应立绘就绪后再继续。
+// 两个循环只共享自然眨眼事件。计数、顺序、开关和本轮是否让位相互独立。
 function idleCycleEnabled() {
   const settings = layout?.appearance?.settings;
   return !transientWork && !(layout?.mail?.count && settings?.actionWaiting === 'waiting')
-    && canPreviewDragonFace() && settings?.idleActionCycle === true && !layout.appearance.pack
+    && canPreviewDragonFace() && (settings?.idleActionCycle || settings?.idleFaceCycle) && !layout.appearance.pack
     && settings.motion !== false && settings.blinkEnabled !== false
     && stage.dataset.gesture !== 'dragging'
     && portraitArtwork?.dataset.outfit === dragonOutfit(settings.dragonOutfitId).id;
+}
+
+// 仅清理循环表情。手动表情与手持道具另有独立的生命周期。
+function stopIdleFace() {
+  if (!idleFace) return;
+  const action = idleFace;
+  idleFace = null;
+  expressionRequest++;
+  if (eyes.expressionName === action) {
+    eyes.cancelExpression();
+    eyes.paint();
+    eyes.paintBody();
+    eyes.scheduleBlink();
+  }
+}
+
+// 仅停止动作循环发起的合掌，不打断手动祈祷或祈祷式编程。
+function stopCyclingPrayer() {
+  if (!cyclingPrayer) return;
+  stopPrayer();
+  configureEyes();
 }
 
 // 取消待机等待或动作，保留下一项的序号。
 function interruptIdleAction(preserveCount = false) {
   clearTimeout(idlePauseTimer);
   idlePauseTimer = 0;
-  if (!preserveCount) idleCycle.resetInterval();
-  if (!idleAction) return;
-  const action = idleAction;
-  idleAction = null;
-  expressionRequest += 1;
-  if (action === 'prayer') {
+  if (!preserveCount) {
+    faceCycle.resetInterval();
+    idleCycle.resetInterval();
+  }
+  stopIdleFace();
+  stopCyclingPrayer();
+  if (props.name && !props.manual) stopProp();
+}
+
+// 结束读书立刻恢复通知；只有蛋包饭自己的默认眯眼需要一起收回。
+function stopProp() {
+  propRequest++;
+  clearTimeout(propTimer);
+  if (!props.name) return;
+  if (props.manual && props.name === 'read') bridge.reading?.(false);
+  const stunned = props.impact && eyes.expressionName === 'white-eyes';
+  props.stop();
+  if (stunned || eyes.expressionName === 'omurice') {
+    eyes.cancelExpression();
+    eyes.paint();
+    eyes.scheduleBlink();
+  }
+  eyes.setBlinkBlocked(coversNaturalBlink(statusCycle?.pose));
+  followEyelids();
+}
+
+// 道具沿用当前立绘尺寸和服饰。手部计时不依赖任务事件，也不阻塞自然眨眼。
+function paintProp() {
+  clearTimeout(propTimer);
+  if (!props.name) return;
+  const settings = layout.appearance.settings;
+  const wasHit = props.impact;
+  const active = props.paint({
+    rect:layout.rect, portrait:portraitArtwork, closed:portraitArtwork?.whiteBlink || prayerPortrait,
+    plate:dragonFaces.omurice, flipped:flip.value<0, still:settings.motion===false,
+    face:eyes.expressionStarted !== null || preparingFace !== null || prayerProgress !== null,
+  });
+  if (!active) {
+    stopProp();
+    syncStatus();
+    return;
+  }
+  // 只在撞击时接管眼区。切换画风会重建眼睛，沿原时间继续，不重新计时。
+  if (props.impact && (!wasHit || eyes.expressionName !== 'white-eyes')) {
+    if (!wasHit) {
+      stopIdleFace();
+      expressionRequest++;
+      eyes.cancelExpression();
+    }
+    eyes.showExpression('white-eyes',{source:'preview', started:props.started+BONK_HIT});
+  }
+  eyes.setBlinkBlocked(props.name === 'sleep' || props.impact || !!props.closure);
+  followEyelids();
+  propTimer = setTimeout(paintProp,33);
+}
+
+// 借用召唤的第三张立绘和已有白眼图集。资源缺失只跳过本次动作。
+async function prepareBonk(style) {
+  try {
+    if (!originalFaces.canPlay('white-eyes') && !await originalFaces.prepare('white-eyes')) return null;
+    return await summonArt(style);
+  } catch {
+    console.warn('小龙素材暂不可用');
+    return null;
+  }
+}
+
+// 先解码再接管，换角色、点击或另选动作都会使旧请求失效。
+async function startProp(name, manual, handoff) {
+  if (!canPreviewDragonFace() || layout.appearance.pack) return;
+  const sequence = ++propRequest;
+  const art = name === 'bonk' ? await prepareBonk(portraitArtwork.dataset.artStyle) : null;
+  if (name === 'bonk' && !art) return;
+  if (name === 'read') await prepareReadingFonts();
+  else if (name === 'omurice' && !dragonFaces.canPlay(name) && !await dragonFaces.prepare(name)) return;
+  if (sequence !== propRequest || !canPreviewDragonFace() || layout.appearance.pack) return;
+  if (!manual && (!pendingProp || idlePauseTimer !== handoff || performance.now() > idleDue + IDLE_GRACE_MS)) return;
+  if (!manual && (!idleCycleEnabled() || !layout.appearance.settings.idleActionCycle ||
+    statusCycle?.protectsFeedback || (statusBusy && !idleCanOverride()) || props.manual)) return;
+  stopProp();
+  if (prayerProgress !== null) {
     stopPrayer();
     configureEyes();
   }
-  else if (eyes.expressionName === action) {
-    eyes.cancelExpression();
-    eyes.paint();
-    eyes.paintBody();
+  // 等字体或分身加载时若有循环表情开始，接管动作时一并收回。
+  stopIdleFace();
+  // 手动点动作会恢复该动作的初始眼神。后续换表情只动脸，绝不倒回道具的时间轴。
+  if (manual || name === 'sleep' || name === 'prayer' || name === 'omurice') {
+    ++expressionRequest;
+    if (eyes.expressionStarted !== null) {
+      eyes.cancelExpression();
+      eyes.paint();
+      eyes.paintBody();
+      eyes.scheduleBlink();
+    }
   }
+  stopStatus(!manual);
+  if (name === 'prayer') {
+    // 原版合掌拥有专用的眼睑和手部图层，不再创建第二套道具或计时器。
+    showPrayer();
+    cyclingPrayer = !manual && prayerProgress !== null;
+    if (manual && statusCycle) statusTimer = setTimeout(syncStatus,250);
+    return;
+  }
+  props.start(name,manual,art);
+  if (manual && name === 'read') bridge.reading?.(true);
+  if (name === 'omurice')
+    eyes.showExpression(name,{source:manual?'preview':'idle'});
+  paintProp();
 }
 
-// 等换装和主动动作都结束后，待机循环才可接手。
-function canStartIdleAction() {
-  return idleCycleEnabled() && !assetLoading && preparingFace === null && prayerProgress === null
-    && eyes.blinkStarted === null && eyes.expressionStarted === null && dragonMotion.pokeStarted === null;
+// 只有真正轮到手持动作时才允许淡出工作道具；表情计时不触发淡出。
+function actionCanPlay() {
+  return layout.appearance.settings.idleActionCycle && !props.name && (!statusBusy || idleCanOverride());
 }
 
-// 自然眨眼完成后计数，等待期间有交互则放弃本轮。
+// 第一次解码盘面、字体或小龙时仍保持淡出。沿用本轮允许的延迟，超时后不再抢回画面。
+async function startIdleProp(name) {
+  const handoff = idlePauseTimer = setTimeout(release, Math.max(0, idleDue + IDLE_GRACE_MS - performance.now()));
+  // 仅清理本轮交接超时，避免清掉后续动作的等待。
+  function release() {
+    if (idlePauseTimer !== handoff) return;
+    clearTimeout(handoff);
+    idlePauseTimer = 0;
+    pendingProp = false;
+  }
+  try { await startProp(name, false, handoff); }
+  finally { release(); }
+}
+
+// 按自然眨眼分别推进表情与道具周期，结束停顿后再次检查是否让位。
 function onIdleBlink() {
-  if (!canStartIdleAction()) {
-    interruptIdleAction();
-    return;
-  }
-  if (idlePauseTimer) return;
-  idleAction = null;
-  const skip = statusBusy && !idleCanOverride();
-  if (!idleCycle.dueOnNextBlink || skip) {
-    idleCycle.afterBlink(skip);
-    return;
-  }
-  // 达到设定次数后先停顿，真正开始时才推进次序。
+  if (!idleCycleEnabled() || assetLoading || preparingFace || prayerProgress !== null ||
+    eyes.expressionStarted !== null || dragonMotion.pokeStarted !== null || idlePauseTimer) return;
+  idleFace = null;
+  const settings = layout.appearance.settings;
+  const faceDue = settings.idleFaceCycle && faceCycle.dueOnNextBlink;
+  const propDue = settings.idleActionCycle && !props.name && idleCycle.dueOnNextBlink;
+  if (settings.idleFaceCycle && !faceDue) faceCycle.afterBlink();
+  if (settings.idleActionCycle && !props.name && !propDue) idleCycle.afterBlink();
+  pendingProp = propDue && actionCanPlay();
+  if (propDue && !pendingProp) idleCycle.resetInterval();
+  if (!faceDue && !pendingProp) return;
   idleDue = performance.now() + IDLE_PAUSE_MS;
   idlePauseTimer = setTimeout(() => {
     idlePauseTimer = 0;
-    if (!canStartIdleAction() || performance.now() > idleDue + 500
-        || (statusBusy && !idleCanOverride())) {
-      idleCycle.resetInterval();
+    if (!idleCycleEnabled() || assetLoading || performance.now() > idleDue + IDLE_GRACE_MS ||
+        preparingFace || prayerProgress !== null || eyes.expressionStarted !== null || eyes.blinkStarted !== null) {
+      if (faceDue) faceCycle.resetInterval();
+      if (pendingProp) idleCycle.resetInterval();
       return;
     }
-    if (statusBusy) {
-      stopStatus(true);
-      statusTimer = setTimeout(syncStatus, 250);
+    const s = layout.appearance.settings;
+    const action = pendingProp && idleCycle.afterBlink(!actionCanPlay(),s.idleActionRandom);
+    const face = faceDue && faceCycle.afterBlink(!s.idleFaceCycle,s.idleFaceRandom,
+      name => !props.closure && !props.impact && statusCycle?.stoppedAt == null &&
+        acceptsFace(name,statusCycle?.pose,action || props.name));
+    if (action) void startIdleProp(action);
+    if (face) {
+      idleFace = face;
+      void showExpression({name:face,source:'idle'},true);
     }
-    idleAction = idleCycle.afterBlink();
-    if (idleAction) void showExpression({ name: idleAction, source: 'idle' }, true);
   }, IDLE_PAUSE_MS);
 }
 
@@ -1079,8 +1290,19 @@ async function showExpression(message, fromIdleCycle = false) {
   // 单桌宠汇总多个实例时，不让其中一组结束的庆祝覆盖其他组还在执行的任务。
   if (message?.name === 'celebrate' && message.source === 'task' &&
       (layout?.statusActivity?.turns?.length || layout?.mail?.count)) return;
+  const name = typeof message === 'string' ? message : message?.name;
+  const manual = message?.source === 'preview';
+  const tool = IDLE_ACTIONS.includes(name);
+  if (tool && !layout.appearance?.pack) {
+    if (manual || name === 'prayer') await startProp(name,true);
+    return;
+  }
+  if (props.name && !manual && !fromIdleCycle) {
+    if (props.manual && props.name === 'read') return;
+    stopProp();
+  }
   if (message === 'stopped') {
-    if (idleAction || idlePauseTimer) interruptIdleAction(true);
+    if (idleFace || idlePauseTimer || cyclingPrayer) interruptIdleAction(true);
     if (!statusCycle || !layout.appearance?.settings?.statusStopped || !canPreviewDragonFace()
       || preparingFace || assetLoading || prayerProgress !== null || eyes.expressionStarted !== null) return;
     const request = ++expressionRequest;
@@ -1092,7 +1314,12 @@ async function showExpression(message, fromIdleCycle = false) {
     syncStatus();
     return;
   }
-  if (!fromIdleCycle) {
+  // 主动换表情不打断状态动作。闭眼、开工和中止的特殊眼形先播完，不排队补播。
+  if (manual && !isWorkAction(name) && isDragonAsset(layout.asset) && !layout.appearance?.pack) {
+    if (prayerProgress !== null || props.impact || props.name === 'sleep' || coversNaturalBlink(statusCycle?.pose) || statusCycle?.stoppedAt != null) return;
+    stopIdleFace();
+    if (props.name === 'read') { props.skipClosure = true; paintProp(); }
+  } else if (!fromIdleCycle) {
     stopStatus();
     if (statusCycle) statusTimer = setTimeout(syncStatus, 250);
     interruptIdleAction();
@@ -1104,10 +1331,10 @@ async function showExpression(message, fromIdleCycle = false) {
     assetLoading.expression = { message, sequence: request };
     return;
   }
-  const name = typeof message === 'string' ? message : message?.name;
   if (layout.appearance?.pack) return packMotion.play(name);
   // 菜单手势与成功反馈复用状态画布和计时器，结束后恢复最新任务而非旧画面。
   if (isWorkAction(name)) {
+    stopProp();
     const automatic = message.source === 'task';
     if (!canPreviewDragonFace() || (automatic && name !== 'celebrate')) return;
     eyes.cancelExpression();
@@ -1123,16 +1350,13 @@ async function showExpression(message, fromIdleCycle = false) {
     portraitFace.play(name);
     return;
   }
-  if (name === 'prayer') {
-    showPrayer();
-    return;
-  }
   if (isDragonFace(name)) {
     if (!canPreviewDragonFace()) return;
     if (!dragonFaces.canPlay(name)) {
       preparingFace = request;
       try {
-        if (!(await dragonFaces.prepare(name)) || request !== expressionRequest || !canPreviewDragonFace()) return;
+        if (!(await dragonFaces.prepare(name)) || request !== expressionRequest || !canPreviewDragonFace()
+          || (fromIdleCycle && !acceptsFace(name,statusCycle?.pose,props.name))) return;
       } finally {
         if (preparingFace === request) preparingFace = null;
       }
@@ -1181,6 +1405,7 @@ async function start() {
   bridge.onCursor(routeCursor);
   // 主进程确认是轻戳后才让耳尖和发梢回弹，拖拽不会误触。
   bridge.onPoke(() => {
+    stopProp();
     stopStatus();
     if (statusCycle) statusTimer = setTimeout(syncStatus, 250);
     interruptIdleAction();
@@ -1222,7 +1447,8 @@ async function start() {
     event.preventDefault();
     // 右键菜单使用本次事件的屏幕坐标，不依赖透明窗口缓存的旧鼠标位置。
     if (isCharacterHit({ x: event.clientX, y: event.clientY })) {
-      interruptIdleAction();
+      // 打开菜单也可能只是为了换表情，正在播放的道具留到用户选择新动作时再切换。
+      if (!props.name) interruptIdleAction();
       configureEyes();
       bridge.menu(screenPoint(event));
     }
@@ -1233,6 +1459,7 @@ async function start() {
   window.addEventListener('pagehide', () => {
     clearTimeout(shadeExpiry);
     releaseShade();
+    stopProp();
     stopStatus();
     interruptIdleAction();
     expressionRequest += 1;

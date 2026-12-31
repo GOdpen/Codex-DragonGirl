@@ -1,14 +1,15 @@
 import { locale, t } from '../../shared/i18n.js';
 import { Menu, screen, app } from 'electron';
 import { CHARACTERS, characterByAsset } from '../../shared/characters.js';
-import { DRAGON_FACE_EXPRESSIONS } from '../../shared/expression.js';
 import { WORK_ACTIONS, isWorkAction } from '../../shared/work-actions.js';
+import { DRAGON_ACTIONS, DRAGON_FACE_EXPRESSIONS } from '../../shared/expression.js';
 import { pluginText } from '../../shared/plugins.js';
 // 动作菜单根据角色已有的表情与动作素材提供预览。
 const TASK_ACTIONS = [['companion.complete', 'happy'], ['companion.failure', 'sad']];
+// 同一菜单收纳手持道具与工作手势，不把手势加入待机循环。
+const DRAGON_MENU = [...DRAGON_ACTIONS, ...WORK_ACTIONS.map(name => ['companion.' + name, name])];
 const CHARACTER_ACTIONS = {
-  dragon: [['companion.glow', 'happy'], ['companion.cry', 'sad'], ['companion.pray', 'prayer'],
-    ...DRAGON_FACE_EXPRESSIONS, ...WORK_ACTIONS.map(name => ['companion.' + name, name])],
+  dragon: [['companion.glow', 'happy'], ['companion.cry', 'sad'], ...DRAGON_FACE_EXPRESSIONS.filter(([,name])=>name!=='omurice')],
   maro: [...TASK_ACTIONS, ['companion.brush-hair', 'hair']],
   kokkoro: TASK_ACTIONS,
   kanna: TASK_ACTIONS,
@@ -90,7 +91,7 @@ export function withMenus(Base) {
         },
         // 角色有可用动作且动态表情开启时，才启用手动预览。
         ...(portrait && !actions.length ? [] : [{
-          label: t('companion.actions'),
+          label: t(!portrait && characterId === 'dragon' ? 'companion.expressions' : 'companion.actions'),
           enabled: actions.length > 0 && this.appearance.settings?.expressionsEnabled !== false,
           submenu: actions.map(([label, name]) => ({
             label: name.startsWith('pack.') ? label : t(label),
@@ -102,6 +103,20 @@ export function withMenus(Base) {
             },
           })),
         }]),
+        // 仅内置龙娘能使用新增动作；下载角色保留自己注册的菜单。
+        ...(!portrait && characterId === 'dragon' && !this.appearance.pack ? [{
+          label: t('companion.actions'),
+          enabled: this.appearance.settings?.expressionsEnabled !== false,
+          submenu: DRAGON_MENU.map(([key,name]) => ({
+            enabled: !isWorkAction(name) || this.appearance.settings?.motion !== false,
+            label:t(key),
+            click: () => {
+              this.show();
+              if (this.bubbleKind === 'prayer' || this.prayerWave) this.hideBubble();
+              this.showExpression(name,{preview:true});
+            },
+          })),
+        }] : []),
         {
           label: t('companion.size'),
           submenu: [

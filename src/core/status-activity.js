@@ -69,6 +69,7 @@ export class StatusActivity {
   // 按事件时间处理同批的开始、快照、等待和结束。中途开启功能只建立用量基线。
   update(events, homes, now = Date.now(), visibleWaits = []) {
     // 同批扫描可能先读到答复、再读到本轮第一份活动。只在当前批次暂存这些边界。
+    const beforeBatch = this.sequence;
     const earlier = [...visibleWaits];
     this.completed.clear();
     for (const e of events.sort((a, b) => a.time - b.time)) {
@@ -106,8 +107,11 @@ export class StatusActivity {
       // 待答期间照常更新用量基线，但不让并行工具解除等待或在恢复时补播。
       if (!row.pending.size) {
         if (e.summon) row.summon = { id: ++this.sequence, turn: row.id, time: e.time };
-        if (e.actions?.length) {
-          row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions: e.actions };
+        if (e.actions?.length && now - e.time < 5000) {
+          // 同一主轮次在一次扫描中可能有多条工具记录。合并本批候选，交给桌宠按开关和冷却选择。
+          const actions = row.tool?.id > beforeBatch
+            ? [...new Set([...row.tool.actions, ...e.actions])] : e.actions;
+          row.tool = { id: ++this.sequence, turn: row.id, time: e.time, actions, latest:e.actions };
         }
       }
       if (e.usage) {
@@ -156,8 +160,8 @@ export function petStatus(snapshot, instance, separate, now = Date.now()) {
   return {
     turns: rows.map(({ id, since, output, started }) => ({ id, since, output, started })),
     level: loadLevel(rows.length, samples),
-    tool: rows.map(r => r.tool).filter(Boolean).sort((a, b) => b.time - a.time)[0] ?? null,
-    summon: rows.map(r => r.summon).filter(Boolean).sort((a, b) => b.id - a.id)[0] ?? null,
+    tool: rows.map(r => r.tool).filter(Boolean).sort((a, b) => b.time - a.time || b.id - a.id)[0] ?? null,
+    summon: rows.map(r => r.summon).filter(Boolean).sort((a,b)=>b.id-a.id)[0] ?? null,
     quota: statusQuota(instance, now),
   };
 }

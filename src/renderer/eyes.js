@@ -313,7 +313,7 @@ export class EyeTracker {
   }
 
   // 新事件替换上一种表情，同类事件续接亮度；隐藏、拖动和未准备好的素材不积压事件。
-  showExpression(name, { source } = {}) {
+  showExpression(name, { source, started } = {}) {
     const dragonFace = isDragonFace(name);
     if (!this.enabled || !this.expressionAllowed
       || (dragonFace ? !this.onFace : !['happy', 'sad'].includes(name))
@@ -333,7 +333,7 @@ export class EyeTracker {
       this.blinkTimer = 0;
     }
     this.expressionTime = 0;
-    this.expressionStarted = performance.now();
+    this.expressionStarted = started ?? performance.now();
     this.expressionName = name;
     this.dragonFace = dragonFace;
     this.expression = this.expressionFrame();

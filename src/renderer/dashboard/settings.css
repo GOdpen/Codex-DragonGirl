@@ -28,8 +28,8 @@
 .status-option .setting-copy p { line-height: 1.5; }
 #quota-circles-row { margin-top: 8px; }
 #idle-settings { margin-top: 10px; border-top: 1px solid var(--border-subtle); padding-top: 6px; }
-#idle-options { padding-left: 12px; border-left: 2px solid var(--border); }
-#idle-options .setting-control { width: min(55%, 175px); }
+#idle-options, #idle-face-options { padding-left: 12px; border-left: 2px solid var(--border); }
+#idle-options .setting-control, #idle-face-options .setting-control { width: min(55%, 175px); }
 .action-layout .action-preview { position: sticky; top: 10px; text-align: center; padding: 17px; }
 .action-preview-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 13px; }
 .action-preview-heading strong { display: inline-flex; align-items: center; gap: 8px; }

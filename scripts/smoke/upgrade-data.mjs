@@ -42,11 +42,14 @@ async function verify(expected, round) {
       statusTap: true, statusSuccess: true, statusFailure: true,
       // 旧用户保持经典触发与场景映射，不随版本升级自动开启新手势。
       actionPreset: 'classic', actionWink: 'wink', actionThink: 'think', actionCommand: 'command',
+      actionRead: 'read', actionWrite: 'write', actionCompact: 'compact', actionPaint: 'paint', actionSkill: 'skill',
       actionSearch: 'search', actionComputer: 'computer', actionWaiting: 'badge', actionSuccess: 'success',
+      idleFaceCycle: false, idleFaceBlinks: 3, idleFaceRandom: false, idleActionRandom: false,
       idleActionBlinks: 3, idleOverridesStatus: false,
-      statusSleep: false, statusWink: false, statusThink: false, statusStopped: false,
+      statusWink: true, statusThink: true, statusStopped: false, statusCooldown: true,
+      statusRead: true, statusWrite: true, statusCompact: false, statusPaint: true,
       statusSweat: false, statusCircles: false,
-      statusSearch: false, statusCommand: false, statusComputer: false, statusSummon: false,
+      statusSkill: false, statusSearch: true, statusCommand: true, statusComputer: true, statusSummon: false,
     });
     assert.deepEqual(await state.load(), expected.state);
     assert.deepEqual(ledger.db.prepare('SELECT * FROM events').all(), expected.events);

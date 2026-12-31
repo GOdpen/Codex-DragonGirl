@@ -2,12 +2,12 @@ import { normalizeArtStyle } from '../shared/art-styles.js';
 
 // 用已解码立绘的画风，素材加载失败时与角色一起退回原画。色板依次为描边、手部、命令描边、代码、亮色。
 const palettes = {
-  original: ['#453957', '#fff8f2', '#583984', '#ab78ff', '#fff2ac'],
-  pencil:   ['#674f62', '#fff3e2', '#75526d', '#b88bba', '#ffebaf'],
-  papercut: ['#473650', '#ffefe2', '#483362', '#ad83df', '#ffdc89'],
-  wool:     ['#796073', '#ffebd9', '#674966', '#c298df', '#ffe5ac'],
-  knit:     ['#66445f', '#feecda', '#654067', '#bf8edb', '#ffdda7'],
-  enamel:   ['#97602b', '#fff3e7', '#764c3d', '#bb8bff', '#ffe292'],
+  original: ['#453957', '#fbf0e5', '#583984', '#ab78ff', '#fff2ac'],
+  pencil:   ['#674f62', '#f8f2f0', '#75526d', '#b88bba', '#ffebaf'],
+  papercut: ['#473650', '#f7e5dc', '#483362', '#ad83df', '#ffdc89'],
+  wool:     ['#796073', '#eddbd0', '#674966', '#c298df', '#ffe5ac'],
+  knit:     ['#66445f', '#eddbd0', '#654067', '#bf8edb', '#ffdda7'],
+  enamel:   ['#97602b', '#f4dfd0', '#764c3d', '#bb8bff', '#ffe292'],
 };
 
 // 小块无缝纹理按画风生成一次。固定种子让纤维、笔触和亮点跟随道具移动，不在帧间闪烁。
@@ -113,11 +113,12 @@ export function statusBrush(c, portrait) {
       if (pattern && !detail && !glass) {
         c.save();
         const alpha = c.globalAlpha;
-        if (style==='pencil' || style==='wool') {
+        // 手部已经按脸颊取色，只保留浅纹理，避免织物底色把皮肤染暗。
+        if (fill!==cream && (style==='pencil' || style==='wool')) {
           c.fillStyle=style==='pencil'?'#ffe6b938':'#f0c7c640';
           c.fill(path);
         }
-        c.globalAlpha *= style==='wool' ? .32 : .52;
+        c.globalAlpha *= fill===cream ? .16 : style==='wool' ? .32 : .52;
         c.fillStyle=pattern;
         c.fill(path);
         c.globalAlpha = alpha;
@@ -180,7 +181,46 @@ export function statusBrush(c, portrait) {
     c.restore();
   }
 
-  const brush={style,ink,cream,text,code,light,shape,oval,gradient,star};
+  // 指尖朝左，掌心为原点。握柄、捧书和敲键共用各画风的脸部肤色和指缝。
+  function hand() {
+    shape('M-55 -14 C-59 -36 -30 -48 -4 -46 C27 -45 53 -28 54 0 Q57 34 20 43 '+
+      'Q-30 54 -43 31 Q-65 25 -55 7 Q-67 -4 -55 -14Z',cream,ink,10);
+    shape('M-50 -14 Q-39 -21 -23 -17 M-50 7 Q-39 1 -24 5 M-39 29 Q-32 24 -21 26',
+      null,'#ba7e7b',6);
+  }
+
+  const brush={style,ink,cream,text,code,light,shape,oval,gradient,star,hand};
   brushes.set(c,brush);
   return brush;
+}
+
+// 祈祷、祈祷式编程和敲命令共用合掌图层。只在素材切换时合成，沿用原袖口和抬手位置。
+const prayerLayers = new WeakMap();
+// 从原始手部素材生成可复用的合掌图层。
+export function prayerHandLayer(source) {
+  const cached = prayerLayers.get(source);
+  if (cached) return cached;
+  const layer = document.createElement('canvas');
+  layer.width = source.naturalWidth;
+  layer.height = source.naturalHeight;
+  layer.dataset.source = source.src;
+  const c = layer.getContext('2d');
+  c.drawImage(source,0,0);
+  // 掌心相贴，保留原图的手背和中缝。只在两侧斜边上各做两处浅弧，最大外移 4 像素。
+  for (const [top, height, amount] of [[994,28,4],[1022,30,3]]) {
+    for (let i=1; i<height; i++) {
+      const y = top+i;
+      const offset = amount*Math.sin(Math.PI*i/height)**2;
+      // 沿原画的斜边取样，内端固定，外端留出透明边距。
+      const inset = Math.round(10+(y-994)*.65);
+      for (const side of [-1,1]) {
+        const x = 668+side*inset;
+        const left = side<0 ? x-40 : x;
+        c.clearRect(left,y,40,1);
+        c.drawImage(source,left,y,40,1,side<0 ? left-offset*2 : left,y,40+offset*2,1);
+      }
+    }
+  }
+  prayerLayers.set(source,layer);
+  return layer;
 }

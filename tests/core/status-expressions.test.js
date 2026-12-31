@@ -20,16 +20,23 @@ const work = { level: 0, turns: [{ id:1, since:0, output:30 }] };
 const empty = { level: 0, turns: [] };
 const busy = { ...work, level:2, quota:{remaining:5} };
 
-// 旧偏好只保留原有反馈，新表情均需手动开启。
-test('升级后默认关闭，禁用原表情、换角色或自定义图片都不接管', () => {
-  assert.equal(statusEnabled(normalizeSettings()),false);
+// 无界面用例通过显式关闭其余动作，单独检验各项采集边界。
+const noneEnabled = Object.fromEntries(Object.keys(STATUS_DEFAULTS).map(key => [key, false]));
+// 默认动作不覆盖用户已保存的开关。
+
+test('常用工作动作默认开启，禁用原表情、换角色或自定义图片都不接管', () => {
+  assert.equal(statusEnabled(normalizeSettings()),true);
+  const fresh = normalizeSettings();
+  assert.deepEqual(Object.keys(STATUS_DEFAULTS).filter(key => fresh[key]).sort(),
+    ['statusWink','statusThink','statusSearch','statusCommand','statusRead','statusWrite','statusPaint','statusComputer'].sort());
+  assert.equal(statusEnabled(normalizeSettings(noneEnabled)),false);
   for (const key of ['statusTap','statusSuccess','statusFailure']) {
     assert.equal(normalizeSettings()[key],true);
     assert.equal(normalizeSettings({[key]:false})[key],false);
   }
-  assert.equal(Object.keys(STATUS_DEFAULTS).length,10);
-  assert.equal(normalizeSettings().statusWink,false);
-  assert.ok(statusEnabled(normalizeSettings({ statusSleep:true })));
+  assert.equal(Object.keys(STATUS_DEFAULTS).length,14);
+  assert.equal(normalizeSettings().statusWink,true);
+  assert.equal(statusEnabled(normalizeSettings({ ...noneEnabled, statusSleep:true })),false);
   assert.equal(statusEnabled(normalizeSettings({ statusSleep:true, expressionsEnabled:false })),false);
   assert.ok(statusEnabled(settings));
   for (const change of [{characterId:'kanna'},{characterAsset:'custom.png'},{expressionsEnabled:false}])
@@ -56,6 +63,25 @@ test('关闭完成或失败表情不取消任务通知和原音效类型', t => 
 });
 
 // 使用真实周窗口判断，不从五小时窗口推算。
+test('其余内置角色沿用基础开关，角色包和自定义图不受龙娘专属动作影响',t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout']});
+  const m = new Monitor(os.tmpdir(), {testMode:true});
+  m.instances=[{id:'test',name:'测试'}];
+  const records=[];
+  m.on('notice',n=>records.push(n.expression));
+  for(const id of ['maro','kanna','kokkoro','example.pixel-bot','custom']){
+    m.settings={...normalizeSettings(),characterId:id==='custom'?'dragon':id,
+      characterAsset:id==='custom'?'custom.png':'',statusSuccess:false,statusFailure:false,statusStopped:true};
+    for(const status of ['complete','error','cancelled']){
+      m.receiveTaskEvents([{home:'test',thread:id,turn:status+id,source:'主任务',status,interrupted:status==='cancelled'}]);
+      t.mock.timers.tick(2000);
+    }
+    // 其余内置角色保留原有三个独立分项，导入角色使用包自身反馈。
+    assert.deepEqual(records.splice(0), ['custom','example.pixel-bot'].includes(id)
+      ? ['happy','sad',null] : [null,null,null],id);
+  }
+});
+
 test('各套餐只读取 Codex 周额度，失效与缺项不当作耗尽', () => {
   const instance = { account:{planType:'plus'}, quota:{buckets:[
     {id:'extra',windows:[{minutes:300,remaining:4}]},
@@ -90,7 +116,9 @@ test('四轮并行或多次增量可触发高强度，单次巨量上下文只�
 test('按最近六十秒的非缓存增量分档，等待期间不把历史用量当成活跃任务', () => {
   const tracker = new StatusActivity(), homes = new Set(['a']);
   const turn = {home:'a',thread:'main',turn:'one'};
+  // 将同一批次的测试记录交给状态汇总器。
   const batch = events => events.map(e=>({...turn,...e}));
+  // 读取该批次的并行负载档位。
   const level = snapshot => petStatus(snapshot,{id:'a'},true).level;
   const usage = {input:22000,cached:16000,output:2000};
   const start = tracker.update(batch([{start:true,time:100},{activity:true,time:200,usage}]),homes,200);
@@ -222,7 +250,7 @@ test('主任务开始只眨一次单眼，同批工具在眨眼结束后接手�
 });
 
 test('召唤只接受本轮主任务创建成功的回执，忽略失败、重放、追加任务和等待',()=>{
-  assert.equal(activityMode(normalizeSettings({statusSummon:true})),'summon');
+  assert.equal(activityMode(normalizeSettings({...noneEnabled,statusSummon:true})),'summon');
   assert.equal(activityMode(settings),'tools+summon');
   const log=new SpawnActivity();
   const call={type:'function_call',namespace:'collaboration',name:'spawn_agent',call_id:'one'};
@@ -305,15 +333,15 @@ test('静态识别并行、重复及同会话辅助函数，忽略注释、字�
   assert.deepEqual(predictActions('const rx=/a/g; await tools.web__run({})',cache),['search']);
   assert.deepEqual(predictActions('await Promise.all([tools.exec_command(),tools.web__run(),tools.exec_command()])',cache),['command','search']);
   assert.deepEqual(predictActions('store("f","async () => tools.mcp__github__read()")',cache),[]);
-  assert.deepEqual(predictActions('await eval(load("f"))()',cache),['command']);
+  assert.deepEqual(predictActions('await eval(load("f"))()',cache),['read','command']);
   assert.deepEqual(predictActions('await eval(load("f"))()',new Map()),[]);
-  assert.deepEqual(predictActions('await tools.image_gen__imagegen();await tools.view_image()',cache),[]);
+  assert.deepEqual(predictActions('await tools.image_gen__imagegen();await tools.view_image()',cache),['paint']);
   assert.deepEqual(predictActions('/* tools.web__run() */',cache),[]);
   assert.deepEqual(predictActions('this is not JS',cache),[]);
 });
 
-test('放大镜仅用于网页搜索，本地检索在预判和完成时都归为命令', () => {
-  assert.equal(confirmedAction({type:'CommandExecution',parsed_cmd:[{type:'search'}]}),'command');
+test('放大镜仅用于网页搜索，本地检索归为读文件', () => {
+  assert.equal(confirmedAction({type:'CommandExecution',parsed_cmd:[{type:'search'}]}),'read');
   assert.equal(confirmedAction({type:'WebSearch'}),'search');
   assert.equal(confirmedAction({type:'Extension',kind:'web.search'}),'search');
   assert.equal(confirmedAction({type:'CommandExecution',parsed_cmd:{some:true}}),'command');
@@ -328,7 +356,9 @@ test('放大镜仅用于网页搜索，本地检索在预判和完成时都归�
 
 test('只开启网页搜索时，本地命令不显示也不抢占同批网页搜索的补播位置', () => {
   const tools=new ToolActivity(), enabled=new Set(['search']);
+  // 构造本轮工具发起事件。
   const begin=input=>({type:'response_item',payload:{type:'custom_tool_call',name:'exec',input}});
+  // 构造对应的完成回执。
   const end=item=>({type:'event_msg',payload:{type:'item_completed',started_at_ms:110,item}});
   const command={type:'CommandExecution',parsed_cmd:[{type:'search'}]};
   assert.deepEqual(tools.read(begin('await tools.exec_command({cmd:"rg needle ."})'),100,enabled),[]);
@@ -336,7 +366,7 @@ test('只开启网页搜索时，本地命令不显示也不抢占同批网页�
   assert.deepEqual(tools.read(end({type:'WebSearch'}),300,enabled),['search']);
   assert.deepEqual(tools.read(end({type:'WebSearch'}),400,enabled),[]);
   assert.deepEqual(new ToolActivity().read(end(command),200,enabled),[]);
-  assert.deepEqual(new ToolActivity().read(end(command),200),['command']);
+  assert.deepEqual(new ToolActivity().read(end(command),200),['read','command']);
   assert.deepEqual(tools.read(begin('await Promise.all([tools.exec_command(),tools.web__run()])'),500,enabled),['search']);
 });
 
@@ -355,26 +385,18 @@ test('完成记录按开始时间归组，只给没有候选的调用补播一�
   assert.deepEqual(tools.read(end(1200),7000),[]);
 });
 
-// 用虚拟时间核对瞌睡、唤醒和中断。
-test('睡眠可被任务、信封、手动打断，开关关闭后不补播', () => {
-  const s=new StatusCycle(0);
-  assert.equal(s.tick(599999,empty,settings).pose,null);
-  assert.equal(s.tick(600000,empty,settings).pose.name,'sleep');
-  assert.equal(s.tick(600100,empty,settings,true).pose,null);
-  assert.equal(s.tick(1200100,empty,settings).pose.name,'sleep');
-  assert.notEqual(s.tick(1200200,work,settings).pose?.name,'sleep');
-  s.interrupt(1200300);
-  assert.equal(s.tick(1800300,empty,{...settings,statusSleep:false}).pose,null);
-  const rest=new StatusCycle(0);
-  rest.tick(600000,empty,settings);
-  assert.equal(rest.tick(611999,empty,settings).pose.name,'sleep');
-  assert.equal(rest.tick(612000,empty,settings).pose,null);
+test('移除十分钟瞌睡计时，原开关不会激活任务线程或在空闲时自行播放', () => {
+  const cycle=new StatusCycle(0);
+  const legacy=normalizeSettings({...noneEnabled,statusSleep:true});
+  assert.equal(activityMode(legacy),false);
+  for(const time of [599999,600000,1200000,86400000])
+    assert.equal(cycle.tick(time,empty,settings).pose,null);
 });
 
 // 用可重复的抽样结果验证每轮独立选择姿势。
 test('思考开始时只选一次姿势，下一轮可以切换睁眼与闭眼', () => {
   for (const first of [.24,.25]) {
-    const draws=[first,0,.49-first,0];
+    const draws=[first,.49-first];
     const cycle=new StatusCycle(0,()=>draws.shift());
     const closed=first<.25;
     for (const time of [3000,4000,10999]) {
@@ -407,8 +429,8 @@ test('灵感只取转圈结束后同一轮首次新增输出，不被别的会�
 test('仅在表情接管眼区时暂停自然眨眼，汗珠不参与待机计数', () => {
   for (const name of ['sleep','wink','stopped']) assert.equal(coversNaturalBlink({name}),true,name);
   assert.equal(coversNaturalBlink(null),false);
-  for (const name of ['think','command']) assert.equal(coversNaturalBlink({name,closed:true}),true);
-  for (const name of ['think','command','idea','search','computer','summon'])
+  for (const name of ['think','command','compact']) assert.equal(coversNaturalBlink({name,closed:true}),true);
+  for (const name of ['think','command','compact','paint','idea','search','computer','summon'])
     assert.equal(coversNaturalBlink({name,closed:false}),false,name);
 });
 
@@ -426,13 +448,13 @@ test('普通思考不流汗，忙碌五秒后出汗，高负载持续越久汗�
   }
   assert.ok(high.tick(7500,busy,settings).sweatIntensity > medium.tick(7500,data,settings).sweatIntensity);
   assert.equal(high.tick(10000,busy,settings).sweat,null);
-  assert.equal(medium.tick(44999,data,settings).sweat,null);
-  assert.equal(medium.tick(45000,data,settings).sweat,45000);
-  assert.equal(high.tick(29999,busy,settings).sweat,null);
-  assert.equal(high.tick(30000,busy,settings).sweat,30000);
-  assert.equal(high.tick(32200,busy,settings).sweatIntensity,1);
-  assert.equal(high.tick(32300,busy,{...settings,statusSweat:false}).sweat,null);
-  assert.equal(high.tick(33000,empty,settings).sweat,null);
+  assert.equal(medium.tick(14999,data,settings).sweat,null);
+  assert.equal(medium.tick(15000,data,settings).sweat,15000);
+  assert.equal(high.tick(14999,busy,settings).sweat,null);
+  assert.equal(high.tick(15000,busy,settings).sweat,15000);
+  assert.equal(high.tick(17200,busy,settings).sweatIntensity,1);
+  assert.equal(high.tick(17300,busy,{...settings,statusSweat:false}).sweat,null);
+  assert.equal(high.tick(18000,empty,settings).sweat,null);
 });
 
 test('负载回落、任务切换和手动打断都不缩短两轮汗珠之间的休息时间', () => {
@@ -445,12 +467,12 @@ test('负载回落、任务切换和手动打断都不缩短两轮汗珠之间�
   const next={...busy,turns:[{id:2,since:9000}]};
   cycle.tick(9000,next,settings);
   assert.equal(cycle.tick(14000,next,settings).sweat,null);
-  assert.equal(cycle.tick(34999,next,settings).sweat,null);
-  assert.equal(cycle.tick(35000,next,settings).sweat,35000);
+  assert.equal(cycle.tick(14999,next,settings).sweat,null);
+  assert.equal(cycle.tick(15000,next,settings).sweat,15000);
 });
 
 test('汗珠与思考、灯泡、工具和召唤分身叠加，主动作切换不重置汗珠', () => {
-  for (const name of ['search','command','computer','summon','idea']) {
+  for (const name of ['compact','paint','search','read','write','skill','command','computer','summon','idea']) {
     const cycle=new StatusCycle(0,()=>0);
     cycle.tick(0,busy,settings);
     assert.equal(cycle.tick(3000,busy,settings).pose.name,'think');
@@ -473,25 +495,24 @@ test('汗珠与思考、灯泡、工具和召唤分身叠加，主动作切换�
 test('黑眼圈独立于临时表情，额度过期、恢复或无数据不显示', () => {
   for (const name of ['stopped','white-eyes','spiral-eyes','omurice'])
     assert.equal(masksQuotaShade(name),true);
-  for (const name of [null,'blink','happy','sad','heart','sweat','search','computer','think','sleep','prayer','command'])
+  for (const name of [null,'blink','happy','sad','heart','sweat','compact','paint','search','read','write','skill','computer','think','sleep','prayer','command'])
     assert.equal(masksQuotaShade(name),false);
   assert.deepEqual([100,50,30,15,5,0].map(remaining=>quotaDarkness({remaining},1)),[0,0,.4,.7,.9,1]);
   assert.equal(quotaDarkness({remaining:5,expires:50},50),0);
   assert.equal(quotaDarkness(null,50),0);
-  assert.equal(activityMode(normalizeSettings()),false);
+  assert.equal(activityMode(normalizeSettings()),'tools');
   for (const expressionsEnabled of [true,false]) {
-    const shadeOnly=normalizeSettings({expressionsEnabled,statusCircles:true});
+    const shadeOnly=normalizeSettings({...noneEnabled,expressionsEnabled,statusCircles:true});
     assert.equal(shadeEnabled(shadeOnly),true);
     assert.equal(statusEnabled(shadeOnly),false);
     assert.equal(activityMode(shadeOnly),false);
     assert.equal(shadeEnabled({...shadeOnly,characterId:'maro'}),false);
   }
-  assert.equal(activityMode(normalizeSettings({idleActionCycle:true})),false);
+  assert.equal(activityMode(normalizeSettings({...noneEnabled,idleActionCycle:true})),false);
   assert.equal(activityMode(normalizeSettings({statusComputer:true})),'tools');
 });
 
-// 关闭的候选不参与随机选取。
-test('动作候选去重抽取，关闭的分项不参与，手动接管后不重放', () => {
+test('同批动作按优先级选择，关闭的分项不参与，手动接管后不重放', () => {
   const s=new StatusCycle(0,()=>.6);
   const task={...work,tool:{time:100,id:1,actions:['command','command','search']}};
   assert.equal(s.tick(100,task,settings).pose.name,'search');
@@ -504,13 +525,13 @@ test('动作候选去重抽取，关闭的分项不参与，手动接管后不�
 // 新调用只延长结束时间，不重置开始时刻。
 test('抱电脑十秒，命令行和搜索六秒。同类新调用续时，重复快照不续时', () => {
   const flags = {...settings,statusThink:false};
-  for (const [name,duration] of Object.entries({computer:10000,command:6000,search:6000})) {
+  for (const [name,duration] of Object.entries({compact:6400,paint:6400,computer:10000,command:6000,search:6000})) {
     const cycle = new StatusCycle(0,()=>0);
     const first = {...work,tool:{id:1,time:0,actions:[name]}};
     assert.equal(cycle.tick(0,first,flags).pose.end,duration);
     assert.equal(cycle.tick(2000,first,flags).pose.end,duration);
     const time = duration-1000;
-    const next = {...work,tool:{id:2,time,actions:['search',name]}};
+    const next = {...work,tool:{id:2,time,actions:['command',name]}};
     const renewed = cycle.tick(time,next,flags).pose;
     assert.equal(renewed.name,name);
     assert.equal(renewed.start,0);
@@ -520,12 +541,13 @@ test('抱电脑十秒，命令行和搜索六秒。同类新调用续时，重�
   }
 });
 
-test('命令行每段独立抽取眼神，同类调用续时不重抽', () => {
-  for (const draw of [.249,.25]) {
+test('命令行和压缩上下文每段独立抽取眼神，同类调用续时不重抽', () => {
+  for (const name of ['command','compact']) for (const draw of [.249,.25]) {
     const flags={...settings,statusThink:false};
     let value=draw;
     const cycle=new StatusCycle(0,()=>value);
-    const command=time=>cycle.tick(time,{...work,tool:{id:time,time,actions:['command']}},flags).pose;
+    // 构造一个固定时刻的命令行事件。
+    const command=time=>cycle.tick(time,{...work,tool:{id:time,time,actions:[name]}},flags).pose;
     const first=command(1);
     assert.equal(first.closed,draw<.25);
     assert.equal(statusClosure(first,1000)>0,first.closed);
@@ -566,7 +588,7 @@ test('只关闭命令表情也会把新的工具选择发给任务线程', async
   await monitor.saveSettings(saved,{refreshUsage:false});
   const configs = messages.filter(m => m.type === 'configure');
   assert.equal(configs.length,1);
-  assert.deepEqual(configs[0].toolActions,['search','computer']);
+  assert.deepEqual(configs[0].toolActions,['compact','paint','search','read','write','skill','computer']);
 });
 
 test('实际任务线程发出匿名状态快照，关闭时清空，任务结果照常派发', async t => {
@@ -582,6 +604,7 @@ test('实际任务线程发出匿名状态快照，关闭时清空，任务结�
   await fs.writeFile(file,line('session_meta',{id:'secret-thread'})+line('event_msg',{type:'task_started',turn_id:'secret-turn'})
     +line('token_usage_record',{turn_id:'secret-turn',turn_token_usage:{input_tokens:17000,cached_input_tokens:3000,output_tokens:200}})
     +line('response_item',{type:'custom_tool_call',name:'exec',input:'await tools.exec_command({cmd:"secret"})'}));
+  // 等待下一个符合条件的工作线程结果。
   const next=()=>once(worker,'message',{signal:AbortSignal.timeout(6000)}).then(([m])=>m);
   const first=next();
   worker.postMessage(conf);
@@ -743,8 +766,10 @@ test('三端发行清单含离线工具分类器和许可证，可独立解析�
   const files = new Set();
   for (const extension of [null, '', '.exe']) {
     const entries = await releaseFiles(root, extension);
-    const needed = entries.filter(file => file === module || file.startsWith(path.join('node_modules', 'acorn') + path.sep));
-    assert.ok(needed.includes(module));
+    // 读取、写入和技能判断已经拆成独立模块，一起验证离线加载。
+    const dependencies = [module, ...['file-action.js', 'skill-activity.js'].map(name => path.join('src','core',name))];
+    const needed = entries.filter(file => dependencies.includes(file) || file.startsWith(path.join('node_modules', 'acorn') + path.sep));
+    for (const file of dependencies) assert.ok(needed.includes(file),file);
     assert.ok(needed.includes(path.join('node_modules', 'acorn', 'LICENSE')));
     if (files.size) assert.deepEqual(new Set(needed), files);
     for (const file of needed) files.add(file);
@@ -774,7 +799,7 @@ test('工具分项热切换并隔离其他角色、自定义图片和第三方�
     // 配合监控器的正常退出流程。
     async terminate() {},
   };
-  monitor.settings = normalizeSettings({ statusCommand: true, statusTap: false });
+  monitor.settings = normalizeSettings({ ...noneEnabled, statusCommand: true, statusTap: false });
   await monitor.saveSettings({ ...monitor.settings, statusCommand: false, statusSearch: true }, { refreshUsage: false });
   assert.deepEqual(messages.map(row => row.toolActions), [['search']]);
   assert.equal(basicExpressionEnabled(monitor.settings, 'tap'), false);
