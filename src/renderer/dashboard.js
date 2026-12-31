@@ -939,10 +939,12 @@ async function start() {
     saveGear: async ({ characterId, ...selection }) => {
       // 非龙娘角色的衣服用自己的换装指令，画风始终携带目标角色走共用装备指令。
       const command = selection.slotId === 'clothes' && { kanna: 'kanna-outfit', maro: 'maro-outfit' }[characterId];
-      state.settings = command
+      // 保存期间监控推送会替换整个 state。等回执到达再读取最新对象，避免写回旧快照。
+      const settings = command
         ? await call(command, selection.itemId)
         : await call('dragon-equipment', { ...selection, characterId });
-      return state.settings;
+      state.settings = settings;
+      return settings;
     },
     toast,
   });

@@ -17,7 +17,7 @@ import { Companion, companionAppearance } from './companion.js';
 import { ComposerOverlay } from './composer-overlay.js';
 import { followWindowFrame, followProcess } from '../shared/follow-window.js';
 import { clamp } from '../shared/geometry.js';
-import { recoverWindowRenderer } from './window-recovery.js';
+import { loadUntilClosed, recoverWindowRenderer } from './window-recovery.js';
 import { AccountTests } from '../core/account-tests.js';
 import { extractTestHtml } from '../shared/account-tests.js';
 import { ART_STYLE_KEYS } from '../shared/art-styles.js';
@@ -416,7 +416,7 @@ export class Dashboard {
     });
     // 主动关闭会中断导航，loadURL 可能在原生窗口发出 closed 之前就以 ERR_FAILED 结束。
     const inactive = () => !!this.closing || this.stopping || this.window !== window || window.isDestroyed();
-    this.opening = window.loadURL(DASHBOARD_URL).then(async () => {
+    this.opening = loadUntilClosed(window, DASHBOARD_URL).then(async () => {
       if (inactive()) return;
       recoverWindowRenderer(window, DASHBOARD_URL, inactive);
       window.show();

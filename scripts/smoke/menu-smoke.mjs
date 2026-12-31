@@ -80,8 +80,28 @@ async function openMenu() {
     const { rect } = await window.dragonGirl.bootstrap();
     return { x: rect.x + rect.width * 0.48, y: rect.y + rect.height * 0.72 };
   });
-  await page.mouse.click(point.x, point.y, { button: 'right' });
-  await until(async () => (await snapshot()).menuOpen, '右键没有打开原生菜单');
+  // Playwright 点击只移动页面内的指针。把同一个坐标送给 macOS 的命中轮询，避免系统指针仍在别处时窗口保持穿透。
+  if (process.platform === 'darwin') {
+    await application.evaluate(({ screen }, position) => {
+      globalThis.__menuCursor = screen.getCursorScreenPoint;
+      screen.getCursorScreenPoint = () => position;
+      globalThis.__dragonGirlTest.pollCursor(true);
+    }, { x: Math.round(bounds.x + point.x), y: Math.round(bounds.y + point.y) });
+  }
+  try {
+    if (process.platform === 'darwin') {
+      await page.mouse.move(point.x, point.y);
+      await until(async () => (await snapshot()).interactive, '右击前脸颊没有恢复原生鼠标输入');
+    }
+    await page.mouse.click(point.x, point.y, { button: 'right' });
+    await until(async () => (await snapshot()).menuOpen, '右键没有打开原生菜单');
+  } finally {
+    // 菜单出现后立即恢复真实轮询，让关闭后的穿透、焦点和位置断言仍覆盖系统行为。
+    if (process.platform === 'darwin') await application.evaluate(({ screen }) => {
+      screen.getCursorScreenPoint = globalThis.__menuCursor;
+      delete globalThis.__menuCursor;
+    });
+  }
 }
 
 // 菜单交给系统避让屏幕边缘，直接验证真正菜单窗口的完整尺寸与屏幕边界。
@@ -624,6 +644,8 @@ try {
   await page.waitForFunction(() => document.visibilityState === 'visible', null, { timeout: 10000 });
   await waitForNativeCharacter(true);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  // 重新连接已经显示的角色页，避免调试会话仍指向从托盘恢复前的隐藏页。
+  if (process.platform === 'darwin') await page.bringToFront();
   // 四角连续开关必须保持人物窗口与屏幕位置不变，尤其覆盖靠右时菜单向左展开的情况。
   for (const corner of [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }, { x: 1, y: 1 }]) {
     await application.evaluate((_, corner) => {
@@ -635,6 +657,7 @@ try {
     }, corner);
     const positioned = await snapshot();
     await waitForNativeCharacter(true);
+    console.log('从屏幕角落验收原生菜单', corner, positioned.bounds);
     await openMenu();
     await verifyNativeMenu(await snapshot());
     assert.deepEqual((await snapshot()).bounds, positioned.bounds, '角落菜单移动或缩放了人物窗口');

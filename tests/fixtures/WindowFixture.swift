@@ -166,6 +166,34 @@ func report(_ stage: String) {
     try! data.write(to: directory.appendingPathComponent("ready.json"), options: .atomic)
 }
 
+// 测试文件并不落盘，先解析已存在的父目录再比较文件名，避免 /var 与 /private/var 的别名差异。
+func isFixtureDestination(_ url: URL?) -> Bool {
+    guard let url, url.isFileURL, url.lastPathComponent == "fixture.mp4" else { return false }
+    return url.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path
+        == directory.resolvingSymlinksInPath().standardizedFileURL.path
+}
+
+// 系统文件面板可能在首帧后恢复上次目录。只在自建面板明确指向测试目录后确认，绝不操作其他路径。
+func confirmFixtureSave(_ picker: NSSavePanel, remaining: Int = 40) {
+    guard panel === picker, picker.isVisible else { report("save-panel-unavailable"); return }
+    let proposed = picker.directoryURL?.appendingPathComponent(picker.nameFieldStringValue)
+    guard isFixtureDestination(proposed) else {
+        guard remaining > 0 else { report("other-destination"); return }
+        if remaining == 40 {
+            picker.directoryURL = directory.resolvingSymlinksInPath()
+            picker.nameFieldStringValue = "fixture.mp4"
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            confirmFixtureSave(picker, remaining: remaining - 1)
+        }
+        return
+    }
+    // 只查找本进程的保存面板按钮，保留真实系统确认流程。
+    let windows = fixtureAttribute(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute) as? [AXUIElement] ?? []
+    guard let target = windows.first(where: { fixtureAttribute($0, kAXIdentifierAttribute) as? String == "save-panel" }),
+          pressSaveButton(in: target) else { report("save-button-unavailable"); return }
+}
+
 // 隔离测试通过临时目录下的指令控制自己的窗口，不自动操作其他应用。
 func execute(_ command: String) {
     switch command {
@@ -187,15 +215,13 @@ func execute(_ command: String) {
             options.addSubview(NSTextField(labelWithString: "视频导出选项"))
             picker.accessoryView = options
         }
+        picker.directoryURL = directory.resolvingSymlinksInPath()
         picker.nameFieldStringValue = "fixture.mp4"
-        picker.directoryURL = directory
         panel = picker
         // 只记录系统确认的临时视频路径，测试无需写出媒体文件。
         picker.begin { response in
-            let expected = directory.appendingPathComponent("fixture.mp4").resolvingSymlinksInPath().path
-            let destination = picker.url?.resolvingSymlinksInPath().path
             panel = nil
-            if response == .OK { report(destination == expected ? "saved-video" : "other-destination") }
+            if response == .OK { report(isFixtureDestination(picker.url) ? "saved-video" : "other-destination") }
             else { report("closed") }
         }
         var frame = videoPanelFrame
@@ -216,10 +242,8 @@ func execute(_ command: String) {
         otherChat = chat
     case "close-other-chat": otherChat?.orderOut(nil); otherChat = nil
     case "confirm-save":
-        // 只在当前测试进程的保存面板上操作，其他窗口无法接收确认动作。
-        let windows = fixtureAttribute(AXUIElementCreateApplication(getpid()), kAXWindowsAttribute) as? [AXUIElement] ?? []
-        guard let picker = windows.first(where: { fixtureAttribute($0, kAXIdentifierAttribute) as? String == "save-panel" }),
-              pressSaveButton(in: picker) else { report("save-button-unavailable"); return }
+        guard let panel else { report("save-panel-unavailable"); return }
+        confirmFixtureSave(panel)
     case "close": panel?.cancel(nil)
     case "move": window.setFrameOrigin(NSPoint(x: 260, y: 200)); report("moved")
     case "minimize": window.miniaturize(nil); report("minimized")

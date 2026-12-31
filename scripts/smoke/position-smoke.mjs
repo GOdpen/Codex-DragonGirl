@@ -148,18 +148,30 @@ async function verifyInterruptedOpen() {
   const result = await application.evaluate(async ({ BrowserWindow }) => {
     const { dashboard } = globalThis.__dragonGirlApp;
     const previous = dashboard.window;
+    // 将每个关闭和重开阶段单独限时，明确记录是哪一次原生事件或页面加载没有返回。
+    async function step(promise, phase) {
+      let timer;
+      try {
+        return await Promise.race([promise, new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error(phase + '超时，正在关闭 ' + !!dashboard.closing +
+            '，正在加载 ' + !!dashboard.opening + '，窗口已销毁 ' + !!dashboard.window?.isDestroyed())), 30000);
+        })]);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
     const closed = new Promise(resolve => previous.once('closed', resolve));
     previous.close();
-    await closed;
+    await step(closed, '关闭原管理窗口');
     const loading = dashboard.open();
     const first = dashboard.window;
     first.close();
-    await Promise.all([loading, dashboard.open(), dashboard.open()]);
+    await Promise.all([step(loading, '中断加载'), step(dashboard.open(), '首次重开'), step(dashboard.open(), '连续重开')]);
     const current = dashboard.window;
     const visible = current?.isVisible();
     current.once('close', event => event.preventDefault());
     current.close();
-    await dashboard.open();
+    await step(dashboard.open(), '取消关闭后复用窗口');
     return {
       closed: first.isDestroyed(), visible, reused: dashboard.window === current && current.isVisible(),
       count: BrowserWindow.getAllWindows().filter(win => win.webContents.getURL().endsWith('/dashboard.html')).length,
