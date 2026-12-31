@@ -417,3 +417,23 @@ test('选角浅弧左右留空隙，最外两人完全出屏，可见伙伴可�
     }
   }
 });
+
+// 无界面复现退镜时触控板的细小滚动。超出普通倍率时向内滚不应反向跳远，向外滚也只应退一小步。
+test('退镜中滚轮从当前倍率接管，不能被普通视角上限截断', () => {
+  for (const pixels of [-1, 1]) {
+    const { lens } = wheelView();
+    lens.portrait(new T.Vector3(0.5, 1.03, -0.3), 0.18, 0.29, 1.5);
+    for (let i = 0; i < 20; i++) lens.advance(i * 50);
+    lens.portrait(null);
+    lens.pullBack();
+    lens.advance(1000);
+    lens.advance(1050);
+    const start = lens.snapshot().zoom;
+    assert.ok(start > 5.41);
+    lens.wheelBy(pixels, 600, 400, 1050);
+    for (let i = 1; i <= 30; i++) lens.advance(1050 + 16 * i);
+    const expected = pixels < 0 ? start : start * Math.exp(-pixels * 0.0022);
+    assert.ok(Math.abs(lens.snapshot().zoom - expected) < 1e-7,
+      '滚动 ' + pixels + ' 时倍率从 ' + start + ' 跳到了 ' + lens.snapshot().zoom);
+  }
+});

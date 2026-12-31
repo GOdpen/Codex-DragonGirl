@@ -29,6 +29,7 @@ function coordinates(eyes, face) {
       if (part === 1) continue;
       const { start: first, end } = side[part];
       let anchor = first;
+      // 按反光所在的位置选择朝外收拢的固定点。
       const score = (i) => part === 2 ? uv.getY(i) - uv.getX(i) : -uv.getY(i);
       for (let i = first; i < end; i++) if (score(i) > score(anchor)) anchor = i;
       const z = pos.getZ(anchor) + daily.getZ(anchor);
@@ -129,6 +130,7 @@ function layer(eyes, face) {
   material.userData.expression = value;
   material.userData.heartAge = { value: 0 };
   material.defaultAttributeValues = { reflectionDelta: [0, 0, 0] };
+  // 保留原有材质流程，在顶点和颜色阶段叠加互动眼神。
   material.onBeforeCompile = (shader) => {
     shader.uniforms.expression = { value };
     shader.uniforms.heartAge = material.userData.heartAge;
@@ -155,6 +157,7 @@ function layer(eyes, face) {
   return value;
 }
 
+// 只为龙娘绑定星光和爱心，眨眼时按睁眼程度淡出。
 export function specialEyes(actor) {
   if (actor.object?.name !== 'DragonGirlActor') return;
   const eyes = actor.model.getObjectByName('Eyes'), face = actor.model.getObjectByName('Face');

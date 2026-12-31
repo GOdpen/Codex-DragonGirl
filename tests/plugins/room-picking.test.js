@@ -27,6 +27,7 @@ function compare(meshes, ray) {
       delete mesh.getVertexPosition;
     }
   }
+  // 按距离取射线上最近的交点。
   const nearest = (hits) => hits.sort((a, b) => a.distance - b.distance)[0];
   const a = nearest(original), b = nearest(fast);
   assert.equal(a?.object.name, b?.object.name);
@@ -125,6 +126,24 @@ test('合批遮挡与 Three 一致，覆盖正背面、非等比缩放、无索�
   } finally {
     grid.dispose();
     flat.dispose();
+    material.dispose();
+  }
+});
+
+// 无界面模拟同一家具网格原地改动顶点，新的遮挡应立即生效。
+test('大网格更新顶点后同时刷新遮挡分区和外层包围球', () => {
+  const grid = new T.PlaneGeometry(3, 3, 40, 24);
+  const material = new T.MeshBasicMaterial();
+  const mesh = new T.Mesh(grid, material);
+  const ray = new T.Raycaster(new T.Vector3(10, 0, 1), new T.Vector3(0, 0, -1));
+  try {
+    assert.equal(surfaceBlocks(mesh, ray, 2), false);
+    const pos = grid.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setX(i, pos.getX(i) + 10);
+    pos.needsUpdate = true;
+    assert.equal(surfaceBlocks(mesh, ray, 2), true);
+  } finally {
+    grid.dispose();
     material.dispose();
   }
 });

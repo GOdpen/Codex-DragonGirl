@@ -15,6 +15,7 @@ export async function checkFollow({ page, ready, saved }) {
     window.requestAnimationFrame = (callback) => request((at) => callback(at + window.elapsed));
     performance.now = () => now() + window.elapsed;
   });
+  // 只推进测试页的前台时钟，等待相机完成两次调度。
   async function jump(ms = 0) {
     await page.evaluate(async (ms) => {
       window.elapsed += ms;
@@ -33,12 +34,15 @@ export async function checkFollow({ page, ready, saved }) {
     sessionStorage.setItem('save', JSON.stringify(snapshot));
     sessionStorage.setItem('settings', JSON.stringify({ interactionEnabled: false }));
   }, { version: STORE_VERSION, layout, clock: { mode: 'custom', period: 'day' }, life: sim.snapshot() });
+  // 用无头页面实际按钮打开跟随列表。
   const open = () => page.click('#follow');
   const options = page.locator('#follow-menu [data-follow-id]');
+  // 同时核对当前跟随者、手动模式和定位按钮状态。
   async function target(id, tracking = true) {
     await page.waitForSelector('#follow[data-target="' + id + '"][data-tracking="' + tracking + '"]');
     assert.equal(await page.getAttribute('#locate', 'aria-pressed'), String(id === hero && tracking));
   }
+  // 选择指定角色并确认菜单关闭后相机接手。
   async function select(id) {
     await open();
     await page.click('[data-follow-id="' + id + '"]');

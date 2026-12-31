@@ -4,11 +4,13 @@ import { friendName } from './roster.js';
 export function followMenu($, locale, life, select, resetInput) {
   const trigger = $('follow'), dialog = $('follow-menu'), list = dialog.querySelector('[role="menu"]');
   let previous;
+  // 按触发按钮的屏幕位置布置菜单，给窄窗口两侧预留空间。
   function position() {
     const rect = trigger.getBoundingClientRect();
     dialog.style.setProperty('--menu-top', rect.bottom + 5 + 'px');
     dialog.style.setProperty('--menu-right', Math.max(8, Math.min(innerWidth - 194, innerWidth - rect.right)) + 'px');
   }
+  // 关闭模态菜单并释放窗口监听，从头计算前台闲置时间。
   function close() {
     if (!dialog.open) return;
     dialog.close();
@@ -16,6 +18,7 @@ export function followMenu($, locale, life, select, resetInput) {
     window.removeEventListener('resize', position);
     resetInput();
   }
+  // 仅在名单或目标变化时重建按钮，原选项仍在时保留键盘焦点。
   function update() {
     const ids = life.followCandidates();
     const current = life.followTarget;
@@ -29,6 +32,7 @@ export function followMenu($, locale, life, select, resetInput) {
       item.setAttribute('role', 'menuitemradio');
       item.setAttribute('aria-checked', String(id === current));
       item.textContent = friendName(id, locale);
+      // 点击时重新检查人物资格，避免选中刚刚离开的访客。
       item.onclick = () => {
         if (select(id)) close();
         else update();
@@ -40,6 +44,7 @@ export function followMenu($, locale, life, select, resetInput) {
       (keep ?? list.querySelector('[aria-checked="true"]') ?? list.firstElementChild)?.focus();
     }
   }
+  // 展开前刷新候选人并把焦点交给当前目标。
   trigger.onclick = () => {
     if (dialog.open) return close();
     resetInput();
@@ -50,6 +55,7 @@ export function followMenu($, locale, life, select, resetInput) {
     dialog.showModal();
     list.querySelector('[aria-checked="true"]')?.focus();
   };
+  // 按 Esc 只收起菜单，保留当前场景。
   dialog.oncancel = (e) => {
     e.preventDefault();
     close();
@@ -58,6 +64,7 @@ export function followMenu($, locale, life, select, resetInput) {
   dialog.onclick = (e) => {
     if (e.target === dialog) close();
   };
+  // 菜单方向键循环选择，阻止同一按键移动场景镜头。
   dialog.onkeydown = (e) => {
     e.stopPropagation();
     const options = Array.from(list.children);

@@ -171,12 +171,14 @@ function follow(value) {
   showFollow();
   life?.following(value);
 }
+// 让定位按钮和跟随菜单始终使用同一目标与跟随状态。
 function showFollow() {
   const id = life?.followTarget ?? hero;
   $('locate').setAttribute('aria-pressed', String(following && id === hero));
   $('follow').dataset.target = id;
   $('follow').dataset.tracking = String(following);
 }
+// 先释放失效的跟随目标，待相机可操作时再交还龙娘。
 function onFollowLost() {
   lostTarget = true;
   following = false;
@@ -337,6 +339,7 @@ function stopWheel() {
   wheels.cancel();
   scene.active.lens.cancelWheel();
 }
+// 撤销当前手势，自动换层时可以保留闲置起点。
 function cancel(keepIdle = false) {
   cancelHover();
   stopWheel();
@@ -378,6 +381,7 @@ function cancelHover() {
   if (hoverFrame) cancelAnimationFrame(hoverFrame);
   hoverFrame = 0;
 }
+// 只处理当前可见场景最近一次的悬停位置。
 function showHover() {
   hoverFrame = 0;
   if (!disposed && mounted && !drag && !trip && !unavailable && visible && !document.hidden && !ui.open)
@@ -523,6 +527,7 @@ function revealVilla() {
     travel.villa(scene.villaLevel());
   }
 }
+// 再次确认所选人物仍在场，再退出近景并定位。
 function selectFollow(id, normal = true) {
   if (!life || trip || unavailable || !mounted) return false;
   const changed = life.followTarget !== id || lostTarget;

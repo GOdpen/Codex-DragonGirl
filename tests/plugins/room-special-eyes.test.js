@@ -8,20 +8,24 @@ import { eyeSurfaces } from '../../plugins/room/view/life/daily-eyes.js';
 import { createController, interactionContext } from '../../plugins/room/view/interaction/controller.js';
 import { actorGestures } from '../../plugins/room/view/interaction/input.js';
 
+// 创建独立的角色回应与手势环境。
 function setup(id = hero, place = 'home', site) {
   const p = { id, mode: 'idle', x: 0, z: 0, yaw: 0 };
   const state = { place, party: [p] };
   const ctx = interactionContext({ id, p, place, state, site });
   const control = createController(), gestures = actorGestures();
   const hit = { id, part: 'head', width: 100 };
+  // 发送一次完整点击并记录连点次数。
   function tap(now) {
     gestures.begin(hit, 0, 0, now - 10, false);
     return control.accept(gestures.release(0, 0, now, () => hit).intent, ctx);
   }
+  // 用头部拖动触发抚摸手势。
   function stroke(now) {
     gestures.begin(hit, 0, 0, now - 10, false);
     return control.accept(gestures.move(10, 0, 10, now).intent, ctx);
   }
+  // 只读取指定时刻的眼神强度。
   const eyes = (now) => control.sample(id, now, ctx)?.specialEyes;
   return { control, ctx, tap, stroke, eyes };
 }
@@ -167,6 +171,7 @@ test('主线程和后台模型共用原曲面，满星微睁、爱心微弯，�
     const { Daily, Wonder, Crescent, Blink } = eyes.morphTargetDictionary;
     const w = eyes.morphTargetInfluences, material = eyes.material, signal = material.userData.expression;
     const { control, tap, stroke, ctx } = setup();
+    // 对同一角色按给定时间取样。
     const sample = (now) => control.sample(hero, now, ctx);
     let disposed = 0;
     material.addEventListener('dispose', () => disposed++);

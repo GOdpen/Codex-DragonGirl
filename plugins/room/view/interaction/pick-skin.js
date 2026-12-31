@@ -5,6 +5,7 @@ import * as T from '../vendor/three.module.min.js';
 const partitions = new WeakMap();
 const batchSize = 96 * 3;
 
+// 逐段统计影响顶点的骨骼和形变范围，供精测前筛选。
 export function skinBounds(g) {
   const { position, skinIndex, skinWeight } = g.attributes;
   const index = g.index.array, shapes = g.morphAttributes.position ?? [];
@@ -44,6 +45,7 @@ export function skinBounds(g) {
   return new Float32Array(rows);
 }
 
+// 按几何对象共享静态数据，模型释放后索引跟随回收。
 export function indexSkin(g, batches = skinBounds(g)) {
   partitions.set(g, batches);
   return batches;
@@ -60,6 +62,7 @@ export function preparePicking(model) {
 // 同一条射线内，多个三角形共用的顶点只做一次精确蒙皮。暂存空间按最大单件增长。
 const vertices = [], stamps = [];
 let serial = 0;
+// 仅在本次射线检测中复用同一顶点的蒙皮结果。
 function vertex(mesh, i) {
   if (stamps[i] !== serial) {
     stamps[i] = serial;

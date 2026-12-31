@@ -10,10 +10,12 @@ import { poseActor } from '../../plugins/room/view/life/poses.js';
 import { person } from '../../plugins/room/view/life/movement.js';
 import { homeStart } from '../../plugins/room/view/life/home.js';
 
+// 由形变名称查找对应的顶点通道。
 function shape(mesh, name) {
   return mesh.geometry.morphAttributes.position[mesh.morphTargetDictionary[name]];
 }
 
+// 确认日常表情只改变指定眉眼区域。
 function checkFace(face, eyes, id) {
   const ranges = face.userData.skinMap, brow = shape(face, 'Relax');
   const allowed = new Set();
@@ -38,6 +40,7 @@ function checkFace(face, eyes, id) {
   }
 }
 
+// 检查闭眼睫毛粗细及工作线程传输一致性。
 function checkLashes(eyes, before, restored, id) {
   const pos = eyes.geometry.attributes.position, blink = shape(eyes, 'Blink');
   const smile = shape(restored, 'Crescent'), surfaces = eyeSurfaces(eyes.geometry);
@@ -58,6 +61,7 @@ function checkLashes(eyes, before, restored, id) {
         assert.equal(blink.getX(i), before.getX(i));
         assert.equal(blink.getZ(i), before.getZ(i));
       }
+      // 读取同一截面上的睫毛轮廓。
       const line = (shape) => {
         const y = indices.map((i) => pos.getY(i) + (shape?.getY(i) ?? 0));
         const lo = Math.min(...y), hi = Math.max(...y);

@@ -9,6 +9,7 @@ import * as T from '../../plugins/room/view/vendor/three.module.min.js';
 
 const html = await fs.readFile(new URL('../../plugins/room/view/index.html', import.meta.url), 'utf8');
 
+// 只取图鉴对话框，避开它之前的跟随菜单。
 function profileDialog() {
   const start = html.indexOf('<dialog id="profiles"');
   assert.ok(start >= 0, '缺少人物图鉴对话框');

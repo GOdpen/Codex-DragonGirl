@@ -12,6 +12,7 @@ export function addShape(mesh, name, form) {
   return mesh.morphTargetDictionary[name];
 }
 
+// 为每个原始顶点分配一组三维相对位移。
 function shape(pos) {
   return new T.BufferAttribute(new Float32Array(pos.count * 3), 3);
 }
@@ -29,6 +30,7 @@ function measure(pos, start, end, sign) {
   }
   if (!(outer > inner && top > bottom)) return;
   const width = outer - inner, height = top - bottom;
+  // 用笔锋附近上下边界的中点估计端点高度。
   function endpoint(x) {
     let low = top, high = bottom;
     for (let i = start; i < end; i++) {

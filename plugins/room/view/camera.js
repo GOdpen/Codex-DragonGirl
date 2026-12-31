@@ -249,16 +249,19 @@ export function orbitCamera(canvas, redraw, area = null) {
   function pullBack() {
     fly({ target: target.clone(), yaw, pitch, zoom: Math.min(zoom, limitZoom(normalZoom)) }, 485);
   }
-  // 连续按加减时在上一次目标焦距上累积，立即从当前可见镜头改向。
+  // 退镜途中倍率可能暂时高于常规上限。接管时允许逐步缩小，禁止因上限突然跳远或继续放大。
+  function manualZoom(scale) {
+    return Math.max(limitZoom(scale), Math.min(zoom, scale));
+  }
+  // 连续按加减时沿用上次缩放目标，超出常规范围时从眼前画面接管。
   function zoomBy(factor) {
-    const base = goal ?? { yaw, pitch, zoom, target };
-    fly({ ...base, target: base.target.clone(), zoom: limitZoom(base.zoom * factor) }, 265);
+    const base = goal && zoom <= limitZoom(Infinity) ? goal : { yaw, pitch, zoom, target };
+    fly({ ...base, target: base.target.clone(), zoom: manualZoom(base.zoom * factor) }, 265);
   }
   // 在同一帧的下一次取点之前，同步倍率和锚点补偿后的最终矩阵。
   function applyZoom(scale, x, y) {
     const at = level && Number.isFinite(x) ? point(x, y) : null;
-    // 退镜途中重新滚动或双指缩放时，允许从当前倍率逐步回到普通范围。
-    zoom = Math.max(limitZoom(scale), Math.min(zoom, scale));
+    zoom = manualZoom(scale);
     update();
     if (at) {
       const to = point(x, y);
@@ -292,7 +295,7 @@ export function orbitCamera(canvas, redraw, area = null) {
       if (pixels > 0 && Math.exp(log) < portraitLimit * (0.66 / 1.5)) return false;
       x = y = undefined;
     }
-    log = Math.log(limitZoom(Math.exp(log)));
+    log = Math.log(manualZoom(Math.exp(log)));
     const at = rolling?.at ?? now;
     interrupt();
     if (reducedMotion()) applyZoom(Math.exp(log), x, y);

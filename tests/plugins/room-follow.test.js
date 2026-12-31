@@ -10,6 +10,7 @@ import { residents } from '../../plugins/room/view/life/residents.js';
 import { person } from '../../plugins/room/view/life/movement.js';
 import { point } from '../../plugins/room/view/life/routes.js';
 
+// 固定营业日期以覆盖上下班边界。
 const at = (h, m = 0, s = 0) => new Date(2026, 5, 1, h, m, s).getTime();
 const layout = defaults(), guest = neighbors[0];
 
@@ -102,6 +103,7 @@ function view(t, now, setup) {
   const seed = simulation(layout, null, { now, seed: 17, excursions });
   setup?.(seed.state);
   const calls = [], lost = [];
+  // 最小视图替身只接收居民模块的更新。
   const node = () => ({ append() {}, setAttribute() {}, remove() {} });
   const layer = { ...node(), ownerDocument: { createElement: node, createElementNS: node } };
   const scene = {

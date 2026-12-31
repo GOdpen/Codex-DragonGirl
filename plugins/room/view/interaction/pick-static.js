@@ -10,10 +10,19 @@ const matrix = new T.Matrix4(), box = new T.Box3(), point = new T.Vector3();
 const surfaces = new WeakMap(), step = 3 * 128;
 const local = new T.Ray(), a = new T.Vector3(), b = new T.Vector3(), c = new T.Vector3();
 const sphere = new T.Sphere();
-function chunks(g, pos, index, count) {
+// 顶点或索引改动时使整层缓存失效。外层包围球必须先刷新，否则射线可能提前被旧范围排除。
+function surfaceIndex(g, pos, index) {
   const saved = surfaces.get(g);
   if (saved && saved.pos === pos && saved.index === index &&
-      saved.vertices === pos.version && saved.indices === index?.version) return saved.groups;
+      saved.vertices === pos.version && saved.indices === index?.version && g.boundingSphere) return saved;
+  g.computeBoundingSphere();
+  const entry = { pos, index, vertices: pos.version, indices: index?.version, groups: null };
+  surfaces.set(g, entry);
+  return entry;
+}
+
+// 射线穿过外层包围球后才为该批网格划分局部区域。
+function chunks(pos, index, count) {
   const groups = [];
   for (let start = 0; start < count; start += step) {
     const bounds = new T.Box3(), end = Math.min(start + step, count);
@@ -21,21 +30,21 @@ function chunks(g, pos, index, count) {
       bounds.expandByPoint(point.fromBufferAttribute(pos, index ? index.getX(i) : i));
     groups.push(bounds);
   }
-  surfaces.set(g, { pos, index, vertices: pos.version, indices: index?.version, groups });
   return groups;
 }
 
+// 按实际材质朝向和遮挡距离精测命中的静态分区。
 export function surfaceBlocks(mesh, ray, distance) {
   const g = mesh.geometry, pos = g.attributes.position, index = g.index;
   const count = index?.count ?? pos?.count;
   if (!count || count < 3000 || mesh.raycast !== T.Mesh.prototype.raycast ||
       Array.isArray(mesh.material) || g.morphAttributes.position?.length ||
       pos.usage !== T.StaticDrawUsage || g.drawRange.start !== 0 || g.drawRange.count < count) return;
-  if (!g.boundingSphere) g.computeBoundingSphere();
+  const entry = surfaceIndex(g, pos, index);
   sphere.copy(g.boundingSphere).applyMatrix4(mesh.matrixWorld);
   if (!ray.ray.intersectsSphere(sphere) ||
       ray.ray.origin.distanceToSquared(sphere.center) > (distance + sphere.radius) ** 2) return false;
-  const groups = chunks(g, pos, index, count);
+  const groups = entry.groups ??= chunks(pos, index, count);
   local.copy(ray.ray).applyMatrix4(matrix.copy(mesh.matrixWorld).invert());
   const side = mesh.material.side;
   for (let k = 0; k < groups.length; k++) {
@@ -55,6 +64,7 @@ export function surfaceBlocks(mesh, ray, distance) {
   return false;
 }
 
+// 静态实例按组缓存局部边界，避免每次拾取扫描整座街区。
 export function indexScenery(mesh) {
   const { geometry, instanceMatrix, count } = mesh;
   if (!geometry.boundingBox) geometry.computeBoundingBox();
