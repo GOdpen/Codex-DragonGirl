@@ -1684,11 +1684,28 @@ export async function camera(ctx) {
   );
   await page.click('#map');
   await arrived('map');
-  const beforeMap = await page.locator('[data-destination=home]').boundingBox();
+  const homePin = page.locator('[data-destination=home]');
+  const beforeMap = await homePin.boundingBox();
+  // 记录真实按键期间送达的帧数。松键还会结算最后一段移动，地标的投影在下一帧才更新。
+  await page.evaluate(() => {
+    window.mapInputFrames = 0;
+    // 只在按键生效期间计数，不改变相机和时钟。
+    function measure() {
+      if (window.mapInputFinished) return;
+      window.mapInputFrames++;
+      requestAnimationFrame(measure);
+    }
+    document.addEventListener('keydown', () => requestAnimationFrame(measure), { once: true });
+    document.addEventListener('keyup', () => { window.mapInputFinished = true; }, { once: true });
+  });
   await page.keyboard.down('w');
   await page.waitForTimeout(300);
   await page.keyboard.up('w');
-  const afterMap = await page.locator('[data-destination=home]').boundingBox();
+  const atRelease = await homePin.boundingBox();
+  const frames = await page.evaluate(() => new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.mapInputFrames)))));
+  const afterMap = await homePin.boundingBox();
+  console.log('地图平移帧数及地标纵坐标', { frames, start: beforeMap.y, release: atRelease.y, end: afterMap.y });
   assert.ok(afterMap.y > beforeMap.y + 20);
   assert.equal(await tracking(), 'false');
   await page.click('#home');

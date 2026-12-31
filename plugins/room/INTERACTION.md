@@ -67,6 +67,8 @@ npm.cmd run test:room:headless -- interaction
 npm.cmd run test:room:headless -- camera
 ```
 
+在软件渲染较慢的设备上，可分别运行 `npm run test:room:headless -- interaction-input` 和 `npm run test:room:headless -- interaction-locales`。前者检查手势、近景、闲置、设置写入和静音，后者用相同的存档与偏好检查六语窄窗及地图回眸。完整的 `interaction` 仍会连续执行这两组。
+
 [镜头测试](../../tests/plugins/room-camera.test.js) 在 1200×800 画布的 (810,430) 点输入同帧连续和往返滚动，检查重投影、反向接管、减弱动态效果和近景退镜边界。[互动测试](../../tests/plugins/room-interaction.test.js) 覆盖九套真实模型、遮挡、各地点准入、移动中抚摸、镜头快照、偏好回退及地图双人交叉。地点准入测试使用统一透视场景。
 
 [独立无头专项](../../scripts/smoke/room-interaction.mjs) 通过[入口](../../scripts/smoke/room-headless.mjs) 的临时签名包运行，使用浏览器鼠标、触屏模拟、键盘和临时存档。检查滚轮进退、触屏长按、城市地图不入镜、原按键分流、静音、离线解码及六语窄窗设置。用单调时钟偏移验证闲置，另跑 `camera` 实际等待 30 秒。锚点稳定性测试不能判定真实显示器的水平撕裂。各场景实际遮挡、桌面焦点、扬声器音量、手感和硬件帧率仍需独立验收。

@@ -6,7 +6,7 @@ import { hero, neighbors } from '../../plugins/room/view/life/roster.js';
 import { defaults, STORE_VERSION } from '../../plugins/room/view/layout.js';
 
 // 页面用真正的画布事件，角色与镜头均在签名包内。只给测试页的两个单调时间源加相同的偏移。
-export async function checkInteraction({ page, ready, project, saved, view }) {
+export async function checkInteraction({ page, ready, project, saved, view, suite }) {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => {
     const request = window.requestAnimationFrame.bind(window);
@@ -25,8 +25,6 @@ export async function checkInteraction({ page, ready, project, saved, view }) {
     sessionStorage.setItem('fixedTime', String(snapshot.life.updated));
     sessionStorage.setItem('save', JSON.stringify(snapshot));
   }, { version: STORE_VERSION, layout, clock: { mode: 'custom', period: 'day' }, life: sim.snapshot() });
-  await page.reload();
-  await ready();
   const canvas = page.locator('#apartment');
   // 读取页面当前的跟随开关，检查退出近景后的还原结果。
   const follow = () => page.getAttribute('#locate', 'aria-pressed');
@@ -55,6 +53,15 @@ export async function checkInteraction({ page, ready, project, saved, view }) {
     assert.equal(await close(), id);
   }
 
+  // 单跑布局时还原前一组的偏好与同一份生活快照，首次重载仍验证四项开关。
+  if (suite === 'interaction-locales') {
+    await page.evaluate(() => sessionStorage.setItem('settings', JSON.stringify({
+      interactionSound: false, interactionEnabled: true, interactionCloseup: false,
+    })));
+    return checkInteractionLocales({ page, ready, canvas, close, jump });
+  }
+  await page.reload();
+  await ready();
   await top();
   const [host, visitor] = await Promise.all(sim.state.party.map((p) => project(1, p.x, p.z, 1.03)));
   await page.mouse.move(...host);
@@ -108,6 +115,7 @@ export async function checkInteraction({ page, ready, project, saved, view }) {
   assert.equal(await follow(), 'false');
   assert.equal(await page.evaluate(() => window.closedByUser), undefined);
   await jump(0);
+  console.log('点击、触屏长按、抚摸、松手与退出近景通过');
   // 原俯视图必须能再次准确点到同一访客，右键退出不能把龙娘另行派去休息。
   await wheelIn(visitor, guest.id);
   assert.equal(await canvas.getAttribute('data-reaction'), null, '滚轮不派发互动');
@@ -186,6 +194,7 @@ export async function checkInteraction({ page, ready, project, saved, view }) {
   await page.waitForSelector('#locate[aria-pressed="false"]');
   assert.equal(await close(), null, '空白滚动接管镜头，不能进入近景');
 
+  console.log('镜头手势、失焦、隐藏、按住与闲置回归通过');
   await page.click('#prefs');
   assert.equal(await page.getAttribute('#interactionEnabled', 'aria-checked'), 'true');
   await page.click('#interactionSound');
@@ -235,6 +244,12 @@ export async function checkInteraction({ page, ready, project, saved, view }) {
     }
   }, clips);
 
+  console.log('偏好持久化、写入失败回退、静音和离线解码通过');
+  if (suite === 'interaction') await checkInteractionLocales({ page, ready, canvas, close, jump });
+}
+
+// 单独计时六次重载和大地图操作，保留完整入口下同一页面的连续操作。
+async function checkInteractionLocales({ page, ready, canvas, close, jump }) {
   // 在同一窄窗口逐个滚动到控件，核实命中的是原控件而非页头或相邻按钮。
   await page.setViewportSize({ width: 406, height: 524 });
   for (const locale of ['zh-CN', 'zh-TW', 'zh-HK', 'en-US', 'ja-JP', 'ko-KR']) {
@@ -242,6 +257,8 @@ export async function checkInteraction({ page, ready, project, saved, view }) {
     await page.reload();
     await ready();
     await page.click('#prefs');
+    for (const [key, value] of Object.entries({ Enabled: true, Emotion: true, Sound: false, Closeup: false }))
+      assert.equal(await page.getAttribute('#interaction' + key, 'aria-checked'), String(value), locale + ' ' + key);
     await page.click('[data-clock="custom"]');
     assert.equal(await page.isDisabled('#decorate'), true);
     assert.equal(await page.isEnabled('#ambient'), true);
@@ -257,6 +274,7 @@ export async function checkInteraction({ page, ready, project, saved, view }) {
       return blocked;
     });
     assert.deepEqual(hidden, [], locale + ' 小窗口设置页');
+    console.log('小窗口设置和偏好重载通过', locale);
   }
   // 恢复近景偏好后切到实际大地图。先用点击确认定位中心是龙娘，再检查原点滚动。
   await page.click('#interactionCloseup');

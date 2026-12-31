@@ -56,6 +56,8 @@ assert.ok(
     'companions',
     'commands',
     'interaction',
+    'interaction-input',
+    'interaction-locales',
     'seams',
     'timing',
     'longLife',
@@ -69,6 +71,8 @@ assert.ok(
     'gymVisits',
   ].includes(suite),
 );
+// 完整入口和两个可独立计时的分组共用触摸模拟、冻结时钟与签名包。
+const interaction = ['interaction', 'interaction-input', 'interaction-locales'].includes(suite);
 const directory = process.env.DG_ROOM_SHOTS;
 if (directory) await fs.mkdir(directory, { recursive: true });
 const appVersion = '1.11.0',
@@ -143,7 +147,7 @@ try {
     viewport: { width: 1060, height: 765 },
     deviceScaleFactor: retina ? 2 : 1,
     // 在城市入口、服装栏和互动用例中模拟触控，不访问桌面设备。
-    hasTouch: ['city-input', 'wardrobe', 'interaction'].includes(suite),
+    hasTouch: interaction || ['city-input', 'wardrobe'].includes(suite),
     serviceWorkers: 'block',
     offline: true,
   });
@@ -207,6 +211,7 @@ try {
           settings: JSON.parse(sessionStorage.getItem('settings')) ?? {},
           volume: 0,
         }),
+        // 偏好只写入临时页面，可模拟宿主拒绝保存的情况。
         preference: async (key, value) => {
           if (window.rejectPreference) throw Error('模拟偏好写入失败');
           const values = JSON.parse(sessionStorage.getItem('settings')) ?? {};
@@ -247,6 +252,8 @@ try {
       'journey',
       'residents',
       'interaction',
+      'interaction-input',
+      'interaction-locales',
       'wardrobe',
     ].includes(suite),
   );
@@ -384,11 +391,11 @@ try {
     assert.ok(times.second - times.ready < 23000, '图形后端首次合成超过 23 秒');
   }
   if (!reference) await verifyFloor(1);
-  if (suite === 'interaction') {
+  if (interaction) {
     const { checkInteraction } = await import('./room-interaction.mjs');
-    await checkInteraction({ page, ready, project, saved, view });
+    await checkInteraction({ page, ready, project, saved, view, suite });
     assert.deepEqual(errors, []);
-    console.log('角色互动、近景、闲置跟随及偏好回退通过', pkg.info.sha256);
+    console.log(suite, '无头验收通过', pkg.info.sha256);
   }
   if (['profiles', 'residents', 'wardrobe'].includes(suite)) {
     const results = await page.evaluate(() => window.modelReport);
