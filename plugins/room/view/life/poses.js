@@ -264,10 +264,20 @@ function gestures(rig, p, site, t, w) {
       for (const sign of [-1, 1]) reach(sign, sign * (0.091 + 0.043 * c), -0.046 + 0.083 * s, 0.154);
       glance(0.143, 0.056 * c);
       break;
+    case 'sit':
+      if (site.kind === 'chair' || site.kind === 'barSeat') {
+        // 独坐时小幅转身看向四周，两手松放在腿上，不再重复举杯或夹菜。
+        const look = Math.sin(t * 0.83);
+        rig.bend('Spine', (0.045 + 0.033 * c) * w, look * 0.107 * w);
+        both(0.114, -0.153, 0.125);
+        glance(-0.046 + 0.053 * c, 0.296 * look, 0.051 * look);
+        break;
+      }
+      glance(-0.041, 0.119 * Math.sin(t * 1.12), s * 0.033);
+      break;
     case 'sway':
     case 'sunbathe':
     case 'relax':
-    case 'sit':
     case 'waitSeat':
       glance(-0.041, 0.119 * Math.sin(t * 1.12), s * 0.033);
       break;
