@@ -1,6 +1,29 @@
 {
   "name": "繁體中文（中國香港）",
   "messages": {
+    "resume.tab": "行為",
+    "resume.title": "自動續接",
+    "resume.description": "龍娘會自動識別因額度耗盡而中斷的主工作，額度恢復後在原對話中繼續。",
+    "resume.enabled": "額度恢復後自動續接",
+    "resume.warning": "請保持原對話開啟。關閉後不會中斷執行中的工作，已排隊的訊息仍可能執行。",
+    "resume.limit-label": "最大連續續接次數",
+    "resume.limit-help": "每個對話可連續續接 1 到 10 次。每次中斷只嘗試一次，手動開始新一輪後重新計數。",
+    "resume.times": "次",
+    "resume.delay-label": "額度恢復後等待",
+    "resume.delay-help": "等待 1 到 3600 秒再複查。已有新進展或待發訊息時跳過本次續接。",
+    "resume.message": "續接訊息",
+    "resume.default": "繼續",
+    "resume.message-help": "將按原文傳送，請輸入 1 到 120 個可見字元。",
+    "resume.advanced": "進階設定",
+    "resume.summary": "「{message}」 · 等待 {delay} 秒 · 最多 {limit} 次",
+    "resume.waiting": "等待額度恢復",
+    "resume.delay": "額度已恢復，等待複查",
+    "resume.queued": "已排隊，第 {count} 次",
+    "resume.limit": "已達連續續接上限（{count} 次）",
+    "resume.skipped": "對話狀態有變化，已略過本次續接",
+    "resume.attempted": "本輪已嘗試，不會重發，請核對原對話",
+    "resume.changed": "帳戶、工作目錄或對話已變更，已略過本次續接",
+    "resume.unavailable": "無法核實狀態，請檢查 ChatGPT 登入和 Codex 版本",
     "status.basic": "互動與任務回饋",
     "status.tap": "輕按角色",
     "status.tap-help": "輕點角色時露出笑容。",
@@ -177,6 +200,7 @@
     "plugins.install": "安裝並啟用",
     "plugins.badSignature": "官方插件簽署無效",
     "plugins.badPackage": "插件不完整或與目前版本不兼容",
+    "plugins.roomLoading": "正在準備小屋…",
     "plugins.launchFailed": "插件啟動失敗，請稍後重試。",
     "plugins.invalidBoard": "舊棋局資料不完整。你可以保留原檔並建立新棋局。",
     "plugins.recoverBoard": "保留舊檔並建立新棋局",
@@ -1268,6 +1292,13 @@
     "ui.tokens": "Tokens"
   },
   "releases": {
+    "1.11.0": [
+      "龍娘小屋與新夥伴",
+      "在「龍娘外掛」安裝並啟用龍娘小屋，即可從側欄進入三層公寓，佈置傢俬、招呼鄰居或出門逛街。佈局及進度會儲存在本機。",
+      "新增大肥魚及極其貓兩位官方角色，各有六種畫風。更換服飾時，目前的分類會保持展開。",
+      "「系統設定 → 行為」新增額度恢復後自動續接，預設關閉。開啟後，每個對話預設最多連續續接一次。",
+      "減少查詢額度時重複同步外掛市集的流量。修正切換實例後顯示舊額度、分欄用量跳動、氣泡閃現舊對白及消消樂道具音效漏播。"
+    ],
     "1.10.7": [
       "消消樂冰塊、輸入欄與提示音修正",
       "消消樂新增單層冰和雙層冰。冰封棋子可以落下，但不能交換。連起同色棋子或使用道具，每輪可打碎一層冰。舊棋局可繼續遊玩。",

@@ -102,6 +102,8 @@ try {
   });
   await measured();
   await until(() => page.locator('#bubble').evaluate(node => Number(getComputedStyle(node).opacity) >= .25), '气泡未进入可见淡入阶段');
+  // 等待主进程处理绘制回执，再记录真正显示后的调用次数。
+  await until(() => application.evaluate(() => globalThis.__dragonGirlTest.windows.get('bubble').isVisible()), '气泡未显示');
   const before = await nativeCalls();
   const staleModel = await application.evaluate(() => structuredClone(globalThis.__dragonGirlTest.bubbleModel));
   // 比较真实显示的额度数字，字体加载引起的换行不影响这项验收。
@@ -203,6 +205,30 @@ try {
   await page.locator('#bubble').click();
   await measured();
   assert.equal(await pane.evaluate(node => node.scrollTop), 0, '切换语录没有回到开头');
+
+  // 语录淡入期间收起并重开。暂扣绘制回执，核对窗口在新帧就绪前仍然隐藏。
+  await until(() => page.evaluate(() => document.body.dataset.kind === 'speech'), '未进入语录阶段');
+  const speech = await page.locator('#message').innerText();
+  assert.ok(speech);
+  await application.evaluate(() => {
+    const c = globalThis.__dragonGirlTest;
+    c.presented = [];
+    const present = c.presentBubble.bind(c);
+    c.presentBubble = revision => c.presented.push(revision);
+    c.resumePresentation = () => {
+      c.presentBubble = present;
+      for (const revision of c.presented) present(revision);
+    };
+    c.toggleBubble();
+    c.toggleBubble();
+  });
+  await until(() => application.evaluate(() => globalThis.__dragonGirlTest.presented.length > 0), '重开后未收到新帧');
+  assert.equal(await application.evaluate(() => globalThis.__dragonGirlTest.windows.get('bubble').isVisible()), false);
+  assert.equal(await page.evaluate(() => document.body.dataset.kind), 'usage');
+  assert.equal(await page.locator('#message').textContent(), await application.evaluate(() => globalThis.__dragonGirlTest.bubbleFixture));
+  assert.ok(!(await pane.innerText()).includes(speech));
+  await application.evaluate(() => globalThis.__dragonGirlTest.resumePresentation());
+  await until(() => application.evaluate(() => globalThis.__dragonGirlTest.windows.get('bubble').isVisible()), '新帧未显示');
 
   // 等待测量期间关闭，迟到的回执不能重新弹出；反复重开都应只有一次新淡入。
   for (let index = 0; index < 10; index += 1) {

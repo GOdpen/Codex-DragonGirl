@@ -8,6 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { findMove, GAME_VERSION, migrateGame, validGame } from '../../plugins/match3/shared/match3.js';
 import { legacyMatch3 } from '../../tests/fixtures/match3.js';
 import { out } from '../release/plugin-dist.mjs';
+import { OfficialChannel } from '../../src/core/official-channel.js';
+import { ART_STYLES } from '../../src/shared/art-styles.js';
+import { packOutfit } from '../../src/shared/character-packs.js';
 import { legacyInstall } from './legacy-plugins.mjs';
 
 // 去掉末尾反斜杠，避免 Windows 启动器把路径后的引号当作转义字符。
@@ -28,6 +31,17 @@ if (executablePath) {
 delete env.ELECTRON_RUN_AS_NODE;
 let application, page, pet;
 const errors = [];
+// 源码验证本地全部插件，成品按本次固定的生产签名目录核对，不能混用未发布角色。
+const officialIds = await expectedPlugins();
+
+// 独立读取预期编号，避免用界面返回的卡片数量验证界面自身。
+async function expectedPlugins() {
+  if (!executablePath) return (await fs.readdir(path.join(root, 'plugins'), { withFileTypes: true }))
+    .filter(entry => entry.isDirectory()).map(entry => 'official.' + entry.name).sort();
+  const config = JSON.parse(await fs.readFile(path.join(root, 'scripts/release/official-channel.json')));
+  const { version: hostVersion } = JSON.parse(await fs.readFile(path.join(root, 'package.json')));
+  return [...new OfficialChannel(config, { directory: data, hostVersion }).entries.keys()].sort();
+}
 
 // 使用隔离用户数据启动正式安装包或源码，记录每个页面的运行错误。
 async function launch() {
@@ -58,14 +72,15 @@ async function installed() {
 
 // 未安装、安装和离线重启后都检查图片的解码尺寸，不能把首字占位符当作真实头像。
 async function checkIcons(stage) {
-  await page.waitForFunction(() => {
+  await page.waitForFunction(ids => {
     const cards = [...document.querySelectorAll('#plugin-list [data-plugin^="official."]')];
-    return cards.length === 5 && cards.every(card => {
+    return cards.length === ids.length && ids.every(id => cards.some(card => card.dataset.plugin === id)) && cards.every(card => {
       const image = card.querySelector('.plug-icon img');
-      return image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 &&
+      return card.querySelector('.plug-title > .plug-badge:first-child + h2 + .plug-version') &&
+        image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 &&
         image.getBoundingClientRect().width > 0;
     });
-  }, null, { timeout: 12000 });
+  }, officialIds, { timeout: 12000 });
   if (process.env.DRAGONGIRL_PLUGIN_SHOTS) {
     const directory = process.env.DRAGONGIRL_PLUGIN_SHOTS;
     await fs.mkdir(directory, { recursive: true });
@@ -73,7 +88,7 @@ async function checkIcons(stage) {
     await page.evaluate(() => { document.getElementById('content-scroll').scrollTop = 0; });
     await page.locator('#plugin-list').screenshot({ path: path.join(directory, 'icons-' + stage + '.png'), scale: 'css' });
   }
-  console.log('五张插件卡片图片均已解码', stage);
+  console.log('全部官方插件卡片的标记和图片均已核验', stage, officialIds.length);
 }
 
 // 通过真实按钮触发完整下载、验签和安装。
@@ -83,6 +98,37 @@ async function install(id) {
   try { await card.locator('.plug-enable').waitFor(); }
   catch (error) { console.error(await card.innerText()); throw error; }
   return card;
+}
+
+// 仅在独立测试桌面上点选角色。逐一核对预览和桌宠使用的实际资源，切换不靠固定延时。
+async function checkCharacterPlugin(folder) {
+  const id = 'official.' + folder;
+  const card = await install(folder);
+  await card.locator('.plug-use').click();
+  await page.locator('[data-tab=dragon-config]').click();
+  const role = await application.evaluate((_, id) =>
+    globalThis.__dragonGirlApp.dashboard.plugins.characters.find(character => character.id === id), id);
+  assert.deepEqual(role.slots.style.choices.map(choice => choice.id), ART_STYLES);
+  const slot = page.locator('#dragon-config[data-character="' + id + '"] [data-slot="style"]');
+  await slot.waitFor();
+  // 每个形象都以原版开始，依次切换五种材质后再切回原版。
+  await slot.click();
+  for (const style of [...ART_STYLES, 'original']) {
+    const choices = page.locator('#dragon-gear-options button');
+    assert.equal(await choices.count(), ART_STYLES.length);
+    const choice = choices.nth(ART_STYLES.indexOf(style));
+    if (await choice.getAttribute('aria-pressed') !== 'true') await choice.click();
+    const { portrait } = packOutfit(role, { style });
+    const asset = 'dragon://app/' + portrait.idle;
+    await page.locator('#dragon-config-portrait[data-asset="' + asset + '"]').waitFor();
+    await pet.locator('canvas#portrait[data-asset="' + asset + '"]').waitFor();
+    await page.locator('#dragon-gear-options:not([aria-busy])').waitFor({ state: 'attached' });
+    assert.equal(await slot.getAttribute('aria-expanded'), 'true');
+    assert.equal(await choice.getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('#dragon-config-portrait').getAttribute('data-art-style'), style);
+  }
+  await page.locator('[data-tab=plugins]').click();
+  console.log('签名角色的六种画风与双窗口资源通过', id);
 }
 
 // 通过隔离页面自己的浏览上下文检测棋局，不借用管理页的接口。
@@ -118,7 +164,7 @@ try {
   }
   assert.deepEqual(await installed(), []);
   assert.equal(await page.locator('#companion-chooser button').count(), 1);
-  assert.equal(await page.locator('.plug-install').count(), 5);
+  assert.equal(await page.locator('.plug-install').count(), officialIds.length);
   await checkIcons('available');
   // 进度更新会重绘整张卡片，同时核对下载中没有丢失图片入口。
   await page.evaluate(() => {
@@ -131,6 +177,10 @@ try {
     }).observe(document.getElementById('plugin-list'), { childList: true, subtree: true });
   });
   await install('water');
+  // 先验收格式 3 角色，最后仍选中麻吕以保持后续离线重启检查的前置条件。
+  for (const folder of ['dafeiyu', 'jiqimao']) {
+    if (officialIds.includes('official.' + folder)) await checkCharacterPlugin(folder);
+  }
   for (const id of ['kanna', 'kokkoro', 'maro']) {
     const card = await install(id);
     if (id === 'kokkoro') await checkIcons('mixed');
@@ -142,6 +192,23 @@ try {
     await page.locator('[data-tab=plugins]').click();
     console.log('切换与预览通过', id);
   }
+  // 小屋仅在安装启用后进入侧栏，点击插件列表可关闭整个隔离页面。
+  const shortcut = page.locator('.main-nav [data-tab="room"]');
+  assert.equal(await shortcut.count(), 0);
+  const room = await install('room');
+  await shortcut.waitFor();
+  assert.deepEqual(await shortcut.evaluate(b => [b.previousElementSibling.previousElementSibling.dataset.tab, b.nextElementSibling.dataset.tab]),
+    ['plugins', 'changelog']);
+  await shortcut.click();
+  await page.locator('[data-tab="room"][aria-current="page"]').waitFor();
+  // 侧栏在点击时立即高亮，原生视图的实际挂载需单独确认。
+  await page.locator('#room[data-mounted="true"]').waitFor({ state: 'attached', timeout: 32000 });
+  assert.equal(await application.evaluate(() => globalThis.__dragonGirlApp.dashboard.moduleHost.active.id), 'official.room');
+  await page.locator('[data-tab="plugins"]').click();
+  await room.locator('.plug-enable input').click();
+  await shortcut.waitFor({ state:'detached' });
+  await room.locator('.plug-enable input').click();
+  await shortcut.waitFor();
   const game = await install('match3');
   await checkIcons('installed');
   const checks = await page.evaluate(() => window.iconChecks);
@@ -177,7 +244,7 @@ try {
   application = null;
   env.DG_PLUGIN_MIRROR = path.join(temp, 'offline');
   await launch();
-  assert.equal((await installed()).length, 5);
+  assert.deepEqual(await installed(), officialIds);
   await checkIcons('offline');
   // 逐帧动画接管显示后原始底图会被隐藏，验证实际可见的动作画布。
   await pet.locator('#portrait[data-asset*="/maro/idle.png"]').waitFor({ state: 'attached' });
@@ -186,7 +253,7 @@ try {
   await page.locator('[data-plugin="official.maro"] .plug-remove').click();
   await page.locator('.plug-keep-data').click();
   await pet.locator('#portrait[data-asset*="codex-dragon-girl"]').waitFor();
-  assert.equal((await installed()).length, 4);
+  assert.deepEqual(await installed(), officialIds.filter(id => id !== 'official.maro'));
   assert.deepEqual(errors, []);
   console.log('离线启动、设置和棋局恢复、卸载及回退通过');
   await application.close();

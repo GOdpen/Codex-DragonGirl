@@ -29,6 +29,8 @@ test('语言目录自动列出已安装语言并覆盖离线发布历史', () =>
     for (const [locale, label] of titles) {
       useLanguage(languageFor(locale));
       assert.equal(t('changelog.title'), label);
+      // 六种语言都需要包含本次小屋、角色和使用偏好的离线说明。
+      assert.ok(releaseTranslation('1.11.0').length >= 5, locale);
       const current = releaseTranslation('1.10.5');
       assert.equal(current.length, 4);
       assert.match(current[1], /100%.*125%.*150%/);
@@ -39,9 +41,11 @@ test('语言目录自动列出已安装语言并覆盖离线发布历史', () =>
       for (const [version] of RELEASE_DATES) assert.ok(releaseTranslation(version).length > 1, version);
     }
     // 离线历史收录上一版的实际发布时间，当前版本由应用提供，不能提前编造日期。
-    assert.deepEqual(RELEASE_DATES[0], ['1.10.6', '2026-12-27T06:42:35Z']);
-    assert.equal(RELEASE_DATES.some(([version]) => version === '1.10.7'), false);
-    assert.deepEqual(RELEASE_DATES[1], ['1.10.5', '2026-12-25T08:12:33Z']);
+    assert.deepEqual(RELEASE_DATES[0], ['1.10.7', '2026-12-28T08:27:17Z']);
+    assert.equal(RELEASE_DATES.some(([version]) => version === '1.10.8'), false);
+    assert.equal(RELEASE_DATES.some(([version]) => version === '1.11.0'), false);
+    assert.deepEqual(RELEASE_DATES[1], ['1.10.6', '2026-12-27T06:42:35Z']);
+    assert.deepEqual(RELEASE_DATES[2], ['1.10.5', '2026-12-25T08:12:33Z']);
   } finally {
     useLanguage(languageFor('zh-CN'));
   }

@@ -24,6 +24,7 @@ html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background:
 .character { position: absolute; transform-origin: 50% 100%; will-change: transform; pointer-events: none; }
 .character img { display: block; width: 100%; height: 100%; object-fit: contain; -webkit-user-drag: none; }
 #portrait { display: block; width: 100%; height: 100%; }
+#portrait[data-asset$="/kanna/idle.png"][data-art-style="original"] { will-change: transform; }
 :is(#portrait-slot, #dragon-motion, #dragon-expression, #prayer-portrait, #prayer-half) { position: absolute; inset: 0; width: 100%; height: 100%; }
 :is(#dragon-motion, #dragon-expression, #prayer-portrait, #prayer-half)[hidden] { display: none; }
 .character:has(#dragon-motion:not([hidden])) #portrait { opacity: 0; }

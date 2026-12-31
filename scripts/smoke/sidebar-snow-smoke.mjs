@@ -214,12 +214,41 @@ async function verifyFallSpeed() {
   });
 }
 
+// 只接管当前一轮飘雪的定时器。全页推进六分钟会额外调度所有管理页轮询和动画。
+function captureSnowTimer() {
+  const start = window.setInterval;
+  window.setInterval = function (callback, interval, ...args) {
+    if (callback.name !== 'tick' || interval !== 50) return start.call(window, callback, interval, ...args);
+    window.setInterval = start;
+    const began = performance.now();
+    // 仍由原生清理逻辑持有可取消的计时器，模拟阶段的绘制统一由下方逐帧推进。
+    const timer = start.call(window, () => {}, interval);
+    window.advanceSnow = () => {
+      const previous = Object.getOwnPropertyDescriptor(performance, 'now');
+      let now = began;
+      try {
+        Object.defineProperty(performance, 'now', { configurable: true, value: () => now });
+        for (let frame = 0; frame < 2400; frame++) {
+          now += interval;
+          callback(...args);
+        }
+      } finally {
+        if (previous) Object.defineProperty(performance, 'now', previous);
+        else delete performance.now;
+        delete window.advanceSnow;
+      }
+    };
+    return timer;
+  };
+}
+
 // 同一实际窗口分别按三档速度运行相同的模拟时长，从画布像素读取积雪厚度。
 async function accumulatedDepth(speed) {
   await save(false);
+  await page.evaluate(captureSnowTimer);
   await save(true, speed, 'dots');
-  await page.clock.runFor(120000);
   return page.locator('.sidebar-snow').evaluate(canvas => {
+    window.advanceSnow();
     const { width, height } = canvas;
     const { data } = canvas.getContext('2d').getImageData(0, 0, width, height);
     let sum = 0;
@@ -366,7 +395,10 @@ try {
   await page.locator('#app-version').filter({ hasText: /v\d/ }).waitFor();
   await verifyFallSpeed();
   report.depthAt120s = {};
-  for (const speed of ['slow', 'normal', 'fast']) report.depthAt120s[speed] = await accumulatedDepth(speed);
+  for (const speed of ['slow', 'normal', 'fast']) {
+    report.depthAt120s[speed] = await accumulatedDepth(speed);
+    console.log('已完成两分钟积雪测量', speed, report.depthAt120s[speed]);
+  }
   const { slow, normal, fast } = report.depthAt120s;
   assert.ok(fast > normal + 1 && normal > slow + 0.3, JSON.stringify(report.depthAt120s));
   assert.deepEqual(errors, []);

@@ -1,6 +1,29 @@
 {
   "name": "简体中文",
   "messages": {
+    "resume.tab": "行为",
+    "resume.title": "自动续接",
+    "resume.description": "龙娘会自动识别因额度耗尽而中断的主任务，额度恢复后在原对话中继续。",
+    "resume.enabled": "额度恢复后自动续接",
+    "resume.warning": "请保持原对话打开。关闭后不会中断正在执行的任务，已排队的消息仍可能执行。",
+    "resume.limit-label": "最大连续续接次数",
+    "resume.limit-help": "每个对话可连续续接 1 到 10 次。每次中断只尝试一次，手动开始新一轮后重新计数。",
+    "resume.times": "次",
+    "resume.delay-label": "额度恢复后等待",
+    "resume.delay-help": "等待 1 到 3600 秒再复查。已有新进展或待发消息时跳过本次续接。",
+    "resume.message": "续接消息",
+    "resume.default": "继续",
+    "resume.message-help": "将按原文发送，请输入 1 到 120 个可见字符。",
+    "resume.advanced": "高级设置",
+    "resume.summary": "「{message}」 · 等待 {delay} 秒 · 最多 {limit} 次",
+    "resume.waiting": "等待额度恢复",
+    "resume.delay": "额度已恢复，等待复查",
+    "resume.queued": "已排队，第 {count} 次",
+    "resume.limit": "已达连续续接上限（{count} 次）",
+    "resume.skipped": "对话状态有变化，已跳过本次续接",
+    "resume.attempted": "本轮已尝试，不会重发，请核对原对话",
+    "resume.changed": "账号、工作目录或对话已变更，已跳过本次续接",
+    "resume.unavailable": "无法核实状态，请检查 ChatGPT 登录和 Codex 版本",
     "status.basic": "互动与任务反馈",
     "status.tap": "轻点角色",
     "status.tap-help": "轻点角色时露出笑脸。",
@@ -177,6 +200,7 @@
     "plugins.install": "安装并启用",
     "plugins.badSignature": "官方插件签名无效",
     "plugins.badPackage": "插件不完整或与当前版本不兼容",
+    "plugins.roomLoading": "正在准备小屋…",
     "plugins.launchFailed": "插件启动失败，请稍后重试。",
     "plugins.invalidBoard": "旧棋局数据不完整。你可以保留原文件并新开一局。",
     "plugins.recoverBoard": "保留旧档并新开一局",
@@ -1268,6 +1292,13 @@
     "ui.tokens": "Tokens"
   },
   "releases": {
+    "1.11.0": [
+      "龙娘小屋与新伙伴",
+      "在「龙娘插件」安装并启用龙娘小屋，即可从侧栏进入三层公寓，布置家具、招待邻居或出门逛街。布局和进度保存在本机。",
+      "大肥鱼和极其猫加入官方角色列表，各有六种画风。切换穿搭时，当前分类会保持展开。",
+      "「系统设置 → 行为」新增额度恢复后自动续接。默认关闭，开启后每个对话默认最多连续续接一次。",
+      "减少额度查询重复同步插件市场的流量，修复多实例切换时显示旧额度、分栏输入用量跳动、气泡闪现旧语录和消消乐道具音效漏播。"
+    ],
     "1.10.7": [
       "消消乐冰块、输入栏与提示音修复",
       "消消乐新增单层冰和双层冰。冰封棋子可下落、不能交换，同色连线或道具每轮可击碎一层冰。旧棋局可继续游玩。",

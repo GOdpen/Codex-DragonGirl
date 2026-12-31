@@ -374,6 +374,8 @@ async function checkFile(source, file, changedByWatch) {
       // 同一日志的边界和用量一起发送，实时提醒和计费观测均独立于账本。
       tasks.push({ home: source.id, thread: task.thread || path.basename(file, '.jsonl'),
         turn: task.turn, time: task.time, status: task.status, source: task.source, turnUsage: task.turnUsage,
+        // 仅把限额事件的编号与账号摘要交给主进程，实际失败原因与队列仍须逐轮复查。
+        ...(task.usageLimited ? { usageLimited: true, account: state.account } : {}),
         ...(task.start ? { start: true } : {}), ...(task.terminal ? { terminal: true } : {}),
         ...(task.interrupted ? { interrupted: true } : {}) });
     }

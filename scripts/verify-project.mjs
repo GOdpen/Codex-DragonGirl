@@ -28,7 +28,10 @@ else {
   interaction.push(...['facing', 'eyes', 'blink', 'expression', 'menu', 'sad', 'account-tests', 'performance', 'audio-library']
     .map((name) => [name, [`scripts/smoke/${name}-smoke.mjs`]]));
   // 新角色从默认选择、逐帧几何与配色到眼部像素都进入正式发布验收。
-  characters.push(...['character-smoke', 'dragon-config-smoke', 'maro-frame-audit', 'maro-interaction-smoke', 'maro-gaze-audit',
+  characters.push(['character-smoke', ['scripts/smoke/character-smoke.mjs']],
+    ['dragon-config-smoke', ['scripts/smoke/dragon-config-smoke.mjs', 'configuration']],
+    ['dragon-outfit-actions', ['scripts/smoke/dragon-config-smoke.mjs', 'outfits']]);
+  characters.push(...['maro-frame-audit', 'maro-interaction-smoke', 'maro-gaze-audit',
     'portrait-interaction-smoke']
     .map((name) => [name, [`scripts/smoke/${name}.mjs`]]));
 }

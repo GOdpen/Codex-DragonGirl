@@ -66,18 +66,32 @@ export async function buildFiles(folder) {
     await collect(files, path.join(plugin, 'view'), 'view/', /\.(js|css|html)$/);
     // 按页面和样式表内的相对路径收录共享资源。隔离视图只依赖本包，不从宿主读取缺失样式或图片。
     for (const file of ['src/shared/i18n.js', 'src/shared/plugins.js',
+      'src/renderer/audio.js', 'src/shared/audio-library.js', 'src/shared/official-audio.js',
       'src/renderer/dashboard-theme.css', 'src/renderer/dashboard/controls.css', 'assets/characters/dragon-gear/horns.webp'])
       files.set('view/' + file, await fs.readFile(path.join(root, file)));
-    // 语言表只导出游戏使用的词条，无需将整个管理页目录放进包中。
-    for (const locale of (await fs.readdir(path.join(root, 'locales'))).filter(name => name.endsWith('.json')).sort()) {
-      const lang = JSON.parse(await fs.readFile(path.join(root, 'locales', locale)));
-      const messages = Object.fromEntries(Object.entries(lang.messages).filter(([key]) =>
-        key.startsWith('match3.') || key.startsWith('plugins.') || key.startsWith('ui.')));
-      files.set('view/locales/' + locale, Buffer.from(JSON.stringify({ messages })));
+    // 1.1.1 已签名的语言文件包含宿主设置词条。固定使用官方目录 f2bb7dd 的原文，避免同版包随宿主变化。
+    if (manifest.version === '1.1.1') {
+      await collect(files, path.join(root, 'scripts/release/match3-1.1.1'), 'view/locales/', /^[a-z]{2}-[A-Z]{2}\.json$/);
+    } else {
+      // 新版继续从当前语言表提取游戏及共享控件的译文。
+      for (const locale of (await fs.readdir(path.join(root, 'locales'))).filter(name => name.endsWith('.json')).sort()) {
+        const lang = JSON.parse(await fs.readFile(path.join(root, 'locales', locale)));
+        const messages = Object.fromEntries(Object.entries(lang.messages).filter(([key]) =>
+          key.startsWith('match3.') || key.startsWith('plugins.') || key.startsWith('ui.') || key.startsWith('audio.')));
+        files.set('view/locales/' + locale, Buffer.from(JSON.stringify({ messages })));
+      }
     }
   } else if (await fs.stat(path.join(plugin, 'view')).then(stat => stat.isDirectory(), () => false)) {
     kind = 'view';
     await collect(files, path.join(plugin, 'view'), 'view/', /\.(js|css|html|json|png|webp|wav|mp3)$/);
+    // 渲染库及其完整许可只进入小屋的隔离包，不向主程序注册依赖。
+    if (folder === 'room') {
+      // 主程序与小屋共用探头动效。隔离页自行携带样式和小图，无需访问宿主文件。
+      files.set('view/room-loading.css', await fs.readFile(path.join(root, 'src/renderer/room-loading.css')));
+      const engine = 'view/vendor/three.module.min.js';
+      const license = await fs.readFile(path.join(plugin, 'LICENSE-three.txt'), 'utf8');
+      files.set(engine, Buffer.concat([Buffer.from('/*\n' + license + '\n*/\n'), files.get(engine)]));
+    }
   }
   return { files, kind, manifest };
 }
@@ -116,8 +130,8 @@ export async function prepareReleaseChannel() {
   await fs.mkdir(staging, { recursive: true, mode: 0o700 });
   const { version: hostVersion } = JSON.parse(await fs.readFile(path.join(root, 'package.json')));
   const channel = new OfficialChannel(pinned, { hostVersion, directory: out });
-  // 避免缺少升级所需的任一旧角色或原版插件。
-  for (const id of ['water', 'match3', ...CHARACTERS.slice(1).map(role => role.id)]) {
+  // 正式包必须有新小屋、两位新角色和原有插件的兼容版本及可见封面。
+  for (const id of ['water', 'match3', 'room', 'dafeiyu', 'jiqimao', ...CHARACTERS.slice(1).map(role => role.id)]) {
     if (!channel.entries.get('official.' + id)?.thumbnail) throw Error('缺少兼容条目或插件缩略图 ' + id);
   }
   const shared = process.env.DG_PLUGIN_CHANNEL_FILE;
@@ -157,11 +171,14 @@ export async function buildDistribution() {
     .filter(item => item.isDirectory()).map(item => item.name).sort()) {
     const input = await buildFiles(folder);
     // 冰层存档必须配合新版的旧档检查和隐藏视图初始化，旧客户端继续使用原签名包。
-    const pkg = signedPackage(key, input, folder === 'match3' ? '1.10.7' : '1.10.6');
+    // 小屋与两位新角色从首个包含新入口、换装及焦点修复的正式版本开始分发。
+    const minimum = ['room', 'dafeiyu', 'jiqimao'].includes(folder) ? '1.11.0'
+      : folder === 'match3' ? '1.10.7' : '1.10.6';
+    const pkg = signedPackage(key, input, minimum);
     packages.push(pkg);
     // 角色与陪伴配置共用头像。功能插件提供预先压缩的封面，不把完整安装资源放入目录。
     const role = CHARACTERS.slice(1).find(item => item.id === folder);
-    const thumbnail = role ? input.files.get(role.avatar)
+    const thumbnail = role ? input.files.get(role.avatar) : folder === 'room' ? input.files.get(input.manifest.icon)
       : await fs.readFile(path.join(root, 'plugins', folder, 'thumbnail.webp')).catch(error => {
         if (error.code !== 'ENOENT') throw error;
       });

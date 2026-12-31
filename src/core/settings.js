@@ -1,5 +1,6 @@
 import { BASIC_DEFAULTS, STATUS_DEFAULTS, IDLE_FREQUENCIES, DEFAULT_IDLE_BLINKS } from '../shared/status-expressions.js';
 import { normalizeLocale } from './locales.js';
+import { RESUME_DEFAULTS, normalizeResume } from '../shared/auto-resume.js';
 import { normalizeTimeZone, resolveTimeZone, SYSTEM_TIMEZONE } from '../shared/time.js';
 import { DEFAULT_BUBBLE_TEMPLATE, SYSTEM_LOCALE } from '../shared/i18n.js';
 import { DEFAULT_EVENT_SOUNDS, eventAudioId } from '../shared/audio-library.js';
@@ -36,6 +37,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   refreshSeconds: 45,
   scanSeconds: 15,
   taskCheckSeconds: 2,
+  ...RESUME_DEFAULTS,
   subagentNotifications: false,
   soundEnabled: true,
   // 等待提醒默认只显示信封，两类声音各自选择开启。
@@ -145,6 +147,7 @@ export function normalizeSettings(value = {}, { nativeDesktop = true, startupSup
   ])
     if (typeof v[key] === 'boolean') d[key] = v[key];
   d.locale = normalizeLocale(v.locale);
+  Object.assign(d, normalizeResume(v));
   // 旧版只用一个开关决定双向优先级。升级时继承原行为，保存后两项可独立调整。
   d.statusOverridesIdle = typeof v.statusOverridesIdle === 'boolean' ? v.statusOverridesIdle : !d.idleOverridesStatus;
   // 兼容下拉框的字符串值。无效值和已取消的频率沿用原版三次眨眼。
@@ -326,6 +329,8 @@ export class SettingsStore {
       .then(async () => {
         const next = typeof value === 'function'
           ? normalizeSettings(value(structuredClone(this.value)), this.capabilities) : snapshot;
+        // 从用户首次保存开启时开始计时，编辑高级选项不会清除已经在等待的任务。
+        if (next.autoResumeEnabled) next.autoResumeSince = this.value.autoResumeSince || Date.now();
         await fs.mkdir(path.dirname(this.file), { recursive: true });
         await fs.writeFile(this.file + '.tmp', JSON.stringify(next, null, 2), { mode: 0o600 });
         await fs.rename(this.file + '.tmp', this.file);

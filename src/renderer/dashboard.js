@@ -2,6 +2,7 @@ import { bindStatusSettings } from './dashboard/status-settings.js';
 import { DEFAULT_BUBBLE_TEMPLATE, SYSTEM_LOCALE, locale, t, useLanguage } from '../shared/i18n.js';
 import { translateDocument } from './i18n-dom.js';
 import { PluginsView } from './plugins.js';
+import { pluginText } from '../shared/plugins.js';
 import { ChangelogView } from './changelog.js';
 import { ResetTrackerView } from './reset-tracker.js';
 import { bindSidebarSnow } from './sidebar-snow.js';
@@ -27,6 +28,8 @@ import { $, node, metrics, chart, chartHint, hideChartTooltip, syncAccountToolti
 import { createAccounts } from './dashboard/accounts.js';
 import { createLedgerView } from './dashboard/ledger.js';
 import { createSettingsViews } from './dashboard/settings.js';
+import { bindAutoResume } from './dashboard/auto-resume.js';
+import { RESUME_DEFAULTS } from '../shared/auto-resume.js';
 
 const bridge = window.dragonGirl,
   sound = new SoundEngine();
@@ -49,6 +52,8 @@ let state,
   refreshing = false;
 let plugins, accountTests, companionConfig, soundLibrary, changelog, resetTracker, paintUpdate, apiUsageEditor;
 let sidebarSnow, dashboardVisible, activityView;
+let autoResume;
+let roomShortcut, roomRequest;
 
 // 视图通过读取函数取得当前快照，不持有过期的设置、报表或播放器。
 const { renderAccounts, accountCards } = createAccounts({
@@ -195,6 +200,10 @@ const pageTitles = {
 
 // 页面标题和操作跟随当前路由及语言，棋盘沿用插件页导航。
 function renderPageHeader() {
+  if (activeTab === 'room') {
+    $('#room-name').textContent = pluginText(roomShortcut.name);
+    return;
+  }
   const game = activeTab === 'plugins' && !!plugins?.page;
   const [title, subtitle] = game ? plugins.page.title : pageTitles[activeTab];
   $('#title').textContent = t(title);
@@ -218,21 +227,75 @@ function syncLedgerActivity() {
   activityView?.sync(state, filter, activeTab === 'usage' && dashboardVisible && $('#activity-source').value === 'official');
 }
 
-// 路由只切换本地内容区，设置草稿不因切页丢失。
-function switchTab(tab) {
-  if (!Object.hasOwn(pageTitles, tab)) return;
-  if (tab !== 'settings') soundLibrary?.stopPreview();
-  closeSelects();
-  activeTab = tab;
-  hideChartTooltip();
-  $('#content-scroll').scrollTop = 0;
-  for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== tab;
+// 插件页面覆盖内容区时，保留侧栏选中项及键盘可访问状态。
+function selectNavigation(tab) {
   for (const button of document.querySelectorAll('.main-nav button')) {
     const selected = button.dataset.tab === tab;
     button.classList.toggle('selected', selected);
     if (selected) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
+}
+
+// 入口跟随安装、停用、卸载和返回操作，名称仅来自已验签的本地清单。
+function syncRoomShortcut(room) {
+  roomShortcut = room;
+  let link = $('.main-nav [data-tab="room"]');
+  if (!room) link?.remove();
+  else {
+    if (!link) {
+      link = $('#room-link').content.firstElementChild.cloneNode(true);
+      $('#room-link').after(link);
+    }
+    link.querySelector('span').textContent = pluginText(room.name);
+  }
+  // 下载和其他插件的刷新也会投递 open=false，只有已挂载的视图关闭才视作返回。
+  if (activeTab !== 'room' || !roomRequest) return;
+  if (!room || (roomRequest.mounted && !room.open)) {
+    switchTab('plugins');
+    return;
+  }
+  if (room.open) roomRequest.mounted = true;
+  $('#room-name').textContent = pluginText(room.name);
+}
+
+// 先展示可取消的本地加载页，再打开独立视图。只处理仍属于本次点击的结果。
+async function openRoom() {
+  const request = { mounted: false };
+  roomRequest = request;
+  try {
+    const opened = await plugins.openView(roomShortcut.id);
+    if (roomRequest !== request) return;
+    if (!opened) return switchTab('plugins');
+    request.mounted = true;
+    $('#room').dataset.mounted = 'true';
+    $('#room').removeAttribute('aria-busy');
+  } catch {
+    // 通用命令桥会显示错误，打开失败时恢复原本可操作的插件列表。
+    if (roomRequest === request) switchTab('plugins');
+  }
+}
+
+// 路由只切换本地内容区，设置草稿不因切页丢失。
+function switchTab(tab) {
+  if (tab === 'room') {
+    if (!roomShortcut || activeTab === 'room') return;
+  } else if (!Object.hasOwn(pageTitles, tab)) return;
+  // 切走即撤销等待中的请求。迟到的成功或失败都不得覆盖新的导航选择。
+  if (roomRequest) {
+    const needsClose = !roomRequest.mounted || roomShortcut?.open;
+    roomRequest = null;
+    delete $('#room').dataset.mounted;
+    $('#room').removeAttribute('aria-busy');
+    if (needsClose) void call('plugins', { action: 'close-view' }).catch(() => {});
+  }
+  if (tab !== 'settings') soundLibrary?.stopPreview();
+  closeSelects();
+  activeTab = tab;
+  hideChartTooltip();
+  $('#content-scroll').scrollTop = 0;
+  for (const section of document.querySelectorAll('.view')) section.hidden = section.id !== tab;
+  selectNavigation(tab);
   $('#settings-save-bar').hidden = tab !== 'settings';
   renderPageHeader();
   syncLedgerActivity();
@@ -245,6 +308,10 @@ function switchTab(tab) {
   if (tab === 'dragon-config') companionConfig.open(state.settings);
   plugins?.activate(tab === 'plugins');
   resetTracker?.setActive(tab === 'reset-tracker');
+  if (tab === 'room') {
+    $('#room').setAttribute('aria-busy', 'true');
+    void openRoom();
+  }
   if (tab === 'changelog') void changelog.open();
   if (tab === 'settings') {
     if (!draft) fillSettings(state.settings);
@@ -271,6 +338,7 @@ function switchSettingsTab(tab) {
     void soundLibrary.refresh().catch(() => {});
     void refreshAudioStatus();
   }
+  if (tab === 'behavior') autoResume.sync();
 }
 
 // 所有修改通过同一入口标记，底部保存栏准确反映草稿状态。
@@ -439,6 +507,7 @@ function receive(next, refreshInstances = false) {
     plugins?.updatePageSound();
   if (systemChanged) updateSystemZone();
   if (draft && (refreshInstances || instancesChanged)) renderInstanceSettings();
+  autoResume?.renderStatus();
   applySnowSettings(state.settings);
   renderMonitorStatus();
   renderComposerStatus();
@@ -655,11 +724,15 @@ function fillSettings(settings) {
     const field = form.elements.namedItem(key);
     if (!field) continue;
     if (field.type === 'checkbox') field.checked = value;
+    // 首次设置显示当前语言的默认文案，已授权对话的实际发送内容不会因切换语言而变化。
+    else if (key === 'autoResumeMessage' && !draft.autoResumeEnabled && value === RESUME_DEFAULTS.autoResumeMessage)
+      field.value = t('resume.default');
     else if (key === 'bubbleTemplate' && value === DEFAULT_BUBBLE_TEMPLATE)
       field.value = t('bubble.default-template');
     else if (typeof value !== 'object') field.value = value;
   }
   renderInstanceSettings();
+  autoResume.sync(true);
   form.elements.selectedHome.value = draft.selectedHome;
   syncSnowControls(form);
   syncStatusSettings();
@@ -768,6 +841,7 @@ function changeLanguage(language) {
   updateFilterButton();
   if (report) renderReport();
   plugins.translate();
+  syncRoomShortcut(roomShortcut);
   if (activeTab === 'changelog') changelog.render();
   if (activeTab === 'reset-tracker') resetTracker.render();
   paintUpdate();
@@ -798,6 +872,7 @@ async function start() {
   applyDashboardTheme(state.settings.dashboardTheme, state.systemDarkMode);
   dashboardVisible ??= state.dashboardVisible;
   useLanguage(state.language);
+  autoResume = bindAutoResume(() => state);
   syncStatusSettings = bindStatusSettings($('#settings-form'), () => ({
     ...(replaceSettings && draft ? draft : state.settings),
     characterAsset: draft?.characterAsset ?? state.settings.characterAsset,
@@ -826,7 +901,10 @@ async function start() {
   $('#startup-setting').hidden = !state.startupSupported;
   $('#app-version').textContent = `v${state.appVersion}`;
   plugins = new PluginsView($('#plugin-list'), { call, command: bridge.command, toast,
+    // 插件卡片和侧栏共用小屋路由，其他视图维持各自的打开逻辑。
+    openCard: id => roomShortcut?.id === id ? switchTab('room') : plugins.openView(id),
     renderHeader: renderPageHeader, visible: dashboardVisible, sound, settings: () => state.settings });
+  $('#room-back').onclick = () => switchTab('plugins');
   // 菜单可能在管理页刚启动时请求打开历史，握手后只消费一次。
   const openPlugins = async () => {
     const id = await call('plugins',{action:'open-request'});
@@ -835,7 +913,7 @@ async function start() {
       plugins.changed(id);
     }
   };
-  bridge.onPlugins(({ openId, sessions, characters }) => {
+  bridge.onPlugins(({ openId, sessions, characters, room }) => {
     if (characters) {
       state.characters = characters;
       renderCharacterOptions();
@@ -843,9 +921,12 @@ async function start() {
       companionConfig?.setCharacters(availableCharacters(characters));
       return;
     }
+    if (room !== undefined) syncRoomShortcut(room);
     if (openId) void openPlugins();
     else plugins.changed(null, sessions);
   });
+  // 启动只读取入口元数据，首次进入小屋时才创建隔离视图和图形上下文。
+  void call('plugins', { action: 'room-shortcut' }).then(syncRoomShortcut).catch(() => {});
   void openPlugins();
   changelog = new ChangelogView($('#changelog'), state.appVersion, bridge.command);
   resetTracker = new ResetTrackerView($('#reset-tracker'), call, reportingZone(), state.resetReminders);
@@ -867,10 +948,12 @@ async function start() {
     saveGear: async ({ characterId, ...selection }) => {
       // 非龙娘角色的衣服用自己的换装指令，画风始终携带目标角色走共用装备指令。
       const command = selection.slotId === 'clothes' && { kanna: 'kanna-outfit', maro: 'maro-outfit' }[characterId];
-      state.settings = command
+      // 保存期间监控推送会替换整个 state。等回执到达再读取最新对象，避免写回旧快照。
+      const settings = command
         ? await call(command, selection.itemId)
         : await call('dragon-equipment', { ...selection, characterId });
-      return state.settings;
+      state.settings = settings;
+      return settings;
     },
     toast,
   });
@@ -882,8 +965,11 @@ async function start() {
   bridge.onLocale(changeLanguage);
   // 修复会结束当前试听并重建设备，设置草稿保持当前内容。
   bridge.onAudioReady(receiveAudioRepair);
-  for (const b of document.querySelectorAll('.main-nav button'))
-    b.addEventListener('click', () => switchTab(b.dataset.tab));
+  // 已安装插件的快捷入口可能在窗口运行期间出现。
+  $('.main-nav').addEventListener('click', event => {
+    const button = event.target.closest('button[data-tab]');
+    if (button) switchTab(button.dataset.tab);
+  });
   for (const button of document.querySelectorAll('[data-settings-tab]'))
     button.addEventListener('click', () => switchSettingsTab(button.dataset.settingsTab));
   for (const button of document.querySelectorAll('[data-insert]'))
@@ -991,6 +1077,8 @@ async function start() {
     if (event.target.name === 'snowEnabled') syncSnowControls(event.currentTarget);
     if (event.target.type === 'range') updateRange(event.target);
   });
+  // 切到其他设置页再保存时，也能看到行为页中尚未修正的输入。
+  $('#resume-options').addEventListener('invalid', () => switchSettingsTab('behavior'), true);
   $('#settings-form').addEventListener('submit', async (event) => {
     event.preventDefault();
     $('#save-settings').disabled = true;

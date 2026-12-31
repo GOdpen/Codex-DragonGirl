@@ -80,11 +80,71 @@ test('macOS 根据原生窗口层级纠正被宿主遮挡的气泡', (t) => {
   assert.deepEqual(calls, [[3, 'topmost', true, 'normal', 1], [3, 'above', 'window:2:0']]);
 });
 
+// 测量回执可能先于渲染帧。连点时只允许最新内容显示，不能重放已收起的语录。
+test('连续轻点后等待当前额度绘制，拒绝旧语录和过期回执', (t) => {
+  const { pet, calls } = fixture(t, null);
+  const bubble = pet.windows.get('bubble');
+  let visible = false;
+  bubble.isVisible = () => visible;
+  bubble.showInactive = () => { visible = true; calls.push(['show', pet.bubbleModel.text]); };
+  Object.assign(pet, {
+    ready: new Set(['bubble']), visible: true, state: { speechEnabled: true },
+    appearance: { settings: { pinnedBubble: true }, pack: { id: 'example', dialogue: { chat: ['旧语录'] } } },
+    dialogueCounts: new Map(), cursorPositions: new Map(),
+    bubbleModel: { showId: 0, revision: 0, measuredRevision: -1, typingId: null, maxWidth: 242, maxHeight: 204 },
+    delegate: { bubbleFor: () => '本轮额度' },
+    // 仅验证内存中的显示顺序，不定位原生窗口。
+    positionBubble() {},
+    // 跳过系统输入状态设置。
+    setInteractive() {},
+    // 不访问真实鼠标。
+    pollCursor() {},
+    // 用布尔状态模拟窗口收起。
+    hideWindow() { visible = false; },
+  });
+  // 分开发出测量和绘制回执，以便在两次回执之间改变显示状态。
+  const measure = revision => pet.resizeBubble({ revision, width: 242, height: 204 });
+  pet.toggleBubble();
+  measure(1);
+  pet.presentBubble(1);
+  assert.ok(visible);
+  pet.toggleBubble();
+  assert.equal(pet.bubbleModel.text, '旧语录');
+  measure(2);
+  pet.toggleBubble();
+  assert.equal(visible, false);
+  pet.toggleBubble();
+  assert.equal(pet.bubbleModel.showId, 2);
+  measure(3);
+  assert.equal(visible, false, '排版后还没有新帧，不能打开原生窗口');
+  pet.presentBubble(2);
+  assert.equal(visible, false);
+  pet.showBubble('最新额度', 'usage');
+  pet.presentBubble(3);
+  measure(3);
+  assert.equal(visible, false);
+  measure(4);
+  pet.suppressedByFollow = true;
+  pet.presentBubble(4);
+  assert.equal(visible, false);
+  pet.suppressedByFollow = false;
+  pet.visible = false;
+  pet.presentBubble(4);
+  assert.equal(visible, false);
+  pet.visible = true;
+  pet.presentBubble(4);
+  pet.presentBubble(4);
+  assert.deepEqual(calls, [['show', '本轮额度'], ['show', '最新额度']]);
+  pet.hideBubble();
+  pet.presentBubble(4);
+  assert.equal(visible, false);
+});
+
 // 先根据气泡的范围选层级，原生显示返回后再纠正 AppKit 自己做的排序。
 test('macOS 气泡完成测量后在原生显示前后同步层级', (t) => {
   const { pet, calls } = fixture(t, [2, 1], 'darwin');
   const bubble = pet.windows.get('bubble');
-  pet.bubbleVisible = true;
+  pet.visible = pet.bubbleVisible = true;
   pet.bubbleModel = { revision: 1, measuredRevision: -1, maxWidth: 300, maxHeight: 200 };
   pet.cursorPositions = new Map();
   pet.positionBubble = () => {};
@@ -93,8 +153,46 @@ test('macOS 气泡完成测量后在原生显示前后同步层级', (t) => {
   bubble.isVisible = () => false;
   bubble.showInactive = () => calls.push(['show']);
   pet.resizeBubble({ revision: 1, width: 250, height: 180 });
+  assert.deepEqual(calls, []);
+  pet.presentBubble(1);
   assert.deepEqual(calls, [['stack', false], ['show'], ['stack', true]]);
 });
+
+// 无界面模拟排版完成后宿主关闭，macOS 在显示前校正层级时才发现宿主已经消失。
+for (const view of ['bubble', 'plugin-bubble', 'wait-list']) {
+  test('显示前的层级检查丢失宿主，不能复活已隐藏的 ' + view, t => {
+    const { pet, calls } = fixture(t, [2], 'darwin');
+    const window = pet.windows.get('bubble');
+    pet.windows.set(view, window);
+    const bounds = { x: 30, y: 40, width: 240, height: 170 };
+    window.getBounds = () => bounds;
+    window.isVisible = () => false;
+    window.showInactive = () => calls.push('意外显示');
+    Object.assign(pet, {
+      visible: true, ready: new Set([view]), cursorPositions: new Map(),
+      bubbleVisible: view === 'bubble', pluginBubbleVisible: view === 'plugin-bubble',
+      waitListOpen: view === 'wait-list', bubbleModel: { revision: 1, measuredRevision: 1 },
+      pluginBubbleModel: { revision: 1, measuredRevision: 1 },
+      // 测试只关心可见性，不查询系统显示器和鼠标。
+      waitBounds: () => bounds,
+      // 保留内存里的测量结果，避免调用真实窗口。
+      positionPluginBubble() {},
+      // 记录隐藏后的无效刷新。
+      pollCursor() { calls.push('意外刷新'); },
+      // 模拟真实窗口排序发现宿主丢失后，同步执行的收起操作。
+      followFrame(frame) {
+        assert.equal(frame, null);
+        this.suppressedByFollow = true;
+        this.bubbleVisible = this.pluginBubbleVisible = this.waitListOpen = false;
+        calls.push('收起');
+      },
+    });
+    if (view === 'bubble') pet.presentBubble(1);
+    else if (view === 'plugin-bubble') pet.presentPluginBubble();
+    else pet.positionWaitList();
+    assert.deepEqual(calls, ['收起']);
+  });
+}
 
 // 打开待办后保持用户选择的气泡层级，列表始终在两者之上。
 test('待办列表与两个气泡独立排序，关闭列表不影响信封或气泡', t => {

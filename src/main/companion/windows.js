@@ -41,7 +41,8 @@ export class CompanionWindows {
         webSecurity: true,
         // 跟随宿主切换时，透明角色小窗可能仍可见却暂时收不到绘制帧。
         // 真正隐藏时仍由 visible 布局显式暂停动画。
-        backgroundThrottling: !(process.platform === 'win32' && view === 'character'),
+        // 系统气泡在隐藏期间也要先绘制新内容，再通知主进程显示。
+        backgroundThrottling: view !== 'bubble' && !(process.platform === 'win32' && view === 'character'),
       },
     });
     // Windows 的角色窗口会丢弃部分后台按下。显示前接管原生鼠标激活，角色仍不抢焦点。
@@ -219,6 +220,7 @@ export class CompanionWindows {
       locate(event, 'bubble')?.resizeBubble(measurement);
       locate(event, 'plugin-bubble')?.resizePluginBubble(measurement);
     });
+    ipcMain.on('dg:bubble-painted', (event, revision) => locate(event, 'bubble')?.presentBubble(revision));
     ipcMain.on('dg:asset-error', (event) => locate(event, 'character')?.hide());
   }
 
@@ -239,6 +241,15 @@ export class CompanionWindows {
     this.syncCompletionFocusable();
     if (process.platform === 'darwin') this.syncWindowStacking(true);
     if (!this.followMode) this.restoreDesktopOrder(window);
+  }
+
+  // macOS 校正层级时可能同步丢失宿主并收起整组窗口。显示前后都要重新核对，避免把旧气泡单独弹回桌面。
+  showOverlayInactive(view) {
+    if (process.platform === 'darwin') this.syncWindowStacking();
+    const window = this.windows.get(view);
+    if (!this.visible || this.suppressedByFollow || this.stopping || !window || window.isDestroyed()) return false;
+    this.showWindowInactive(window);
+    return !this.suppressedByFollow && !this.stopping;
   }
 
   // 原生显示已把目标窗口置前，点下层则要连同目标一起移动。信封消失时两扇气泡都要恢复到角色上方。
@@ -311,10 +322,7 @@ export class CompanionWindows {
     const current = window.getBounds();
     if (RECT_KEYS.some(key => current[key] !== bounds[key])) window.setBounds(bounds, false);
     if (update) window.webContents.send('dg:wait-list', this.waits);
-    if (!window.isVisible()) {
-      if (process.platform === 'darwin') this.syncWindowStacking();
-      this.showWindowInactive(window);
-    }
+    if (!window.isVisible() && !this.showOverlayInactive('wait-list')) return;
     if (update) this.pollCursor(true);
   }
 

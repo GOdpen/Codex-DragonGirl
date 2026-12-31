@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { nativeBridgePath } from '../core/platform.js';
-import { detectComposerAnchor, normalizedComposerAnchor } from '../shared/composer-anchor.js';
+import { detectComposerAnchor, expiredComposerAnchor, normalizedComposerAnchor } from '../shared/composer-anchor.js';
 import { COMPOSER_ANCHOR_GRACE, COMPOSER_RETRY_DELAYS, COMPOSER_STABLE_MS } from '../shared/composer-placement.js';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -64,7 +64,9 @@ export function observeWindowsComposer(host, report, launch = launchSampler) {
         const now = Date.now();
         firstFrameAt ??= now;
         if (now - firstFrameAt >= COMPOSER_STABLE_MS) failures = 0;
-        if (size !== width + ':' + height || now - previousAt > COMPOSER_ANCHOR_GRACE) previous = null;
+        // 与视频采集一致，尺寸变化完全重置，遮挡超时只保留已确认的分栏信息。
+        if (size !== width + ':' + height) previous = null;
+        else if (now - previousAt > COMPOSER_ANCHOR_GRACE) previous = expiredComposerAnchor(previous);
         size = width + ':' + height;
         const found = detectComposerAnchor({ width, height: band, pixels }, previous);
         if (found && !found.obscured) { previous = found; previousAt = now; }

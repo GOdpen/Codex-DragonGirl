@@ -20,6 +20,9 @@ DragonGirl is a desktop companion and a **dashboard for Codex quotas and local u
 
 ## Features
 
+- **Dragon Home** is an optional 3D plugin. Install and enable it under **Plugins**, then open it from the sidebar. Furnish a three-floor apartment, host neighbors and take the elevator down to explore town. Layouts and progress stay on your device. WebGL 2 is required and hardware acceleration is recommended. Leaving the room closes its scene. The desktop companion runs without loading the 3D engine.
+- Install **Dafeiyu** and **Jiqimao** individually under **Plugins**. Choose a companion and one of six art styles in **Companion Setup**. The selected category stays open as you change outfits.
+
 - **Plugins** let you install official add-ons in one click or import community ZIP files. Installed official plugins update automatically when compatible versions are available. They work offline and keep their previous version if an update fails. Install Water break under Plugins, set hours and serving size, then log drinks from the thought bubble above the companion or from its menu. Plugin reminders can appear alongside system bubbles. When they overlap, the first bubble stays in front. Click the exposed part of the other bubble to bring it forward. Even if you click a button, it takes a second click to log a drink. History lets you review estimated intake, edit entry times and amounts, delete entries, and add missing drinks. Disabling keeps your data. When uninstalling, choose whether to keep it for a future install or delete it permanently.
 - **DragonGirl Match 3** is an optional official plugin. Install it from **Plugins** and choose **Start game** on its card. Drag or select adjacent gems on the 8×8 board and use power-ups to clear levels offline. Your game saves automatically when you play. Replaying a level keeps your level number and total score. With Boss mode enabled, press `Esc` to hide the board and mute game sounds. Press it again to resume.
   - Each new piece on a starting board, replay, or refill has a 5% chance of one ice layer, 3% of two layers, and 3% of being a power-up. The rest are ordinary gems. Frozen gems can fall but cannot swap. A color match or power-up breaks one layer per round. Breaking the last layer also clears the gem.
@@ -138,6 +141,16 @@ Linux uses a per-user XDG autostart entry. **Start with Codex** waits for the sa
 
 On Windows, following targets Codex and ChatGPT desktop windows run by the same system user. If the app cannot see a protected window or a process run by another user, use standalone desktop mode and add the data folder manually. WSL accounts and Linux windows use their own environments.
 
+### Auto-resume after a usage limit
+
+In **System Settings → Behavior**, enable **Resume after usage limits reset** and save. This is off by default. Keep DragonGirl running and the original chat open in Codex. Each new usage-limit event identifies its own instance and main chat. Subagents, hidden instances and interruptions from before activation are excluded.
+
+Once a live account check confirms usage is available, DragonGirl waits 30 seconds by default, checks again and queues one “Continue” message in the same chat. Each chat defaults to one consecutive resume. Starting a new turn yourself resets the count. Open **Advanced settings** to edit the message, delay or limit (1–10).
+
+Changes to the account, folder or chat, pending messages, and unavailable quota or queue information block submission. Each failed turn gets at most one attempt, even if the reply is lost. This requires a CLI with experimental queue support. Manual input can still arrive between the last check and submission. Switching the feature off and saving stops monitoring without interrupting tasks. Already queued messages may run when you reopen the chat. Review or remove them in Codex.
+
+DragonGirl opens a separate CLI connection to verify the original chat only after a usage-limit event. Pending task IDs and identity fingerprints stay in the local snapshot. Settings imports and exports clear the authorization and custom message. Attempt records in `auto-resume/` prevent retries across restarts.
+
 ### Account tests
 
 A test consumes the selected accounts' real quota. It launches new sessions in an empty working directory with restricted tools. Compare responses yourself with the pelican animation or a custom prompt. For an HTML preview, ask for a self-contained page with inline assets.
@@ -186,6 +199,8 @@ In System Settings → Statistics → Ledger time zone, follow the system or sea
 | Linux | `~/.config/Codex DragonGirl/`, or the corresponding `XDG_CONFIG_HOME` directory |
 
 The folder holds `preferences.json`, `settings.json`, `usage.sqlite`, quota snapshots, and local character and sound files. Imported WAV clips and names live in `sound-library/`. Copy that folder with `settings.json` to migrate clips and event assignments. The index stores statistical fields. It excludes conversation text, answers, and tool output. Releases contain no personal account, conversation, or database files.
+
+Quota and official usage checks run with plugins disabled in DragonGirl’s own Codex CLI processes. Each account folder has a separate connection. DragonGirl keeps up to two connections open between refreshes and runs at most four read-only query processes at a time. It closes connections on inactivity, when you hide the folder, or when you quit. Your Codex plugin settings stay unchanged.
 
 DragonGirl leaves original session logs intact. The official CLI can refresh its own login cache. Keep your user data folder through upgrades. Deleting it clears DragonGirl's settings and ledger.
 

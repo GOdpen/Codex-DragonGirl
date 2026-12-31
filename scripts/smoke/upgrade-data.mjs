@@ -34,9 +34,10 @@ async function runtime(base, bundled) {
 async function verify(expected, round) {
   const { plugins, settings, state, ledger } = await runtime(root, 'plugins');
   try {
-    // 逐项保留旧版偏好。新增设置单独列出预期值，避免套用新版默认值掩盖意外开启。
+    // 老版本没有授予自动续接权限，升级和再次启动都保持关闭。
     assert.deepEqual(settings.value, {
       ...expected.settings,
+      autoResumeEnabled: false, autoResumeLimit: 1, autoResumeDelay: 30, autoResumeMessage: '继续', autoResumeSince: 0,
       statusTap: true, statusSuccess: true, statusFailure: true,
       idleFaceCycle: false, idleFaceBlinks: 3, idleFaceRandom: false, idleActionRandom: false,
       idleActionBlinks: 3, idleOverridesStatus: false, statusOverridesIdle: true,

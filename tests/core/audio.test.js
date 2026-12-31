@@ -6,7 +6,7 @@ import os from 'node:os';
 import { createHash } from 'node:crypto';
 import { SoundEngine } from '../../src/renderer/audio.js';
 import { AUDIO_FILES, AUDIO_GROUPS, eventAudioId } from '../../src/shared/audio-library.js';
-import { MATCH3_AUDIO_FILES, MATCH3_AUDIO_GAINS, MATCH3_AUDIO_SOURCES } from '../../plugins/match3/shared/match3-audio.js';
+import { MATCH3_AUDIO_FILES, MATCH3_AUDIO_GAINS, MATCH3_AUDIO_SOURCES, MATCH3_EFFECTS } from '../../plugins/match3/shared/match3-audio.js';
 import { normalizeSettings } from '../../src/core/settings.js';
 import { verifyAudioLibrary } from '../../src/core/audio-library-store.js';
 
@@ -138,6 +138,45 @@ test('消消乐自选音效的来源、音量及随包文件一致', async () =>
     assert.equal(createHash('sha256').update(bytes).digest('hex'), sha256);
   }
   assert.equal(originals.size, cues.length);
+});
+
+// 无界面验证签名插件的独立播放器。冷启动和静音不打开设备，只能在本包内读取列出的原声。
+test('签名棋盘预热龙息和祝福，连锁破冰不打断道具，静音后不补播', async () => {
+  const context = new TestContext();
+  const reads = [];
+  const engine = new SoundEngine({
+    pluginEffects: MATCH3_EFFECTS,
+    createContext: () => context,
+    // 只允许读取待打包的本地文件，验证取回的实际内容再交给内存中的解码器。
+    fetchFile: async url => {
+      reads.push(url);
+      return new Response(await fs.readFile(url));
+    },
+  });
+  await engine.configure({ soundEnabled: false, volume: 0 });
+  assert.equal(engine.device, undefined);
+  assert.deepEqual(reads, []);
+  assert.ok(await engine.configure({ soundEnabled: true, volume: .35 }));
+  assert.deepEqual(reads, Object.values(MATCH3_AUDIO_FILES).map(file => './' + file));
+  await assert.rejects(engine.load('ya1'));
+  assert.equal(await engine.playEffect('match3', '../breath'), false);
+  assert.equal(await engine.playEffect('other', 'breath'), false);
+  const breath = await engine.playEffect('match3', 'breath');
+  const blessing = await engine.playEffect('match3', 'blessing', 110);
+  const ice = await engine.playEffect('match3', 'ice-break', 390);
+  assert.deepEqual([...engine.active], [breath, blessing, ice]);
+  assert.deepEqual(breath.gain.gain.calls[0], ['value', .35 * .76, 0]);
+  assert.deepEqual(blessing.gain.gain.calls[0], ['value', .35 * .82, .11]);
+  await engine.configure({ soundEnabled: false, volume: 0 });
+  assert.ok([breath, blessing, ice].every(voice => voice.node.stops.length === 1));
+  assert.equal(await engine.playEffect('match3', 'breath'), false);
+  await engine.configure({ soundEnabled: true, volume: .5 });
+  assert.equal(engine.active.size, 0);
+  const resumed = await engine.playEffect('match3', 'blessing');
+  assert.deepEqual(resumed.gain.gain.calls[0], ['value', .5 * .82, 0]);
+  assert.equal(reads.length, Object.keys(MATCH3_AUDIO_FILES).length);
+  engine.stopEffects('match3');
+  assert.equal(resumed.node.stops.length, 1);
 });
 
 // 预热走现有解码缓存，按已保存的主音量起播，重复道具收敛到一个待播和一个播放节点。

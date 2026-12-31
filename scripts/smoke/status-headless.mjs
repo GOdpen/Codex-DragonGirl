@@ -16,7 +16,7 @@ if (target) await fs.mkdir(target, { recursive: true });
 // 逐像素比较切换画风前后的帧，避免解码大图时浏览器自动切换绘制后端产生抗锯齿差异。
 const browser = await chromium.launch({ headless: true,
   channel: process.env.DRAGONGIRL_HEADLESS_CHANNEL || undefined,
-  args: ['--disable-accelerated-2d-canvas'],
+  args: ['--mute-audio', '--disable-audio-output', '--disable-accelerated-2d-canvas'],
 });
 const errors = [];
 try {

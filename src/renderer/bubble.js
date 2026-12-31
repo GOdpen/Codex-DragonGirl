@@ -28,6 +28,7 @@ let renderedShowId = -1;
 let animatedShowId = -1;
 let prayerTyping = null;
 let speechTransition = null;
+let pendingPaint = null;
 
 // 所有动态内容都通过文本节点写入，账户名称与自定义模板不能注入 HTML。
 function element(tag, className, text) {
@@ -357,6 +358,14 @@ function render(model) {
   const measured = model.measuredRevision === model.revision;
   const ready = keepVisible || measured;
   document.body.dataset.ready = String(ready);
+  // 首个动画帧在绘制之前执行，下一帧才能确认新内容已获一次绘制机会。
+  if (measured && model.pendingShow && pendingPaint !== model.revision) {
+    const { revision } = model;
+    pendingPaint = revision;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (renderedRevision === revision && !speechTransition) bridge.bubblePainted(revision);
+    }));
+  }
   // 原生坐标可能先于排版回执到达；椭圆就绪或方向改变后用原地鼠标再做一次真实路径命中。
   if (ready && lastCursor) routeCursor(lastCursor, !keepVisible);
   if (ready && model.typingId != null && !sameTyping) startPrayerTyping(model);

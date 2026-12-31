@@ -1,5 +1,6 @@
 import { defaultText } from '../shared/i18n.js';
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { AccountSessions } from './quota-session.js';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -103,139 +104,72 @@ export function readAccountActivity(home, options) {
   return queryAccount(home, options, true);
 }
 
-// 两种只读查询共用握手、超时和退出清理，各自使用独立进程和请求编号。
-async function queryAccount(
-  home,
-  { appPath, networkEnv = {}, timeout = 15000, signal, executable, prefixArgs = [], details = false } = {},
-  activity,
-) {
-  if (signal?.aborted) throw new Error('查询已取消');
-  const cli = executable || (await locateCodex(appPath, { signal }));
-  if (signal?.aborted) throw new Error('查询已取消');
-  return new Promise((resolve, reject) => {
-    const env = accountEnvironment(home, networkEnv);
-    // 运行时前缀兼容脚本形式的 CLI，始终使用参数数组且不启用 shell。
-    const child = spawn(cli, [...prefixArgs, 'app-server', '--stdio'], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
-    let buffer = '',
-      initialized = false,
-      finished = false;
-    let quotaRequestId = 3;
-    let quotaUnavailable = false;
-    let quotaRequiresAccount = false;
-    const replies = {};
-    // 序列化请求并处理退出过程中的 EPIPE。
-    const send = (message) => {
-      if (!finished && !child.stdin.destroyed) child.stdin.write(JSON.stringify(message) + '\n');
-    };
-    // 请求完成与取消统一清理定时器和进程，避免后台泄漏。
-    const finish = (error) => {
-      if (finished) return;
-      finished = true;
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', cancel);
-      child.stdin.end();
-      child.kill();
-      const killer = setTimeout(() => {
-        if (child.exitCode === null) child.kill('SIGKILL');
-      }, 1500);
-      killer.unref();
-      if (error) return reject(error);
-      // 同一 CLI 会话的额度响应只用于核对账户归属，不影响现有额度轮询，也不读取邮箱。
-      if (activity) {
-        const failure = replies[5]?.error || replies[3]?.error;
-        if (failure) return reject(new Error(rpcError(failure)));
-        return resolve({ accountId: replies[3]?.result?.accountId, buckets: replies[5]?.result?.dailyUsageBuckets });
-      }
-      resolve({
-        account: replies[2]?.result?.account || null,
-        quota: replies[3]?.result || null,
-        quotaUnavailable,
-        errors: {
-          quota: !quotaUnavailable && replies[3]?.error ? rpcError(replies[3].error) : null,
-        },
-        cli,
-      });
-    };
-    const cancel = () => finish(new Error('查询已取消'));
-    const timer = setTimeout(() => finish(new Error('Codex query timeout')), timeout);
-    signal?.addEventListener('abort', cancel, { once: true });
-    if (signal?.aborted) {
-      cancel();
-      return;
-    }
-    child.stdin.on('error', () => {});
-    child.on('error', finish);
-    child.on('exit', () => {
-      if (!finished) finish(new Error('Codex 查询服务提前退出'));
+// 只检查文件标识，登录、注销、切换供应商或替换 CLI 后重建连接。绝不读取凭据和配置内容。
+async function fileStamp(file) {
+  const info = await fs.stat(file, { bigint: true }).catch(() => null);
+  return info && [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs];
+}
+
+// 仅监控器传入可复用的会话，独立调用完成就释放子进程。
+function queryAccount(home, options = {}, activity) {
+  return queryCodex(home, options, (rpc, cli) => readSnapshot(rpc, cli, activity, options.details ?? false));
+}
+
+// 额度与续接各用独立的连接池，只共享 CLI 定位、环境及登录文件变更检测。
+export function queryCodex(home, options, read) {
+  const { sessions = new AccountSessions({ maxIdle: 0 }), appPath, networkEnv, executable, prefixArgs = [] } = options;
+  // 每轮重新计算进程环境，代理和证书变化后不可沿用原连接。
+  const prepare = async signal => {
+    const cli = executable || await locateCodex(appPath, { signal });
+    const stamps = await Promise.all([cli, path.join(home, 'auth.json'), path.join(home, 'config.toml')].map(fileStamp));
+    return { cli, env: accountEnvironment(home, networkEnv), prefixArgs: [...prefixArgs], stamps };
+  };
+  return sessions.query(home, options, prepare, read);
+}
+
+// 只在首次查询时握手。每次仍从服务读取新数据，按日活动不查询账号邮箱。
+async function readSnapshot(rpc, cli, activity, details) {
+  if (!rpc.initialized) {
+    const hello = await rpc.request('initialize', {
+      clientInfo: { name: 'dragongirl', title: 'GPT龙娘', version: '1.2.0' },
+      capabilities: { experimentalApi: false },
     });
-    // 流式解码保留跨数据块的中文套餐与额度桶名称。
-    child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => {
-      buffer += chunk;
-      if (buffer.length > 4 * 1024 * 1024) {
-        finish(new Error('异常响应过大'));
-        return;
-      }
-      let n;
-      while ((n = buffer.indexOf('\n')) !== -1) {
-        const line = buffer.slice(0, n);
-        buffer = buffer.slice(n + 1);
-        let m;
-        try {
-          m = JSON.parse(line);
-        } catch {
-          continue;
-        }
-        if (!m || m.method) continue;
-        if (m.id === 1 && !initialized) {
-          if (m.error) {
-            finish(new Error(rpcError(m.error)));
-            return;
-          }
-          initialized = true;
-          send({ method: 'initialized', params: {} });
-          if (activity) send({ id: 5, method: 'account/usage/read' });
-          else send({ id: 2, method: 'account/read', params: { refreshToken: false } });
-          send({
-            id: 3,
-            method: 'account/rateLimits/read',
-            params: { excludeResetCreditDetails: !details },
-          });
-        }
-        if (m.id === 2) replies[2] = m;
-        if (activity && m.id === 5) replies[5] = m;
-        if (m.id === quotaRequestId) {
-          // 自行认证的站点与未登录的官方账号可能收到同一错误，等账号响应后再区分。
-          quotaUnavailable = m.error?.code === -32600 && m.error.data?.reason === 'usageUnavailable';
-          quotaRequiresAccount = m.error?.code === -32600 && QUOTA_AUTH_MESSAGES.has(m.error.message);
-          // 旧版 app-server 只接受空参数；收到参数错误时换新请求编号重试一次。
-          if (quotaRequestId === 3 && !quotaUnavailable && !quotaRequiresAccount && [-32600, -32602].includes(m.error?.code)) {
-            quotaRequestId = 4;
-            send({ id: quotaRequestId, method: 'account/rateLimits/read', params: null });
-          } else replies[3] = m;
-        }
-        if (activity) {
-          if (replies[5] && replies[3]) return finish();
-          continue;
-        }
-        if (replies[2] && replies[3]) {
-          // 账号查询本身失败时保留诊断，不能用额度接口的不可用状态掩盖登录过期。
-          if (replies[2].error && !replies[3].result) return finish(new Error(rpcError(replies[2].error)));
-          const account = replies[2].result;
-          if (quotaRequiresAccount && !quotaUnavailable)
-            quotaUnavailable = account?.account?.type === 'apiKey' || account?.requiresOpenaiAuth === false;
-          finish();
-          return;
-        }
-      }
-    });
-    send({
-      id: 1,
-      method: 'initialize',
-      params: {
-        clientInfo: { name: 'dragongirl', title: 'GPT龙娘', version: '1.2.0' },
-        capabilities: { experimentalApi: false },
-      },
-    });
-  });
+    if (hello.error) throw new Error(rpcError(hello.error));
+    rpc.send({ method: 'initialized', params: {} });
+    rpc.initialized = true;
+  }
+  const [info, limits] = await Promise.all([
+    activity ? rpc.request('account/usage/read') : rpc.request('account/read', { refreshToken: false }),
+    readLimits(rpc, details),
+  ]);
+  const { reply, unavailable, requiresAccount } = limits;
+  if (activity) {
+    if (info.error || reply.error) throw new Error(rpcError(info.error || reply.error));
+    return { accountId: reply.result?.accountId, buckets: info.result?.dailyUsageBuckets };
+  }
+  // 账号查询失败时保留诊断。自行认证的站点与未登录的官方账号可能收到相同的认证前提错误。
+  if (info.error && !reply.result) throw new Error(rpcError(info.error));
+  const account = info.result?.account || null;
+  const quotaUnavailable = unavailable || (requiresAccount && (account?.type === 'apiKey' || info.result?.requiresOpenaiAuth === false));
+  const error = !quotaUnavailable && reply.error ? rpcError(reply.error) : null;
+  // 系统凭据存储的重新登录不一定修改 auth.json，登录失效后下一轮须重新载入。
+  if (error === RPC_MESSAGES.login) rpc.close();
+  return {
+    account, userId: info.result?.userId, quota: reply.result || null, quotaUnavailable, cli,
+    errors: { quota: error },
+  };
+}
+
+// 旧服务只接受空参数，最多换新编号重试一次，认证错误不重试。
+async function readLimits(rpc, details) {
+  let params = { excludeResetCreditDetails: !details };
+  for (;;) {
+    const reply = await rpc.request('account/rateLimits/read', params);
+    const error = reply.error;
+    const unavailable = error?.code === -32600 && error.data?.reason === 'usageUnavailable';
+    const requiresAccount = error?.code === -32600 && QUOTA_AUTH_MESSAGES.has(error.message);
+    if (!params || unavailable || requiresAccount || ![-32600, -32602].includes(error?.code))
+      return { reply, unavailable, requiresAccount };
+    params = null;
+  }
 }

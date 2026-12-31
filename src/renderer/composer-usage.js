@@ -1,4 +1,4 @@
-import { detectComposerAnchor, normalizedComposerAnchor } from '../shared/composer-anchor.js';
+import { detectComposerAnchor, expiredComposerAnchor, normalizedComposerAnchor } from '../shared/composer-anchor.js';
 import { COMPOSER_ANCHOR_GRACE, COMPOSER_LEFT_SHIFT, COMPOSER_UP_SHIFT, COMPOSER_RETRY_DELAYS, COMPOSER_STABLE_MS } from '../shared/composer-placement.js';
 
 const bridge = window.composerUsage;
@@ -41,7 +41,7 @@ function sendAnchor(target, anchor, paused = false) {
 
 // 将当前已经绘制的透明字形换算成视频像素，用来识别捕获画面中自己的悬浮文字。
 function capturedLabel() {
-  if (!previous || !content?.captureRatio || metrics.style.visibility !== 'visible') return null;
+  if (!previous?.microphone || !content?.captureRatio || metrics.style.visibility !== 'visible') return null;
   const ratio = content.captureRatio;
   const width = Math.round(displayCanvas.clientWidth * ratio), height = Math.round(displayCanvas.clientHeight * ratio);
   if (width < 1 || height < 1) return null;
@@ -64,15 +64,15 @@ function analyze(target) {
     const band = Math.min(height, Math.max(180, Math.round(height * 0.23)));
     const size = `${width}:${height}`;
     if (imageSize !== size) { previous = null; previousAt = 0; imageSize = size; }
+    // 超时先丢弃可见位置，仅在同一尺寸的采样中保留分栏排除信息。
+    if (Date.now() - previousAt > COMPOSER_ANCHOR_GRACE) previous = expiredComposerAnchor(previous);
     if (canvas.width !== width || canvas.height !== band) { canvas.width = width; canvas.height = band; }
     graphics.drawImage(video, 0, height - band, width, band, 0, 0, width, band);
     const found = detectComposerAnchor(graphics.getImageData(0, 0, width, band), previous, capturedLabel());
     if (found && !found.obscured) { previous = found; previousAt = Date.now(); }
-    else if (Date.now() - previousAt > COMPOSER_ANCHOR_GRACE) previous = null;
     sendAnchor(target, normalizedComposerAnchor(found, width, height, band));
   } catch {
     // 重排期间的一次失败交给主进程的短时容错处理，下一帧继续沿已确认位置查找。
-    if (Date.now() - previousAt > COMPOSER_ANCHOR_GRACE) previous = null;
     sendAnchor(target, null);
   }
 }

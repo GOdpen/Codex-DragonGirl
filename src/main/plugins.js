@@ -8,6 +8,7 @@ import { matchesRule, quotaChanged, quotaWindows } from '../core/plugin-rules.js
 import { activeWindow, calendar, PluginClock } from '../core/plugin-clock.js';
 import { isQuiet } from '../core/settings.js';
 import { MATCH3_ID, pluginText, pluginMessage, parameter } from '../shared/plugins.js';
+import { ROOM_ID } from '../core/official-plugins.js';
 import { locale, t } from '../shared/i18n.js';
 import { createOfficialHosts } from './official-hosts.js';
 import { CHARACTERS } from '../shared/characters.js';
@@ -120,11 +121,19 @@ export class PluginManager {
     return null;
   }
 
+  // 只给启用的官方小屋开放快捷入口，不让插件声明任意导航或脚本。
+  roomShortcut() {
+    const item = this.store.items.get(ROOM_ID);
+    if (!item?.state.enabled || !item.state.signed || !item.pkg.official || !item.pkg.view) return null;
+    return { id: ROOM_ID, name: item.pkg.manifest.name, open: this.host.moduleHost?.active?.id === ROOM_ID };
+  }
+
   // 单独发送插件变化，避免日常账本更新重新创建表单。
   refresh(openId) {
     const win = this.host.window;
     if (win && !win.isDestroyed()) {
-      win.webContents.send('dg:plugins', { openId, sessions: Object.fromEntries(Array.from(this.hosts, ([id, host]) => [id, host.session])) });
+      win.webContents.send('dg:plugins', { openId, room: this.roomShortcut(),
+        sessions: Object.fromEntries(Array.from(this.hosts, ([id, host]) => [id, host.session])) });
     }
     for (const pet of this.pets()) pet.updateMenu();
   }
@@ -279,6 +288,7 @@ export class PluginManager {
       return request;
     }
     if (action === 'list') return this.list();
+    if (action === 'room-shortcut') return this.roomShortcut();
     // 外部操作不能传下载地址或运行入口，只能按已签名目录里的编号查找。
     if (this.updater && action === 'check') return this.updater.check();
     // 仅接受当前卡片的明确选择，普通安装、重试下载和自动更新不改写损坏的棋局。

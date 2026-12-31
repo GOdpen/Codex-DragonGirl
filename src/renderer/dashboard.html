@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="app-updates.css" />
     <link rel="stylesheet" href="bubble-outline.css" />
     <link rel="stylesheet" href="plugin-bubble.css" />
+    <link rel="stylesheet" href="room-loading.css" />
     <link rel="stylesheet" href="plugins.css" />
     <link rel="stylesheet" href="plugin-panel.css" />
     <link rel="stylesheet" href="changelog.css" />
@@ -72,6 +73,13 @@
             <path d="M9 4a3 3 0 1 1 6 0v1h4v5h1a3 3 0 1 1 0 6h-1v5h-5v-1a3 3 0 1 0-6 0v1H3v-6h1a3 3 0 1 0 0-6H3V5h6z"/>
           </svg><span data-i18n="plugins.title"></span>
         </button>
+        <template id="room-link">
+          <button data-tab="room" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 10.5 12 3l9 7.5M5 9v11h5v-6h4v6h5V9" />
+            </svg><span></span>
+          </button>
+        </template>
         <button data-tab="changelog">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6 5V19M13 5h6m-6 7h6m-6 7h6" />
@@ -88,6 +96,24 @@
       </nav>
     </aside>
     <main class="workspace">
+      <!-- 本地轻量占位与插件共用内容区。加载时可以返回，侧栏始终可用。 -->
+      <section class="view" id="room" hidden aria-labelledby="room-name">
+        <div class="room-opening">
+          <div class="room-top">
+            <button type="button" id="room-back" data-i18n-aria-label="plugins.back">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6"/></svg>
+            </button>
+            <h1 id="room-name"></h1>
+          </div>
+          <div class="room-wait" role="status" aria-live="polite">
+            <div class="room-peek" aria-hidden="true">
+              <div class="room-peek-portrait"><i></i></div>
+              <div class="room-peek-track"></div>
+            </div>
+            <span data-i18n="plugins.roomLoading"></span>
+          </div>
+        </div>
+      </section>
       <header class="page-header">
         <div class="page-heading">
           <h1 id="title" data-i18n="ui.account-overview"></h1>
@@ -374,6 +400,7 @@
               <button type="button" data-settings-tab="appearance" class="selected" aria-current="page" data-i18n="ui.appearance"></button
               ><button type="button" data-settings-tab="sound" data-i18n="ui.sound"></button
               ><button type="button" data-settings-tab="bubble" data-i18n="ui.bubble"></button
+              ><button type="button" data-settings-tab="behavior" data-i18n="resume.tab"></button
               ><button type="button" data-settings-tab="statistics" data-i18n="ui.statistics"></button
               ><button type="button" data-settings-tab="instances" data-i18n="ui.instance"></button
               ><button type="button" data-settings-tab="data" data-i18n="ui.data"></button>
@@ -1037,6 +1064,66 @@
                     ><button type="button" data-insert="tokens" data-insert-zh="今日用量" data-i18n="ui.today-s-usage"></button
                     ><button type="button" data-insert="status" data-insert-zh="任务状态" data-i18n="ui.task-status"></button>
                   </div>
+                </article>
+              </section>
+              <!-- 打开开关即可按事件自动定位原任务，高级选项默认折叠。 -->
+              <section class="settings-pane" data-settings-pane="behavior" hidden>
+                <article class="panel settings-panel">
+                  <div class="panel-heading">
+                    <div>
+                      <h2 data-i18n="resume.title"></h2>
+                      <p data-i18n="resume.description"></p>
+                    </div>
+                  </div>
+                  <div class="setting-row">
+                    <div class="setting-copy">
+                      <label for="resume-enabled" data-i18n="resume.enabled"></label>
+                      <p id="resume-warning" data-i18n="resume.warning"></p>
+                      <p id="resume-status" role="status" hidden></p>
+                    </div>
+                    <div class="setting-control">
+                      <input type="checkbox" class="switch" role="switch" id="resume-enabled" name="autoResumeEnabled"
+                        aria-controls="resume-options" aria-describedby="resume-warning" />
+                    </div>
+                  </div>
+                  <fieldset id="resume-options" hidden disabled>
+                    <details id="resume-advanced">
+                      <summary>
+                        <span data-i18n="resume.advanced"></span>
+                        <span id="resume-summary"></span>
+                      </summary>
+                      <div class="setting-row">
+                        <div class="setting-copy">
+                          <label for="resume-limit" data-i18n="resume.limit-label"></label>
+                          <p id="resume-limit-help" data-i18n="resume.limit-help"></p>
+                        </div>
+                        <div class="setting-control input-unit">
+                          <input id="resume-limit" name="autoResumeLimit" type="number" required min="1" max="10" step="1"
+                            aria-describedby="resume-limit-help" /><span data-i18n="resume.times"></span>
+                        </div>
+                      </div>
+                      <div class="setting-row">
+                        <div class="setting-copy">
+                          <label for="resume-delay" data-i18n="resume.delay-label"></label>
+                          <p id="resume-delay-help" data-i18n="resume.delay-help"></p>
+                        </div>
+                        <div class="setting-control input-unit">
+                          <input id="resume-delay" name="autoResumeDelay" type="number" required min="1" max="3600" step="1"
+                            aria-describedby="resume-delay-help" /><span data-i18n="ui.sec"></span>
+                        </div>
+                      </div>
+                      <div class="setting-row">
+                        <div class="setting-copy">
+                          <label for="resume-message" data-i18n="resume.message"></label>
+                          <p id="resume-message-help" data-i18n="resume.message-help"></p>
+                        </div>
+                        <div class="setting-control">
+                          <input id="resume-message" name="autoResumeMessage" type="text" maxlength="120" required
+                            aria-describedby="resume-message-help" />
+                        </div>
+                      </div>
+                    </details>
+                  </fieldset>
                 </article>
               </section>
               <section class="settings-pane" data-settings-pane="statistics" hidden>

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Worker } from 'node:worker_threads';
-import { once } from 'node:events';
+import { once, on } from 'node:events';
+import { digest } from '../../src/core/usage-parser.js';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -190,4 +191,49 @@ test('任务线程跳过压缩历史和大图正文，回执不覆盖此后抵�
   assert.deepEqual(tool.latest,['paint']);
   assert.equal(tool.id,3);
   assert.ok(!JSON.stringify(result).includes('secret'));
+});
+
+// 状态表情和官方自动续接共用任务线程。限额失败与用户中止不能串用标记，动画快照不携带账户信息。
+test('启用工作状态时仍保留限额续接回执，用户中止只触发中止反馈',async t=>{
+  const home=await fs.mkdtemp(path.join(os.tmpdir(),'dg-resume-status-'));
+  const dir=path.join(home,'sessions');
+  const now=Date.now()-100;
+  const worker=new Worker(new URL('../../src/workers/task-worker.js',import.meta.url),{
+    workerData:{startedAt:now-1000,waitRoots:[]}});
+  t.after(async()=>{await worker.terminate();await fs.rm(home,{recursive:true,force:true});});
+  await fs.mkdir(dir);
+  const error={codex_error_info:'usage_limit_exceeded'};
+  const rows=[
+    {type:'session_meta',payload:{id:'main-thread',creator_account_id:'example-account'}},
+    msg('task_started',{turn_id:'one'}),
+    response('custom_tool_call_output',{output:'x'.repeat(20000)}),
+    msg('task_complete',{turn_id:'one',error}),
+    msg('task_started',{turn_id:'two'}),
+    msg('turn_aborted',{turn_id:'two',reason:'interrupted',completed_at:now,error}),
+    msg('task_started',{turn_id:'three'}),
+    response('function_call',{name:'imagegen',call_id:'image'}),
+  ];
+  await fs.writeFile(path.join(dir,'events.jsonl'),rows.map((row,i)=>
+    JSON.stringify({timestamp:new Date(now+i).toISOString(),...row})+'\n').join(''));
+  const messages=on(worker,'message',{signal:AbortSignal.timeout(6000)});
+  worker.postMessage({type:'configure',instances:[{id:'test',home}],interval:100,status:'tools',toolActions:['paint']});
+  let tasks,snapshot;
+  for await (const [event] of messages) {
+    if (event.type==='status-activity') snapshot=event.snapshot;
+    if (event.type==='tasks') tasks=event.tasks;
+    if (snapshot && tasks) break;
+  }
+  assert.equal(tasks.length,2);
+  const [limited,cancelled]=tasks;
+  assert.equal(limited.status,'error');
+  assert.equal(limited.usageLimited,true);
+  assert.equal(limited.account,digest('example-account'));
+  assert.equal(limited.interrupted,undefined);
+  assert.equal(cancelled.status,'cancelled');
+  assert.equal(cancelled.interrupted,true);
+  assert.equal(cancelled.usageLimited,undefined);
+  assert.equal(cancelled.account,undefined);
+  assert.deepEqual(snapshot.rows[0].tool.actions,['paint']);
+  assert.ok(!JSON.stringify(snapshot).includes(limited.account));
+  assert.ok(!JSON.stringify([tasks,snapshot]).includes('example-account'));
 });

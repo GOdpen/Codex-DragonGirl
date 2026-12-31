@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="stylesheet" href="room-loading.css" />
+    <link rel="stylesheet" href="room.css" />
+    <link rel="stylesheet" href="panels.css" />
+    <link rel="preload" href="loading/dragon.webp" as="image" />
+    <link rel="preload" href="loading/blink.webp" as="image" />
+    <title>龙娘小屋</title>
+  </head>
+  <body>
+    <!-- 顶栏与画布属于同一场景，查看问答或设置时一同收起。 -->
+    <header id="scene-bar">
+      <button id="back" class="icon" data-label="back">
+        <svg viewBox="0 0 24 24"><path d="M19 12H5m6 6-6-6 6-6" /></svg>
+      </button>
+      <h1 id="title" data-text="title">龙娘小屋</h1>
+      <div id="floors" class="switches" role="group" data-label="floors">
+        <button data-level="1" data-label="first" aria-pressed="true">1F</button>
+        <button data-level="2" data-label="second" aria-pressed="false">2F</button>
+        <button data-level="3" data-label="third" aria-pressed="false">3F</button>
+        <button data-level="0" data-label="building" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5" /></svg>
+        </button>
+      </div>
+      <!-- 别墅独立参观控制，不影响主屋楼层。 -->
+      <div id="villa-floors" class="switches" role="group" data-label="villaFloors" hidden>
+        <button data-villa="outside" data-text="villaOutside"></button>
+        <button data-villa="1">1F</button>
+        <button data-villa="2">2F</button>
+        <button data-villa="all" data-text="villaAll"></button>
+      </div>
+      <div class="header-spacer"></div>
+      <div hidden id="lighting" class="switches" role="group" data-label="lighting">
+        <button id="day" data-light="day" data-label="day" aria-pressed="true">
+          <svg viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="4.25" />
+            <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5" />
+          </svg>
+        </button>
+        <button id="golden" data-light="golden" data-label="golden" aria-pressed="false">
+          <svg viewBox="0 0 24 24">
+            <path d="M2 16h20M5 20h14M6 16a6 6 0 1 1 12 0M12 3v3M3 7l2.5 2.5M21 7l-2.5 2.5" />
+          </svg>
+        </button>
+        <button id="night" data-light="night" data-label="night" aria-pressed="false">
+          <svg viewBox="0 0 24 24"><path d="M20.8 14.3A9 9 0 0 1 9.7 3.2a9 9 0 1 0 11.1 11.1Z" /></svg>
+        </button>
+      </div>
+      <!-- 问号固定在工具组最左侧，地图入口收起时顺序保持不变。 -->
+      <button id="qa" class="icon tool" data-label="qa" aria-controls="qa-page">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9.5" />
+          <path d="M9.3 9a2.8 2.8 0 0 1 5.5.6c0 2.1-2.8 2.2-2.8 4.1M12 17h.01" />
+        </svg>
+      </button>
+      <button id="people" class="icon tool" data-label="people" aria-haspopup="dialog">
+        <svg viewBox="0 0 28 28" aria-hidden="true" class="crest">
+          <path
+            d="M14 25c-1-5-5-8-9-10l4 .5C4 13 2 9 2 3c5 5 8 4 10 8l2 5 2-5c2-4 5-3 10-8 0 6-2 10-7 12.5l4-.5c-4 2-8 5-9 10Z"
+          />
+          <path d="m14 2 2 4-2 3-2-3zM6 9l4 3m12-3-4 3" />
+        </svg>
+      </button>
+      <button id="map" class="icon tool" data-label="map">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3ZM9 3v15m6-12v15" />
+        </svg>
+      </button>
+      <button id="prefs" class="icon tool" data-label="settings" aria-controls="settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path
+            d="M9 4.6 10 2h4l1 2.6 1.8 1 2.7-.3 2 3.4-1.7 2.1v2.4l1.7 2.1-2 3.4-2.7-.3-1.8 1-1 2.6h-4l-1-2.6-1.8-1-2.7.3-2-3.4 1.7-2.1v-2.4L2.5 8.7l2-3.4 2.7.3Z"
+          />
+          <circle cx="12" cy="12" r="3.3" />
+        </svg>
+      </button>
+    </header>
+    <main id="scene">
+      <canvas id="apartment" tabindex="0" data-label="help"></canvas>
+      <!-- 可操作的地标跟随各自的建筑投影，键盘也能直接选择目的地。 -->
+      <div id="pins" role="group" data-label="city" hidden>
+        <button data-destination="home">
+          <svg viewBox="0 0 24 24"><path d="m2 11 10-8 10 8M5 9v12h5v-7h4v7h5V9" /></svg>
+          <span data-text="tower"></span>
+        </button>
+        <button data-destination="market">
+          <svg viewBox="0 0 24 24">
+            <path d="m5 4-3 6q2.5 5 5 0 2.5 5 5 0 2.5 5 5 0 2.5 5 5 0l-3-6ZM4 13v8h16v-8M9 21v-6h6v6" />
+          </svg>
+          <span data-text="market"></span>
+        </button>
+        <button data-destination="ramen">
+          <svg viewBox="0 0 24 24">
+            <path d="M2 12h20c-.5 9-19 9-20 0Zm6 9h8M8 12l9-10m-6 10 10-8M4 9l-1-2m4 0L6 5" />
+          </svg>
+          <span data-text="ramen"></span>
+        </button>
+      </div>
+      <div id="residents" aria-hidden="true"></div>
+      <div id="tools">
+        <button id="locate" class="icon" aria-pressed="false" data-label="locate">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="7.5" />
+            <circle cx="12" cy="12" r="2.1" fill="currentColor" />
+            <path d="M12 1v4m0 14v4M1 12h4m14 0h4" />
+          </svg>
+        </button>
+        <button id="home" class="icon" data-label="home">
+          <svg viewBox="0 0 24 24"><path d="M3 9V4h5M16 4h5v5M21 15v5h-5M8 20H3v-5M9 12h6m-3-3v6" /></svg>
+        </button>
+        <button id="top" class="icon" data-label="top">
+          <svg viewBox="0 0 24 24"><path d="M3 4h18v16H3zm9 0v9m-9 0h4m3 0h6m2 0h3" /></svg>
+        </button>
+        <button id="plus" class="icon" data-label="in">
+          <svg viewBox="0 0 24 24"><path d="M4 12h16M12 4v16" /></svg>
+        </button>
+        <button id="minus" class="icon" data-label="out">
+          <svg viewBox="0 0 24 24"><path d="M4 12h16" /></svg>
+        </button>
+      </div>
+      <!-- 店铺和住宅共用探头横条，加载时仍可由顶部返回。 -->
+      <div id="travel" class="room-wait" role="status" aria-live="polite">
+        <div class="room-peek" aria-hidden="true">
+          <div class="room-peek-portrait"><i></i></div>
+          <div class="room-peek-track"></div>
+        </div>
+        <span id="travel-label" data-text="loadingHome"></span>
+      </div>
+      <div id="trip-error" role="alert" hidden>
+        <span data-text="travelFailed"></span>
+        <button id="retry-trip" data-text="retry"></button>
+        <button id="close-trip-error" class="icon" data-label="close">
+          <svg viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6" /></svg>
+        </button>
+      </div>
+      <div id="warning" role="alert" hidden><span></span><button id="retry" data-text="retry"></button></div>
+    </main>
+    <!-- 保存提示由所有页面共用，隐藏场景不会遮住设置页的保存错误。 -->
+    <span id="status" role="status" aria-live="polite" hidden></span>
+    <!-- 问答和计划直接展示，长文在标题栏下方滚动，群号可以单独选取。 -->
+    <main class="room-page" id="qa-page" aria-labelledby="qa-title" hidden>
+      <div class="page-bar">
+        <button class="icon" data-label="previous" id="close-qa">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg>
+        </button>
+        <h1 id="qa-title" data-text="qa"></h1>
+      </div>
+      <div class="page-scroll" tabindex="0">
+        <div class="page-content">
+          <dl class="questions">
+            <div>
+              <dt data-text="updatesQuestion"></dt>
+              <dd data-text="updatesAnswer"></dd>
+            </div>
+            <div>
+              <dt data-text="heroQuestion"></dt>
+              <dd data-text="heroAnswer"></dd>
+            </div>
+            <div>
+              <dt data-text="friendsQuestion"></dt>
+              <dd data-text="friendsAnswer"></dd>
+            </div>
+            <div>
+              <dt data-text="furnitureQuestion"></dt>
+              <dd data-text="furnitureAnswer"></dd>
+            </div>
+          </dl>
+          <section>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="5" width="18" height="16" rx="3" />
+              <path d="M7 3v4m10-4v4M3 10h18M9 15.5l2 2 4-4" />
+            </svg>
+            <h2 data-text="plans"></h2>
+            <ul>
+              <li data-text="planModels"></li>
+              <li data-text="planPlaces"></li>
+              <li data-text="planNeeds"></li>
+              <li data-text="planActivities"></li>
+            </ul>
+          </section>
+          <section>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M21 11.5a8.8 8.8 0 0 1-9 8.5 10 10 0 0 1-4-.9L3 21l1.5-4.8A8.1 8.1 0 0 1 3 11.5a9 8.5 0 0 1 18 0Z" />
+              <path d="M8 11.5h.01m4 0h.01m4 0h.01" />
+            </svg>
+            <h2 data-text="feedback"></h2>
+            <p><span data-text="community"></span> <strong>1093312010</strong></p>
+          </section>
+        </div>
+      </div>
+    </main>
+    <!-- 场景时间即时保存，环境动画仅本次生效，自由装修继续锁定。 -->
+    <main class="room-page" id="settings" aria-labelledby="settings-name" hidden>
+      <div class="page-bar">
+        <button class="icon" data-label="previous" id="close-settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m7 7-7-7 7-7" /></svg>
+        </button>
+        <h1 id="settings-name" data-text="settings"></h1>
+      </div>
+      <div class="page-scroll">
+        <div class="page-content">
+          <section class="setting-row">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" />
+            </svg>
+            <div>
+              <h2 id="time-title" data-text="time"></h2>
+              <p data-text="timeHint"></p>
+            </div>
+            <div class="clock-options">
+              <div id="clock-mode" class="switches" role="group" aria-labelledby="time-title">
+                <button data-clock="auto" data-text="clockAuto" aria-pressed="true"></button>
+                <button data-clock="custom" data-text="custom" aria-pressed="false"></button>
+              </div>
+              <!-- 自定义后可就地选光照，回到场景仍可用顶栏快速切换。 -->
+              <div id="period" class="switches" role="group" data-label="lighting" hidden>
+                <button data-light="day" data-text="day"></button>
+                <button data-light="golden" data-text="golden"></button>
+                <button data-light="night" data-text="night"></button>
+              </div>
+            </div>
+          </section>
+          <section class="setting-row">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 8h10a3 3 0 1 0-3-3M3 12h15a3 3 0 1 0-3-3M3 16h8a3 3 0 1 1-3 3" />
+            </svg>
+            <div>
+              <h2 data-text="ambient"></h2>
+              <p id="ambient-hint" data-text="ambientHint"></p>
+            </div>
+            <button
+              id="ambient" role="switch" aria-checked="true" data-label="ambient" aria-describedby="ambient-hint"
+            ></button>
+          </section>
+          <section class="setting-row">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="3" width="15" height="6" rx="2" />
+              <path d="M18 6h3v7H11v3" /><rect x="9" y="16" width="4" height="6" rx="1" />
+            </svg>
+            <div>
+              <h2 data-text="decorate"></h2>
+              <p id="decorate-hint" data-text="locked"></p>
+            </div>
+            <button
+              id="decorate" role="switch" aria-checked="false" data-label="decorate" aria-describedby="decorate-hint"
+              disabled
+            ></button>
+          </section>
+        </div>
+      </div>
+    </main>
+    <!-- 角色名只在左上角出现。轮盘按当前视野裁切两侧，完整名册都能通过左右按钮访问。 -->
+    <dialog id="profiles" aria-labelledby="profile-title">
+      <div class="profile-bar">
+        <button type="button" class="icon" id="close-profiles" data-label="previous">
+          <svg viewBox="0 0 24 24"><path d="M19 12H5m7 7-7-7 7-7" /></svg>
+        </button>
+        <h1 id="profile-title" aria-live="polite" data-text="people"></h1>
+      </div>
+      <div id="profile-scroll" role="group" aria-labelledby="profile-title">
+        <section class="podium">
+          <!-- 纹章和光环在三维画布下层。使用同一落脚点，转身时不会跟着模型旋转。 -->
+          <svg id="profile-halo" viewBox="-200 -200 400 400" aria-hidden="true" hidden>
+            <circle r="172" stroke-dasharray="1 7.5" stroke-linecap="round" stroke-width="2"/>
+            <circle r="161" stroke-width="1.2"/>
+            <path d="M-145-47a152 152 0 0 1 104-99m82 0a152 152 0 0 1 104 99m0 94a152 152 0 0 1-104 99m-82 0a152 152 0 0 1-104-99"/>
+            <g id="gem-axis">
+              <path d="M0-181 7-161 0-141-7-161Z" fill="var(--mist)"/>
+              <path fill="currentColor" stroke="none" d="M0-171 3-161 0-151-3-161Z"/>
+              <path d="m-33-159 11-4 5 3-5 3ZM33-159l-11-4-5 3 5 3Z"/>
+            </g>
+            <use href="#gem-axis" transform="rotate(90)"/>
+            <use href="#gem-axis" transform="rotate(180)"/>
+            <use href="#gem-axis" transform="rotate(270)"/>
+            <g fill="currentColor" stroke="none">
+              <path d="m148-108 3 10 8 2-8 3-3 10-3-10-9-3 9-2Z"/>
+              <path d="m-152-97 2 7 6 2-6 2-2 7-2-7-6-2 6-2Z"/>
+              <path d="m-147 92 3 10 8 2-8 3-3 10-3-10-9-3 9-2Z"/>
+            </g>
+          </svg>
+          <div class="group-stage" aria-hidden="true"></div>
+          <canvas id="portrait" tabindex="0" aria-busy="false"></canvas>
+          <div id="profile-spinner" hidden></div>
+          <div id="carousel-controls">
+            <button
+              type="button"
+              class="stepper"
+              id="prev-actor"
+              aria-keyshortcuts="ArrowLeft"
+            >
+              <svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></svg>
+            </button>
+            <button
+              type="button"
+              class="stepper"
+              id="next-actor"
+              aria-keyshortcuts="ArrowRight"
+            >
+              <svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></svg>
+            </button>
+            <div id="position-mark" aria-hidden="true"></div>
+            <button id="view-profile" type="button" aria-controls="profile-sheet" disabled>
+              <span data-text="viewHero"></span>
+            </button>
+          </div>
+          <!-- 两个视图共用上方同一张画布，详情页用服装栏旁的区域给模型定位。 -->
+          <section id="profile-sheet" aria-labelledby="profile-title" hidden>
+            <div class="paper-doll">
+              <!-- 四件图标取自当前模型的发结、菱形镶托、交领刺绣和搭带圆鞋。 -->
+              <svg class="gear-palette" aria-hidden="true" width="0" height="0">
+                <defs>
+                  <linearGradient id="porcelain" x2=".83" y2="1">
+                    <stop stop-color="#fff"/><stop offset=".52" stop-color="#fff7f1"/><stop offset="1" stop-color="#d8c3dd"/>
+                  </linearGradient>
+                  <linearGradient id="satin" x2=".84" y2=".29">
+                    <stop stop-color="#c2a9c4"/><stop offset=".3" stop-color="#fffaf5"/>
+                    <stop offset=".62" stop-color="#fff9f7"/><stop offset="1" stop-color="#dbc3cf"/>
+                  </linearGradient>
+                  <linearGradient id="brass" x2=".7" y2="1">
+                    <stop stop-color="#fff1af"/><stop offset=".36" stop-color="#e0a14e"/><stop offset=".64" stop-color="#fff5c0"/><stop offset="1" stop-color="#c68540"/>
+                  </linearGradient>
+                </defs>
+              </svg>
+              <div class="wardrobe" role="group" aria-labelledby="wardrobe-heading">
+                <h2 id="wardrobe-heading" data-text="wardrobe"></h2>
+                <button type="button" data-garment="cloudKnot" aria-pressed="false">
+                  <svg viewBox="0 0 72 72" aria-hidden="true">
+                    <g transform="rotate(-19 34 34)" stroke="#634b64" stroke-width="2.4" stroke-linejoin="round">
+                      <path fill="url(#satin)" d="M36 42c-6 2-5 12-12 19l4 3 3-5-1 6 5 1 1-8 2 8 6-2-2-6 4 5 3-3c-7-6-6-14-13-18Z"/>
+                      <path d="m29 61 6-13m1 15V48m7 12-5-12" stroke="#c09b9e" stroke-width="1.5"/>
+                      <path d="M28 23C23 12 27 6 35 6s13 7 8 16c13-5 20 3 16 11-2 6-9 7-16 3 3 11-12 13-15 0-10 4-17-1-16-8s8-10 16-5Z" fill="url(#porcelain)"/>
+                      <path d="M25 31C42 12 41 14 35 14c-10 0-2 19 10 15 7-2 2-8-8-1C25 36 31 42 36 38 42 33 22 19 20 26c-2 4 1 6 6 4" fill="none" stroke-width="2.7"/>
+                      <path d="M23 28q-3-2-1-3m8-15q5-3 9-1m11 15q6 2 4 6" stroke="#fff" fill="none"/>
+                      <circle cx="36" cy="44" r="4.9" fill="url(#brass)" stroke-width="1.8"/>
+                      <circle cx="36" cy="44" r="2.4" fill="#9a78c5" stroke="none"/>
+                    </g>
+                  </svg>
+                  <span data-text="hairAccessory"></span>
+                </button>
+                <button type="button" data-garment="violetGem" aria-pressed="false">
+                  <svg viewBox="0 0 72 72" aria-hidden="true">
+                    <g stroke-linejoin="round">
+                      <path fill="url(#brass)" stroke="#74495e" stroke-width="2.4" d="M36 4 50 21 55 21 55 27 63 36 55 45V51H50L36 68 22 51H17V45L9 36 17 27V21H22Z"/>
+                      <path fill="#694a97" stroke="#633c63" stroke-width="2.1" d="M36 11 56 36 36 61 16 36Z"/>
+                      <path fill="#bda2fa" d="M36 13 44 35 18 36Z"/>
+                      <path fill="#9366c9" d="M36 13 54 36 43 38Z"/>
+                      <path fill="#4e366f" d="m18 36 12-3 6 25Z"/>
+                      <path fill="#9873d5" d="M36 23 46 36 36 50 26 36Z"/>
+                      <path fill="#e1d3ff" d="m36 23 5 7-15 6Z"/>
+                      <path fill="#fff9ed" d="m31 18 1.3 6.6L38 26l-5.7 1.7L31 33l-1.8-5.3L24 26l5.2-1.4Z"/>
+                      <path fill="none" stroke="#fff4c6" stroke-width="2" d="m13 36 20-24m6 47 18-22"/>
+                    </g>
+                  </svg>
+                  <span data-text="brooch"></span>
+                </button>
+                <button type="button" data-garment="moonDress" aria-pressed="true">
+                  <svg viewBox="0 0 72 72" aria-hidden="true">
+                    <g stroke="#664c65" stroke-linejoin="round" stroke-width="2">
+                      <path d="M28 6 15 12 12 24 3 42 19 49 26 31 22 23 36 29 50 23 46 31 53 49 69 42 60 24 57 12 44 6Z" fill="url(#porcelain)"/>
+                      <path d="m6 38 14 6m32 0 14-6M13 23l9 4m28 0 9-4" stroke="#ac88bc" fill="none"/>
+                      <path d="M27 6c0 10 17 10 18 0l8 5-6 21c1 7 6 14 14 26-7 6-17 9-25 9s-18-3-25-9c8-12 13-19 14-26l-6-21Z" fill="url(#satin)"/>
+                      <path d="m28 35-8 22 9-3 2-20M44 35l7 23-6-2-4-21" stroke="none" fill="#dbcddf"/>
+                      <path d="M32 35c-1 12-4 20-5 23m13-23c0 6 3 16 5 23" stroke="#ac8a9f" stroke-width="1.35" fill="none"/>
+                      <path d="M15 54q21 14 42 0M22 56q-7-7 2-5m26 5q7-7-2-5" stroke="#a688bc" stroke-width="1.8" fill="none"/>
+                      <path d="M22 9 36 19 50 9m-25 19h22v6H25Z" fill="#fff5eb"/>
+                      <path d="m36 15 4 4-4 5-4-5Z" stroke="#b98b57" stroke-width="1.6" fill="#8667b8"/>
+                    </g>
+                  </svg>
+                  <span data-text="dress"></span>
+                </button>
+                <button type="button" data-garment="ivoryShoes" aria-pressed="false">
+                  <svg viewBox="0 0 72 72" aria-hidden="true">
+                    <g id="strap-shoe" transform="translate(20 5) rotate(12 23 27)" stroke="#674c63" stroke-linejoin="round" stroke-width="2.2">
+                      <path d="M7 36 40 18V33L35 36 30 35 15 47C8 51-1 44 7 36Z" fill="#ba8890"/>
+                      <path d="M4 34c4-6 13-7 16-14 2-6 3-13 10-14 9-1 13 7 12 16 0 9-8 7-16 14C18 46 1 46 4 34Z" fill="url(#porcelain)"/>
+                      <path d="M11 29c11-2 11-17 18-19 8-3 13 7 6 12-3 1-11 6-14 11Z" fill="#dfb3b5" stroke-width="1.6"/>
+                      <path d="M19 22 21 16c5 1 10 3 11 7l-4 4c-3-3-5-4-9-5Z" fill="#fff8f4" stroke-width="1.6"/>
+                      <circle cx="30" cy="25" r="3.1" fill="url(#brass)" stroke="#9f6f59" stroke-width="1.3"/>
+                      <path d="m8 36 2-2" stroke="#fff"/>
+                    </g>
+                    <use href="#strap-shoe" transform="translate(-10 17) rotate(-9 33 25)"/>
+                  </svg>
+                  <span data-text="footwear"></span>
+                </button>
+              </div>
+              <div id="model-frame" aria-hidden="true"></div>
+              <div class="worn" aria-live="polite" aria-atomic="true">
+                <span id="garment-name"></span>
+                <span class="worn-state" data-text="equipped"></span>
+              </div>
+            </div>
+            <div class="possessions">
+              <section class="stats" id="player-stats" aria-labelledby="stats-heading">
+                <h2 id="stats-heading">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 14 3.4 12C-2 4 7 0 12 6c5-6 14-2 8.6 6L12 21l-4-4"/>
+                    <path d="M2 13h5l2-4 3 7 2-4h3"/>
+                  </svg>
+                  <span data-text="condition"></span>
+                </h2>
+                <div class="meter" style="--meter: #ef9452">
+                  <div>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M3 12h18a9 9 0 0 1-18 0Zm5 9h8M7 8c-1-3 2-3 1-5M12 8c-1-3 2-3 1-5M17 8c-1-3 2-3 1-5"
+                      /></svg
+                    ><label data-text="hunger" for="hunger"></label><output for="hunger">26%</output>
+                  </div>
+                  <progress id="hunger" max="100" value="26"></progress>
+                </div>
+                <div class="meter" style="--meter: #ed749d">
+                  <div>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 20.6 4 13C-2 6 7 .5 12 6.5 17 .5 26 6 20 13Z" /></svg
+                    ><label data-text="mood" for="mood"></label><output for="mood">92%</output>
+                  </div>
+                  <progress id="mood" max="100" value="92"></progress>
+                </div>
+                <div class="meter" style="--meter: #5eaae4">
+                  <div>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M16.7 12.4A7.1 7.1 0 1 1 5 9.6l5-6 2.8 3.2M7.2 14a3 3 0 0 0 2.4 2.9M18 3l1.1 2.9L22 7l-2.9 1.1L18 11l-1.1-2.9L14 7l2.9-1.1Z"
+                      /></svg
+                    ><label data-text="hygiene" for="hygiene"></label><output for="hygiene">86%</output>
+                  </div>
+                  <progress id="hygiene" max="100" value="86"></progress>
+                </div>
+                <div class="meter" style="--meter: #9981e3">
+                  <div>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m13.8 2-10 12H11L10.2 22 20 10h-7Z" /></svg
+                    ><label data-text="energy" for="energy"></label><output for="energy">78%</output>
+                  </div>
+                  <progress id="energy" max="100" value="78"></progress>
+                </div>
+                <div class="meter" style="--meter: #49b597">
+                  <div>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5ZM9 11h6m-3-3v6" /></svg
+                    ><label data-text="health" for="health"></label><output for="health">98%</output>
+                  </div>
+                  <progress id="health" max="100" value="98"></progress>
+                </div>
+              </section>
+              <section class="backpack" aria-labelledby="bag-heading">
+                <div class="bag-heading">
+                  <h2 id="bag-heading">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M9 6V4a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M4 14H2v4a2 2 0 0 0 2 2h1m15-6h2v4a2 2 0 0 1-2 2h-1"/>
+                      <rect x="4" y="6" width="16" height="16" rx="5"/>
+                      <path d="M8 22v-6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v6m-6-12h4m-3 7h2"/>
+                    </svg>
+                    <span data-text="bag"></span>
+                  </h2>
+                  <span id="bag-count"></span>
+                  <div class="purse" id="wallet">
+                    <svg viewBox="0 0 28 28" aria-hidden="true">
+                      <circle cx="14" cy="14" r="11.5" />
+                      <circle cx="14" cy="14" r="8.6" />
+                      <path d="m14 7.8 4 6.2-4 6.2-4-6.2z" />
+                    </svg>
+                    <span data-text="coins"></span><strong>100</strong>
+                  </div>
+                </div>
+                <div id="bag-grid" aria-hidden="true"></div>
+              </section>
+            </div>
+          </section>
+        </section>
+      </div>
+    </dialog>
+    <script type="module" src="main.js"></script>
+  </body>
+</html>

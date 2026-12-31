@@ -1863,7 +1863,7 @@ async function verifyDashboard() {
     animations: 'disabled',
     path: path.join(root, '.artifacts/settings-sound.png'),
   });
-  for (const tab of ['bubble', 'statistics', 'instances', 'data']) {
+  for (const tab of ['bubble', 'behavior', 'statistics', 'instances', 'data']) {
     await page.locator(`[data-settings-tab="${tab}"]`).click();
     assert.equal(
       await page.evaluate(() => {
