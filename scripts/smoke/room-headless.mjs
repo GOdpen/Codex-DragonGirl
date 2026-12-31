@@ -55,6 +55,7 @@ assert.ok(
     'housework',
     'companions',
     'commands',
+    'interaction',
     'seams',
     'timing',
     'longLife',
@@ -110,7 +111,10 @@ const { view } = await channel.open(pkg.signed, pkg.bytes);
 const old = JSON.parse(
   await fs.readFile(new URL('../../tests/fixtures/room-v1.json', import.meta.url), 'utf8'),
 );
-const types = { html: 'text/html', css: 'text/css', js: 'text/javascript', webp: 'image/webp' };
+const types = {
+  html: 'text/html', css: 'text/css', js: 'text/javascript', webp: 'image/webp',
+  wav: 'audio/wav', mp3: 'audio/mpeg',
+};
 // 默认使用 Chromium 的图形后端。macOS 可额外指定 Metal，对比同分辨率下的真实 GPU 和软件光栅化。
 const metal = process.env.DG_ROOM_METAL === '1';
 const retina = Boolean(process.env.DG_ROOM_RETINA);
@@ -138,8 +142,8 @@ try {
   const page = await browser.newPage({
     viewport: { width: 1060, height: 765 },
     deviceScaleFactor: retina ? 2 : 1,
-    // 仅在城市入口和服装栏用例中模拟触控，不访问桌面设备。
-    hasTouch: ['city-input', 'wardrobe'].includes(suite),
+    // 在城市入口、服装栏和互动用例中模拟触控，不访问桌面设备。
+    hasTouch: ['city-input', 'wardrobe', 'interaction'].includes(suite),
     serviceWorkers: 'block',
     offline: true,
   });
@@ -176,11 +180,11 @@ try {
       body: view.get(file),
       headers: {
         'Content-Security-Policy':
-          "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'",
+          "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; media-src 'self'",
       },
     });
   });
-  // 只模拟隔离视图的五个宿主接口，临时页面存储与用户数据没有关联。
+  // 只模拟隔离视图的宿主接口，临时页面存储与用户数据没有关联。
   await page.addInitScript(
     // 按当前分组决定是否固定生活时钟。
     (freeze) => {
@@ -200,7 +204,14 @@ try {
           visible: true,
           dark: false,
           save: JSON.parse(sessionStorage.getItem('save')),
+          settings: JSON.parse(sessionStorage.getItem('settings')) ?? {},
+          volume: 0,
         }),
+        preference: async (key, value) => {
+          if (window.rejectPreference) throw Error('模拟偏好写入失败');
+          const values = JSON.parse(sessionStorage.getItem('settings')) ?? {};
+          sessionStorage.setItem('settings', JSON.stringify({ ...values, [key]: value }));
+        },
         // 记录插件交来的完整快照。
         save: async (data) => {
           if (window.rejectSave) throw Error('模拟写入失败');
@@ -235,6 +246,7 @@ try {
       'loading',
       'journey',
       'residents',
+      'interaction',
       'wardrobe',
     ].includes(suite),
   );
@@ -372,6 +384,12 @@ try {
     assert.ok(times.second - times.ready < 23000, '图形后端首次合成超过 23 秒');
   }
   if (!reference) await verifyFloor(1);
+  if (suite === 'interaction') {
+    const { checkInteraction } = await import('./room-interaction.mjs');
+    await checkInteraction({ page, ready, project, saved, view });
+    assert.deepEqual(errors, []);
+    console.log('角色互动、近景、闲置跟随及偏好回退通过', pkg.info.sha256);
+  }
   if (['profiles', 'residents', 'wardrobe'].includes(suite)) {
     const results = await page.evaluate(() => window.modelReport);
     console.log('首个建模任务', results);

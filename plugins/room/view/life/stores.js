@@ -77,7 +77,7 @@ export function storeStation(place, index) {
   };
 }
 // 每位到店角色都有单独的出发时间和座位，店主拥有自己的工作通道。
-export function shopLife(state, { event, random, outside, shifts }) {
+export function shopLife(state, { event, random, outside, shifts, held }) {
   // 角色按门外排队次序入场，尚未出现的角色不在入门位置叠加绘制。
   function enter(place) {
     state.place = place;
@@ -121,6 +121,7 @@ export function shopLife(state, { event, random, outside, shifts }) {
     const order = s.leaving ? [...state.party].sort((a, b) => b.job.index - a.job.index) : state.party;
     for (const p of order) {
       if (p.mode === 'away') continue;
+      if (held?.(p, dt)) continue;
       p.time += dt;
       if (p.delay > 0) {
         p.delay = Math.max(0, p.delay - dt);

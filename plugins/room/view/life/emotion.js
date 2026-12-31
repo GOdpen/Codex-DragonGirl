@@ -1,5 +1,6 @@
 import * as T from '../vendor/three.module.min.js';
 import { smooth } from './movement.js';
+import { applyMotion } from '../interaction/motion.js';
 
 // 只对生活场景里的实例添加两个相对表情。保留原始 Blink 和九位角色各自的眼型、瞳色与睫毛。
 export function expressionLayer(actor) {
@@ -54,6 +55,7 @@ export function expressionLayer(actor) {
 // 回应时向同伴侧身和点头，空手休息可以挥手，吃饭、弹琴和握器械时保留双手的接触点。
 export function express(rig, scene, emotion) {
   if (!emotion || scene?.action === 'sleep') return;
+  if (emotion.pose) return applyMotion(rig, emotion);
   const { strength: w, look = 0, age: t, icon, reply, listen } = emotion;
   const lively = ['excited', 'happy', 'strong', 'music', 'chat', 'love', 'yum'].includes(icon);
   const nod = Math.sin(t * (reply ? 7.9 : 5.4)) * (listen || lively ? 0.057 : 0.018);

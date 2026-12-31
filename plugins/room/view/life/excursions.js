@@ -28,8 +28,8 @@ const stops = [
   [-12.67, 4.194],
 ];
 // 首次外出才需要街区。门前站位、街道漫步、同行和室内行为共用真实人员名单。
-export function excursions(state, { random, event, home, shifts }) {
-  const shop = shopLife(state, { random, event, outside, shifts });
+export function excursions(state, { random, event, home, shifts, held, release }) {
+  const shop = shopLife(state, { random, event, outside, shifts, held });
   // 每帧单独接收当前交通反馈，不把占用标记写回其它存档共用的道路。
   let activeCrossings = [];
   // 从已经建好的道路取最近落脚点。队伍中每个人都有独立起始位置。
@@ -104,6 +104,7 @@ export function excursions(state, { random, event, home, shifts }) {
   // 地图按钮表示到所在场所门口看地图。左上角返回只操作相机，不走这里。
   function outside(automatic = false) {
     if (state.place === 'map') return;
+    release?.();
     const city = cityWalking(),
       origin = state.place;
     const spots = line(city.doors[origin], state.party.length);

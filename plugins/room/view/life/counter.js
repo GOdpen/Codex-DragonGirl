@@ -1,6 +1,7 @@
 import * as T from '../vendor/three.module.min.js';
 import { serveBowl } from '../ramen-service.js';
 import { smooth } from './movement.js';
+import { express } from './emotion.js';
 
 // 柜内的工作踏台抬高脚底，让原尺寸 Q 版角色可以平视客人，双手刚好够到食器和扫码台。
 const booths = {
@@ -117,7 +118,7 @@ export function serviceCounter(ctx, world, place) {
   return {
     open,
     // 位置使用真实台面，不利用抬高角色缩放的方式拉长四肢。
-    pose(rig, id, clock, time) {
+    pose(rig, id, clock, time, emotion) {
       rig.root.position.set(x, y, z);
       rig.root.rotation.y = yaw;
       rig.root.scale.setScalar(1);
@@ -127,7 +128,8 @@ export function serviceCounter(ctx, world, place) {
       rig.bend('Spine', 0.066 - 0.073 * wave, ramen ? 0.06 : -0.134);
       if (!ramen) rig.bend('Head', -0.046, -0.25);
       task(rig, time, wave);
-      rig.expression(id, clock);
+      express(rig, null, emotion);
+      rig.expression(id, clock, emotion);
       rig.root.updateMatrixWorld(true);
       return rig.root.position;
     },

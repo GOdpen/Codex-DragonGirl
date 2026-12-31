@@ -1,4 +1,5 @@
 import { express } from './emotion.js';
+import { turnFeet } from '../interaction/facing.js';
 import { basketWeight } from './linen.js';
 import { brewing } from './routines.js';
 import { outingGesture } from './outing-poses.js';
@@ -8,7 +9,7 @@ import { office, grand, writing, workspace, computerHands, keyContact, journalSt
 import { altitude } from './home.js';
 import { entrance } from '../layout.js';
 import { stairFeet, strideFeet } from './rig.js';
-import { activityPoint, bedSide, smooth } from './movement.js';
+import { activityPoint, bedSide, clipClock, smooth } from './movement.js';
 
 // 器械与人体共用形状和时钟。坐垫、曲柄、踏面、握把和杠铃均以米为单位。
 export const bike = {
@@ -399,7 +400,7 @@ export function poseActor(rig, p, site, clock, scale = 1, emotion) {
   const { root } = rig;
   root.scale.setScalar(scale);
   root.position.set(pos.x, altitude(pos), pos.z);
-  root.rotation.y = p.yaw;
+  root.rotation.y = p.yaw + (emotion?.facing?.yaw ?? 0);
   root.updateMatrixWorld(true);
   if (site && p.phase > 0) {
     const shift = smooth((p.phase - 0.26) / 0.59);
@@ -423,7 +424,7 @@ export function poseActor(rig, p, site, clock, scale = 1, emotion) {
         break;
       }
       default:
-        rig.sample('Idle', clock);
+        rig.sample('Idle', clipClock(p, clock));
         if (site.cup || site.kind === 'easel')
           root.position.y += site.height * smooth((p.phase - 0.156) / 0.376);
         if (site.action === 'reach') root.position.y += 0.275 * shift;
@@ -433,7 +434,7 @@ export function poseActor(rig, p, site, clock, scale = 1, emotion) {
   } else if (p.walking || p.step) {
     rig.sample('Walk', p.gait * 1.08);
     if (p.step) stairFeet(rig, p);
-    else strideFeet(rig, p.gait);
+    else strideFeet(rig, p.gait, false, emotion?.planted);
   } else {
     rig.sample('Idle', clock);
     const kind = p.job?.kind;
@@ -451,6 +452,7 @@ export function poseActor(rig, p, site, clock, scale = 1, emotion) {
       rig.bend('Head', 0, 0.092 * n, 0.043 * n);
     }
   }
+  if (emotion?.facing) turnFeet(rig, emotion.facing);
   // 走动和取放衣篮时，双手扶着篮沿，不沿用空手行走的大幅摆臂。
   const basket = basketWeight(p);
   if (basket > 0) {
@@ -460,7 +462,7 @@ export function poseActor(rig, p, site, clock, scale = 1, emotion) {
   }
   // 全场景共用同一条生活时钟，不能用行走的步幅或当前动作的局部时间驱动表情。
   express(rig, site, emotion);
-  rig.expression(p.id, clock, emotion);
+  rig.expression(p.id, clock, emotion?.headTurn != null ? null : emotion);
   root.updateMatrixWorld(true);
   return pos;
 }

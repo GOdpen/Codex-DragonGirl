@@ -4,7 +4,7 @@ import { point, distance, clearFirstStep } from './routes.js';
 import { homeStart } from './home.js';
 import { meetingPlace, shareActivity, conversations } from './gathering.js';
 import { advanceLift, canBoard, comeUp, toLobby, requestLift, cabinSpot } from './lift.js';
-import { beginRoutine, pourDrink, endRoutine, handleClothes, isChore, choreStation } from './routines.js';
+import { beginRoutine, pourDrink, sips, endRoutine, handleClothes, isChore, choreStation } from './routines.js';
 import { allStations } from './stations.js';
 import {
   person,
@@ -71,7 +71,7 @@ const interests = [
 // 入户按门扇的实际旋转半径错开。侧身让门时客人从主人北侧经过。
 const aside = point(9.883, 1.071);
 // 首层日常行为与邻居共用同一个通行规则。上楼后倾向连续使用同一层的设施。
-export function household(state, { nav, find, random, event, depart, shifts }) {
+export function household(state, { nav, find, random, event, depart, shifts, held, release }) {
   // 未占用的家具或灯。坐具和对应设备的编号可以不同，预留的是实际使用的位置。
   function owner(p, site) {
     return state.party.find((q) => {
@@ -423,6 +423,7 @@ export function household(state, { nav, find, random, event, depart, shifts }) {
     else assign(lead, v.after ?? { kind: 'activity', site: meetingPlace(v, 0), shared: true });
     v.after = null;
     event('welcome');
+    for (const p of state.party) event('emotion', { id: p.id, event: 'welcome' });
   }
   // 用户指定优先于随机活动，迎客期间保留最后一次明确指令。
   function command(id) {
@@ -434,6 +435,7 @@ export function household(state, { nav, find, random, event, depart, shifts }) {
     }
     const p = state.party[0],
       job = { kind: 'activity', site: id, manual: true };
+    release?.(p);
     if (
       state.visit &&
       (['ring', 'inside'].includes(state.visit.stage) || (s.action === 'out' && state.visit.stage === 'lift'))
@@ -462,6 +464,7 @@ export function household(state, { nav, find, random, event, depart, shifts }) {
   // 只撤销玩家当前的指令，迎客、门槛与楼梯通行过程必须安全完成。
   function cancelActivity() {
     if (state.place !== 'home') return false;
+    release?.(state.party[0]);
     state.onReturn = null;
     if (state.visit?.after) state.visit.after = null;
     const p = state.party[0];
@@ -700,10 +703,13 @@ export function household(state, { nav, find, random, event, depart, shifts }) {
   // 一段独立日常。动作从接近点进入，再按同一路线起身离开。
   function tickPerson(p, dt) {
     if (p.hidden) {
+      release?.(p);
       // 站定后转身面对轿门。乘客不再占用门口的寻路位置，合门途中仍然可见。
       if (p.mode === 'away' && p.job?.kind === 'liftOut') turn(p, 0, dt);
       return;
     }
+    if (held?.(p, dt)) return;
+    const previous = p.time;
     p.time += dt;
     const site = p.site ? find(p.site) : null;
     switch (p.mode) {
@@ -770,9 +776,19 @@ export function household(state, { nav, find, random, event, depart, shifts }) {
         }
         break;
       case 'use':
-        if (site.cup) pourDrink(state, p, site);
+        if (site.cup) {
+          const before = state.drinks[site.id];
+          pourDrink(state, p, site);
+          // 只在第一次喝足一口且实际扣量时结算，续杯、重开和后面的每一口都不重复。
+          if (state.drinks[site.id] < before && sips(previous) < 1 && sips(p.time) >= 1)
+            event('emotion', { id: p.id, event: 'drink' });
+        }
         if (p.chore) handleClothes(state, p);
         if (p.time >= p.until) {
+          if (['sleep', 'sit', 'relax', 'recline', 'sunbathe'].includes(site.action))
+            event('emotion', { id: p.id, event: 'rest' });
+          if (['run', 'cycle', 'yoga', 'stretch', 'press', 'curl', 'dance'].includes(site.action))
+            event('emotion', { id: p.id, event: 'exercise' });
           p.heldFor = p.time;
           phase(p, 'exit');
         }

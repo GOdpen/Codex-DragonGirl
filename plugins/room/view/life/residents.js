@@ -14,6 +14,8 @@ import { propLibrary } from './props.js';
 import { altitude } from './home.js';
 import { doorbell } from './doorbell.js';
 import { furnitureHit, clearPortrait } from './hit.js';
+import { pickActor } from '../interaction/input.js';
+import { interactionContext } from '../interaction/controller.js';
 
 // Three.js 只跳过显式 false。单层按人物实际踩着的楼层筛选，不能让空的 step 变成可渲染的 null。
 export function residentVisible(p, same, floor, section, ride = null) {
@@ -24,7 +26,7 @@ export function residentVisible(p, same, floor, section, ride = null) {
 
 // 行程与画面分开管理。地图姓名、角色和脚底接触影只有一套，跨场景只换父节点。
 export function residents(scene, layout, initial, ui) {
-  const { canvas, $, save, go, show, status } = ui;
+  const { canvas, $, save, go, show, status, controller } = ui;
   const cast = furnitureHit(scene),
     names = nameplates(),
     moods = moodBubbles($('residents')),
@@ -32,9 +34,11 @@ export function residents(scene, layout, initial, ui) {
   const ensemble = new T.Group(),
     use = new Map(),
     actors = new Map(),
+    targets = new Map(),
     loading = new Map();
   const props = propLibrary(scene.kit);
-  let on = false,
+  let lastPick = null,
+    on = false,
     started = false,
     disposed = false,
     follow = false,
@@ -42,13 +46,18 @@ export function residents(scene, layout, initial, ui) {
     dirty = false,
     zoomTo = false,
     vol = 0,
-    lastSave = 0;
-  const life = simulation(layout, initial.save?.life, { excursions, notify });
+    lastSave = 0,
+    generation = 0;
+  const life = simulation(layout, initial.save?.life, { excursions, notify, shouldHold: controller.shouldHold });
   const { state, find, town } = life;
   if (state.leaving?.manual) destination = 'map';
   scene.circuits(state.lights);
   // 门铃只有在可见、实时、非试运行的页面中才会触发。事件和存档写入解耦。
   function notify(kind, value) {
+    if (kind === 'emotion') {
+      if (on && !ui.busy()) controller.event(value, performance.now());
+      return;
+    }
     if (kind === 'door') scene.toggleDoor(value);
     if (kind === 'bell' && on && !ui.busy()) {
       status('bell');
@@ -96,6 +105,34 @@ export function residents(scene, layout, initial, ui) {
   function people() {
     return state.place === 'map' ? state.party.concat(state.walkers) : state.party;
   }
+  // 姓名、预加载队列和模拟位置都不能单独证明一个人当前可以点到。
+  function context(id) {
+    const rig = targets.get(id);
+    if (!rig || !on || !started || disposed || ui.busy()) return null;
+    const place = scene.current,
+      home = place === 'home',
+      staff = id === life.shifts.attendant(place),
+      p = staff ? null : people().find((q) => q.id === id);
+    if (!staff) {
+      const floor = home ? scene.level : 0, ride = home ? liftReading(state) : null;
+      if (!p || !residentVisible(p, place === state.place, floor, scene.villaLevel(), ride)) return null;
+    }
+    const site = !p ? null : home ? (p.site ? find(p.site) : null) : town.site(p);
+    return interactionContext({
+      id, p, site, place, staff, state, shifts: life.shifts, generation, rig,
+      camera: scene.active.lens.camera,
+    });
+  }
+  function invalidate() {
+    generation++;
+    lastPick = null;
+    targets.clear();
+    moods.clear();
+    for (const { label } of actors.values()) {
+      label.hidden = true;
+      label.lastEdge = label.lastPosition = null;
+    }
+  }
   // 只为将要打开或正在观察的店预备角色，交班时可以直接复用已到店的身体。
   function attendant() {
     return life.shifts.expected(ui.viewing());
@@ -121,6 +158,8 @@ export function residents(scene, layout, initial, ui) {
   }
   // 切换店铺或邻居离开时清理专属资源；阴影几何和纹理由场景共享。
   function release(id) {
+    targets.delete(id);
+    if (controller.activeId === id) controller.cancel();
     const { rig, shadow, label } = actors.get(id);
     rig.dispose();
     shadow.removeFromParent();
@@ -168,6 +207,9 @@ export function residents(scene, layout, initial, ui) {
       emotions = [];
     let seen = 0;
     use.clear();
+    lastPick = null;
+    targets.clear();
+    const now = performance.now();
     for (const [id, member] of actors) {
       const { rig, label, shadow } = member;
       const p = players.find((q) => q.id === id);
@@ -188,9 +230,12 @@ export function residents(scene, layout, initial, ui) {
       }
       if (id === staff) {
         rig.root.visible = shadow.visible = true;
+        targets.set(id, rig);
         label.hidden = true;
         member.tools({ phase: 0 }, null);
-        const at = active.counter.pose(rig, id, state.clock, same ? state.store.time : state.clock);
+        const sample = controller.activeId === id ? controller.sample(id, now, context(id)) : null;
+        const at = active.counter.pose(rig, id, state.clock, same ? state.store.time : state.clock, sample);
+        if (sample) emotions.push({ emotion: sample, rig, id });
         shadow.position.set(at.x, at.y + 0.009, at.z);
         shadow.scale.set(0.791, 0.683, 1);
         continue;
@@ -209,7 +254,9 @@ export function residents(scene, layout, initial, ui) {
         if (site.slot === 'studyChair') use.set('studyTable', p);
         if (site.slot === 'stoolGrand') use.set('grand', p);
       }
-      const emotion = feeling(state, p, site);
+      if (active.section?.get() !== 'outside') targets.set(id, rig);
+      const sample = controller.activeId === id ? controller.sample(id, now, context(id)) : null;
+      const emotion = sample ?? feeling(state, p, site);
       const pos = poseActor(rig, p, site, state.clock, scale, emotion);
       if (emotion && !emotion.listen) emotions.push({ emotion, rig, id });
       seen++;
@@ -221,12 +268,15 @@ export function residents(scene, layout, initial, ui) {
       shadow.scale.set(1.173 * size * scale, 0.849 * size * scale, 1);
       shadow.visible = !p.step && (!site || site.clip !== 'Bike');
       // 城市中每个可见模型都使用自己的身份，散步邻居不必先加入队伍。
-      if (map) pins.push({ id, label, pos, base: altitude(pos) });
+      if (map) pins.push({ id, label, pos, base: altitude(pos), rig,
+        mood: !!emotion && !emotion.listen && emotion.strength > 0.01 });
       else if (!label.hidden) label.hidden = true;
     }
-    if (pins.length) names(pins, camera, ui.labelSpace(), scale);
+    const space = map ? ui.labelSpace() : null;
+    if (pins.length) names(pins, camera, space, scale, controller.activeId);
     // 只投影实际可见的人，隐藏楼层不能遗留影子、姓名或气泡。
-    moods.show(emotions, camera, scale, pins, map ? ui.labelSpace() : null);
+    moods.show(emotions, camera, scale, pins, space, controller.activeId);
+    publish('reaction', controller.activeId ?? undefined);
     publish('visibleActors', String(seen));
   }
   // 指令和关键状态立即保存，其余定期设恢复点。被隐藏时额外留一份当下的精确位置。
@@ -358,7 +408,13 @@ export function residents(scene, layout, initial, ui) {
     const at = Date.now(),
       previous = state.updated,
       wasOpen = state.door;
+    if (controller.activeId) {
+      const ctx = context(controller.activeId);
+      if (!ctx || at - previous > 2000) controller.cancel();
+      else controller.tick(performance.now(), ctx);
+    }
     life.advance(at, !ui.busy());
+    if (controller.activeId && !context(controller.activeId)) controller.cancel();
     if (state.door !== wasOpen) scene.toggleDoor(state.door);
     if (at - previous > 2000) {
       scene.circuits(state.lights);
@@ -379,7 +435,7 @@ export function residents(scene, layout, initial, ui) {
       destination = null;
       if (arrive) void go(state.place, true);
     }
-    ui.camera(now);
+    ui.camera(now, dt);
     followLead(dt);
     if (dirty || state.clock - lastSave > 7.55) flush();
   }
@@ -391,6 +447,7 @@ export function residents(scene, layout, initial, ui) {
   }
   // 地图上点击任意可见点都可以重新寻路，点店铺则以门口作为最终目标。
   function travel(via, x, y) {
+    controller.cancel();
     // 队伍已经进门、画面曾被返回键取消时，再点同一场所只恢复观察，不让她们走第二次。
     if (via && via === state.place) {
       destination = null;
@@ -410,6 +467,7 @@ export function residents(scene, layout, initial, ui) {
   }
   // 指令覆盖默认日程；普通点击不影响桌面上的其它角色。
   function interact(id) {
+    if (controller.activeId === hero) controller.cancel();
     if (!life.interact(id)) {
       status('noPath');
       return;
@@ -458,6 +516,18 @@ export function residents(scene, layout, initial, ui) {
     ensemble.removeFromParent();
   }
   return {
+    context,
+    invalidate,
+    actorAt(x, y, closeId) {
+      // 同一已绘制帧中的同点按下和松开可以复用。跨帧或切景必须重新确认遮挡。
+      if (lastPick && lastPick.x === x && lastPick.y === y && lastPick.closeId === closeId)
+        return lastPick.hit;
+      const hit = pickActor(x, y, scene.active, targets, closeId);
+      if (hit && !context(hit.id)) return null;
+      if (hit) hit.width = Math.max(12, hit.width * canvas.clientHeight);
+      lastPick = { x, y, closeId, hit };
+      return hit;
+    },
     prepare,
     start,
     visible,
@@ -469,6 +539,7 @@ export function residents(scene, layout, initial, ui) {
     // 单击右键直接撤销玩家指令。只在玩家正在看的场景生效，不能从别处把她拉回来。
     cancelActivity() {
       if (scene.current !== state.place) return;
+      if (controller.activeId === hero) controller.cancel();
       const stopped = state.place === 'map' ? town.cancelTravel() : life.home.cancelActivity();
       if (!stopped) return;
       destination = state.leaving?.stopAfter && state.leaving.manual ? 'map' : null;
@@ -510,8 +581,8 @@ export function residents(scene, layout, initial, ui) {
       if (!follow) zoomTo = false;
     },
     // 按人物实际所在的场景和楼层重新取景。
-    locate: () => {
-      zoomTo = true;
+    locate: (returnHero = false) => {
+      zoomTo = returnHero ? 'returnHero' : true;
       followLead(0.03);
       scene.request();
     },
