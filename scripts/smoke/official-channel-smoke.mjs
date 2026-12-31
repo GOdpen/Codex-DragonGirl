@@ -28,6 +28,9 @@ if (executablePath) {
 delete env.ELECTRON_RUN_AS_NODE;
 let application, page, pet;
 const errors = [];
+// 从源码目录推导本次发布应具备的全部官方插件，缺失条目不能按旧版数量通过。
+const officialIds = (await fs.readdir(path.join(root, 'plugins'), { withFileTypes:true }))
+  .filter(entry => entry.isDirectory()).map(entry => 'official.' + entry.name).sort();
 
 // 使用隔离用户数据启动正式安装包或源码，记录每个页面的运行错误。
 async function launch() {
@@ -58,14 +61,15 @@ async function installed() {
 
 // 未安装、安装和离线重启后都检查图片的解码尺寸，不能把首字占位符当作真实头像。
 async function checkIcons(stage) {
-  await page.waitForFunction(() => {
+  await page.waitForFunction(ids => {
     const cards = [...document.querySelectorAll('#plugin-list [data-plugin^="official."]')];
-    return cards.length === 5 && cards.every(card => {
+    return cards.length === ids.length && ids.every(id => cards.some(card => card.dataset.plugin === id)) && cards.every(card => {
       const image = card.querySelector('.plug-icon img');
-      return image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 &&
+      return card.querySelector('.plug-title > .plug-badge:first-child + h2 + .plug-version') &&
+        image && image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 &&
         image.getBoundingClientRect().width > 0;
     });
-  }, null, { timeout: 12000 });
+  }, officialIds, { timeout: 12000 });
   if (process.env.DRAGONGIRL_PLUGIN_SHOTS) {
     const directory = process.env.DRAGONGIRL_PLUGIN_SHOTS;
     await fs.mkdir(directory, { recursive: true });
@@ -73,7 +77,7 @@ async function checkIcons(stage) {
     await page.evaluate(() => { document.getElementById('content-scroll').scrollTop = 0; });
     await page.locator('#plugin-list').screenshot({ path: path.join(directory, 'icons-' + stage + '.png'), scale: 'css' });
   }
-  console.log('五张插件卡片图片均已解码', stage);
+  console.log('全部官方插件卡片的标记和图片均已核验', stage, officialIds.length);
 }
 
 // 通过真实按钮触发完整下载、验签和安装。
@@ -118,7 +122,7 @@ try {
   }
   assert.deepEqual(await installed(), []);
   assert.equal(await page.locator('#companion-chooser button').count(), 1);
-  assert.equal(await page.locator('.plug-install').count(), 5);
+  assert.equal(await page.locator('.plug-install').count(), officialIds.length);
   await checkIcons('available');
   // 进度更新会重绘整张卡片，同时核对下载中没有丢失图片入口。
   await page.evaluate(() => {
@@ -142,6 +146,23 @@ try {
     await page.locator('[data-tab=plugins]').click();
     console.log('切换与预览通过', id);
   }
+  // 小屋仅在安装启用后进入侧栏，点击插件列表可关闭整个隔离页面。
+  const shortcut = page.locator('.main-nav [data-tab="room"]');
+  assert.equal(await shortcut.count(), 0);
+  const room = await install('room');
+  await shortcut.waitFor();
+  assert.deepEqual(await shortcut.evaluate(b => [b.previousElementSibling.previousElementSibling.dataset.tab, b.nextElementSibling.dataset.tab]),
+    ['plugins', 'changelog']);
+  await shortcut.click();
+  await page.locator('[data-tab="room"][aria-current="page"]').waitFor();
+  // 侧栏在点击时立即高亮，原生视图的实际挂载需单独确认。
+  await page.locator('#room[data-mounted="true"]').waitFor({ state: 'attached', timeout: 32000 });
+  assert.equal(await application.evaluate(() => globalThis.__dragonGirlApp.dashboard.moduleHost.active.id), 'official.room');
+  await page.locator('[data-tab="plugins"]').click();
+  await room.locator('.plug-enable input').click();
+  await shortcut.waitFor({ state:'detached' });
+  await room.locator('.plug-enable input').click();
+  await shortcut.waitFor();
   const game = await install('match3');
   await checkIcons('installed');
   const checks = await page.evaluate(() => window.iconChecks);
@@ -177,7 +198,7 @@ try {
   application = null;
   env.DG_PLUGIN_MIRROR = path.join(temp, 'offline');
   await launch();
-  assert.equal((await installed()).length, 5);
+  assert.deepEqual(await installed(), officialIds);
   await checkIcons('offline');
   // 逐帧动画接管显示后原始底图会被隐藏，验证实际可见的动作画布。
   await pet.locator('#portrait[data-asset*="/maro/idle.png"]').waitFor({ state: 'attached' });
@@ -186,7 +207,7 @@ try {
   await page.locator('[data-plugin="official.maro"] .plug-remove').click();
   await page.locator('.plug-keep-data').click();
   await pet.locator('#portrait[data-asset*="codex-dragon-girl"]').waitFor();
-  assert.equal((await installed()).length, 4);
+  assert.deepEqual(await installed(), officialIds.filter(id => id !== 'official.maro'));
   assert.deepEqual(errors, []);
   console.log('离线启动、设置和棋局恢复、卸载及回退通过');
   await application.close();

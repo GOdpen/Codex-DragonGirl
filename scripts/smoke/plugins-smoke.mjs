@@ -498,7 +498,8 @@ try {
   assert.equal(await water.locator('.plug-summary').count(), 0);
   assert.doesNotMatch(await water.innerText(), /Codex DragonGirl/);
   // 插件版本在来源标签前方，卸载和详情按钮使用相同的常态边框。
-  assert.equal(await water.locator('.plug-title .plug-version + .plug-badge').textContent(), '官方');
+  assert.equal(await water.locator('.plug-title > .plug-badge:first-child').textContent(), '官方');
+  assert.equal(await water.locator('.plug-title > .plug-badge + h2 + .plug-version').count(), 1);
   await page.mouse.move(0, 0);
   await page.waitForFunction(() => {
     const card = document.querySelector('[data-plugin="official.water"]');

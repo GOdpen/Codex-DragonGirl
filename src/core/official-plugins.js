@@ -6,5 +6,7 @@ const { publicFiles } = legacy ? await import('../../plugins/match3/shared/resou
 
 // 官方来源只由本应用注册，禁止通过导入的清单指定可执行入口或读取路径。
 export const WATER_ID = 'official.water';
+// 小屋仅通过签名通道安装，不进入旧版内置插件列表。
+export const ROOM_ID = 'official.room';
 export const OFFICIAL_PLUGINS = Object.freeze({ [WATER_ID]: 'water', [MATCH3_ID]: 'match3' });
 export const officialResources = new Set(publicFiles);

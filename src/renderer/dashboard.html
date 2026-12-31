@@ -12,6 +12,7 @@
     <link rel="stylesheet" href="app-updates.css" />
     <link rel="stylesheet" href="bubble-outline.css" />
     <link rel="stylesheet" href="plugin-bubble.css" />
+    <link rel="stylesheet" href="room-loading.css" />
     <link rel="stylesheet" href="plugins.css" />
     <link rel="stylesheet" href="plugin-panel.css" />
     <link rel="stylesheet" href="changelog.css" />
@@ -72,6 +73,13 @@
             <path d="M9 4a3 3 0 1 1 6 0v1h4v5h1a3 3 0 1 1 0 6h-1v5h-5v-1a3 3 0 1 0-6 0v1H3v-6h1a3 3 0 1 0 0-6H3V5h6z"/>
           </svg><span data-i18n="plugins.title"></span>
         </button>
+        <template id="room-link">
+          <button data-tab="room" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 10.5 12 3l9 7.5M5 9v11h5v-6h4v6h5V9" />
+            </svg><span></span>
+          </button>
+        </template>
         <button data-tab="changelog">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6 5V19M13 5h6m-6 7h6m-6 7h6" />
@@ -88,6 +96,24 @@
       </nav>
     </aside>
     <main class="workspace">
+      <!-- 本地轻量占位与插件共用内容区。加载时可以返回，侧栏始终可用。 -->
+      <section class="view" id="room" hidden aria-labelledby="room-name">
+        <div class="room-opening">
+          <div class="room-top">
+            <button type="button" id="room-back" data-i18n-aria-label="plugins.back">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6 6-6-6 6-6"/></svg>
+            </button>
+            <h1 id="room-name"></h1>
+          </div>
+          <div class="room-wait" role="status" aria-live="polite">
+            <div class="room-peek" aria-hidden="true">
+              <div class="room-peek-portrait"><i></i></div>
+              <div class="room-peek-track"></div>
+            </div>
+            <span data-i18n="plugins.roomLoading"></span>
+          </div>
+        </div>
+      </section>
       <header class="page-header">
         <div class="page-heading">
           <h1 id="title" data-i18n="ui.account-overview"></h1>

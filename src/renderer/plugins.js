@@ -109,7 +109,7 @@ function setting(form, key, field, value) {
 // 插件列表与独立设置表单不参与系统设置的保存、重置或导入。
 export class PluginsView {
   // 每次离开后重新获取最新状态，打开的表单不因后台刷新丢失。
-  constructor(root, { call, command, toast, renderHeader, visible, sound, settings }) {
+  constructor(root, { call, command, toast, renderHeader, visible, sound, settings, openCard }) {
     this.root = root;
     this.call = (action, params = {}) => call('plugins', { action, ...params });
     this.toast = toast;
@@ -119,6 +119,7 @@ export class PluginsView {
     this.settings = settings;
     this.generation = 0;
     this.command = command;
+    this.openCard = openCard ?? (id => this.openView(id));
     this.views = new Map();
     for (const page of officialPages.values()) {
       // 返回时恢复原插件卡片的键盘焦点。
@@ -133,7 +134,8 @@ export class PluginsView {
 
   // 离开插件页时停止预览和回放，再次进入时读取最新列表。
   activate(active) {
-    if (!active && this.online) void this.call('close-view');
+    // 离开插件列表时撤销仍在打开的通用视图，独立路由自行处理取消。
+    if (this.active && (this.online || this.opening)) void this.call('close-view');
     this.preview?.close();
     this.panel?.close();
     this.panel = null;
@@ -495,7 +497,19 @@ export class PluginsView {
     }
   }
 
-  // 标题后依次展示版本和来源，作者信息在导入确认时展示。
+  // 卡片和侧栏共用隔离视图边界，插件内容不会覆盖主程序导航。
+  async openView(id) {
+    const { x, y } = document.querySelector('.workspace').getBoundingClientRect();
+    const request = {};
+    this.opening = request;
+    try {
+      return await this.call('open-view', { id, bounds: { x, y } });
+    } finally {
+      if (this.opening === request) this.opening = null;
+    }
+  }
+
+  // 官方标记放在名称前，版本跟随名称，保留社区包原有的来源位置。
   heading(item) {
     const { manifest: m } = item;
     const header = el('div', 'plug-head');
@@ -508,11 +522,9 @@ export class PluginsView {
     } else icon.textContent = pluginText(m.name).slice(0, 1);
     const copy = el('div', 'plug-copy');
     const title = el('div', 'plug-title');
-    title.append(
-      el('h2', '', pluginText(m.name)),
-      el('span', 'plug-version', 'v' + m.version),
-      el('span', 'plug-badge', t(item.official ? 'plugins.official' : 'plugins.community'))
-    );
+    if (item.official) title.append(el('span', 'plug-badge', t('plugins.official')));
+    title.append(el('h2', '', pluginText(m.name)), el('span', 'plug-version', 'v' + m.version));
+    if (!item.official) title.append(el('span', 'plug-badge', t('plugins.community')));
     if (item.retained) title.append(el('span', 'plug-badge', t('plugins.retained')));
     copy.append(title, el('p', '', pluginText(m.description)));
     if (item.downloadSize && !item.installed)
@@ -576,10 +588,7 @@ export class PluginsView {
     const action = page && page.entry(item);
     // 独立页面仅提交标识和可用区域，加载脚本和决定访问范围均由主进程负责。
     const entry = item.view ? button(t(id === 'official.match3' ? item.hasSave ? 'match3.continue' : 'match3.start' : 'plugins.openView'),
-      () => {
-        const { x, y } = document.querySelector('.page-header').getBoundingClientRect();
-        return this.call('open-view', { id, bounds: { x, y } });
-      }, 'primary plug-play') : item.roleId ? button(t('plugins.useCharacter'),
+      () => this.openCard(id), 'primary plug-play') : item.roleId ? button(t('plugins.useCharacter'),
       () => this.command('select-character', item.roleId), 'primary plug-use') : action
       ? button(t(action.label), () => this.showPage(page, action.session), 'primary plug-play')
       : button(t('plugins.detail'), () => this.detail(item), 'plug-detail');
