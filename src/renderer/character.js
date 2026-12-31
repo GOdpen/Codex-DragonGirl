@@ -114,7 +114,7 @@ let portraitFace;
 const packMotion = new PackMotion(paintCharacter);
 
 // 从原图读取一次透明度，不按白色抠图，因此白发、衣服和眼睛高光都能正常响应。
-function buildAlphaMask(image) {
+function buildAlphaMask(image, keepPortrait = false) {
   // 在独立画布取样，避免读取显示画布切换其渲染路径，影响半透明描边。
   const canvas = document.createElement('canvas');
   canvas.width = image.naturalWidth ?? image.width;
@@ -126,7 +126,8 @@ function buildAlphaMask(image) {
   for (let index = 0; index < alpha.length; index += 1) alpha[index] = rgba[index * 4 + 3];
   if (!alpha.some((value) => value > 24) || !alpha.some((value) => value === 0))
     throw new Error(t('character.image-must-contain-visible-pixels-and-a'));
-  return { width: canvas.width, height: canvas.height, alpha };
+  // 康娜原画与衣服复用同一条原生尺寸的 Canvas 绘制路径，避免不同 PNG 被各自降采样。
+  return { width: canvas.width, height: canvas.height, alpha, portrait: keepPortrait ? canvas : null };
 }
 
 // 先还原角色整体姿态，再读取局部动画或原画的透明度，发梢和耳尖的点击范围跟随轮廓。
@@ -873,8 +874,8 @@ function displayPortrait({ raw, dressed, actions }, model, { key, outfit, kanna,
   const outfitId = kanna && !dressed && !styled ? 'original' : (outfit ?? maro ?? kanna)?.id;
   const geometryChanged = !baseMask || raw !== decodedPortrait
     || (kanna && outfitId !== portraitArtwork?.dataset.outfit);
-  const nextMask = geometryChanged ? buildAlphaMask(dressed ?? raw) : baseMask;
-  const image = dressed ?? tintedDragonPortrait(raw, tone);
+  const nextMask = geometryChanged ? buildAlphaMask(dressed ?? raw, kanna && !styled) : baseMask;
+  const image = nextMask.portrait ?? dressed ?? tintedDragonPortrait(raw, tone);
   image.id = 'portrait';
   image.dataset.asset = asset;
   image.dataset.artStyle = raw.dataset.artStyle || 'original';
@@ -888,6 +889,10 @@ function displayPortrait({ raw, dressed, actions }, model, { key, outfit, kanna,
   } else {
     const definition = characterByAsset(asset);
     image.alt = definition ? t('character.desktop-companion', { 0: definition.name }) : t('character.custom-desktop-companion');
+    if (nextMask.portrait) {
+      image.setAttribute('role', 'img');
+      image.setAttribute('aria-label', image.alt);
+    }
     image.draggable = false;
   }
   portraitSlot.replaceChildren(image);
@@ -1500,6 +1505,7 @@ async function start() {
     stage.setAttribute('aria-label', t('character.drag-to-move-click-to-talk-or', { 0: definition?.name || t('character.desktop-companion-2') }));
     if (portraitArtwork && portraitArtwork.getAttribute('aria-hidden') !== 'true')
       portraitArtwork.alt = definition ? t('character.desktop-companion', { 0: definition.name }) : t('character.custom-desktop-companion');
+    if (portraitArtwork?.getAttribute('role') === 'img') portraitArtwork.setAttribute('aria-label', portraitArtwork.alt);
   });
   const request = portraitRequest(model);
   const picture = await preparePortrait(model.asset, request);

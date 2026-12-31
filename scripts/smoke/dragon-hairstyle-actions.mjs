@@ -132,11 +132,47 @@ async function showAction(application, pet, name) {
   await pet.locator('#character[data-expression="' + name + '"]').waitFor({ state: 'visible' });
 }
 
-// 捕获合掌开始和结束时的半闭眼，核对两帧都只覆盖眼区。
-async function verifyPrayer(application, pet) {
+// 在真实合成画布上分别捕获过渡和完全闭眼帧，保留独立图层回退路径的原画坐标检查。
+export async function observePrayer(pet) {
   await pet.evaluate(() => {
     window.__hairstylePrayerFrames = {};
     window.__hairstylePrayerObservers?.forEach((observer) => observer.disconnect());
+    const source = document.getElementById('portrait');
+    if (source.whiteBlink) {
+      const frames = window.__hairstylePrayerFrames;
+      const canvas = document.getElementById('prayer-portrait');
+      const character = document.getElementById('character');
+      // 原生眼睑与清理层都不能污染发饰、衣领或眼角以外的区域。
+      const original = new OffscreenCanvas(source.width,source.height).getContext('2d',{willReadFrequently:true});
+      frames.layers = [source.whiteBlinkClean, source.whiteBlink].map(image => {
+        original.clearRect(0,0,source.width,source.height);
+        original.drawImage(image,0,0);
+        return [[95,421],[1216,1019],[635,634],[1023,664],[490,714]].map(([x,y]) =>
+          original.getImageData(x,y,1,1).data[3]);
+      });
+      // 屏幕画布已经缩放，按比例取左右眼实际绘制区域，比较闭合前后以及脸外轮廓。
+      const observer = new MutationObserver(() => {
+        if (canvas.hidden || !canvas.hasAttribute('data-composite')) return;
+        const progress = Number(character.style.getPropertyValue('--prayer-energy-opacity'));
+        const key = progress >= .42 ? 'closed' : 'partial';
+        if (!progress || frames[key]) return;
+        const {width,height} = canvas;
+        const context = canvas.getContext('2d');
+        // 对两只眼的红绿蓝分量分别累加，避免用整张立绘完全不透明的 alpha 当作闭眼证据。
+        const eye = (x,y) => {
+          const pixels = context.getImageData(x*width/1330,y*height/1182,width*190/1330,height*170/1182).data;
+          return pixels.reduce((sum,n,i) => sum+(i%4===3 ? 0 : n),0);
+        };
+        frames[key] = { eyes:[eye(395,660),eye(745,680)],
+          hair:[[95,421],[1216,1019],[635,634],[1023,664]].map(([x,y]) =>
+            [...context.getImageData(x*width/1330,y*height/1182,1,1).data]),
+          alpha:context.getImageData(490*width/1330,714*height/1182,1,1).data[3],
+          single:document.getElementById('prayer-half').hidden && getComputedStyle(source).opacity === '0' };
+      });
+      observer.observe(character,{attributes:true,attributeFilter:['style']});
+      window.__hairstylePrayerObservers = [observer];
+      return;
+    }
     window.__hairstylePrayerObservers = ['prayer-half', 'prayer-portrait'].map((id) => {
       const canvas = document.getElementById(id);
       const observer = new MutationObserver(() => {
@@ -149,16 +185,38 @@ async function verifyPrayer(application, pet) {
       return observer;
     });
   });
-  await showAction(application, pet, 'prayer');
-  await pet.locator('#prayer-portrait').waitFor({ state: 'visible' });
-  assert.ok(await pet.locator('#prayer-hands').isVisible());
-  await pet.locator('#character[data-expression="prayer"]').waitFor({ state: 'hidden' });
-  const frames = await pet.evaluate(() => window.__hairstylePrayerFrames);
+}
+
+// 同时核对真实页面与无头角色页，观测结束立即断开回调。
+export async function verifyPrayerFrames(pet) {
+  const frames = await pet.evaluate(() => {
+    window.__hairstylePrayerObservers.forEach(observer => observer.disconnect());
+    return window.__hairstylePrayerFrames;
+  });
+  if (frames.layers) {
+    for (const alpha of frames.layers)
+      assert.ok(alpha.slice(0,4).every(v=>v===0) && alpha[4]>220, JSON.stringify(alpha));
+    const {partial,closed} = frames;
+    assert.ok(partial?.single && closed?.single && partial.alpha>220 && closed.alpha>220, JSON.stringify(frames));
+    assert.deepEqual(partial.hair,closed.hair);
+    for (const index of [0,1]) assert.notEqual(partial.eyes[index],closed.eyes[index]);
+    return;
+  }
   for (const id of ['prayer-half', 'prayer-portrait']) {
     const alpha = frames[id];
     assert.ok(alpha && alpha.slice(0, 4).every((value) => value === 0) && alpha[4] > 220,
       '合掌眼睑没有在预期位置绘制：' + JSON.stringify(frames));
   }
+}
+
+// 独立桌面通过原生菜单入口触发合掌，还要确认手部可见、结束后恢复。
+async function verifyPrayer(application, pet) {
+  await observePrayer(pet);
+  await showAction(application, pet, 'prayer');
+  await pet.locator('#prayer-portrait').waitFor({ state: 'visible' });
+  assert.ok(await pet.locator('#prayer-hands').isVisible());
+  await pet.locator('#character[data-expression="prayer"]').waitFor({ state: 'hidden' });
+  await verifyPrayerFrames(pet);
 }
 
 // 对当前选中的发型逐一检查视线、轻戳、自然眨眼、各个表情、合掌与镜像。

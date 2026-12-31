@@ -217,7 +217,9 @@ function renderPageHeader() {
   $('.header-actions').hidden = hideUsageStatus;
   $('.page-footer').hidden = hideUsageStatus;
   const pluginPage = activeTab === 'plugins' && !game;
-  $('#plugin-actions').hidden = !pluginPage;
+  // 源码版消消乐把返回和防老板控件挂在导入按钮旁，进入棋盘时只收起列表专属按钮。
+  $('#plugin-actions').hidden = activeTab !== 'plugins';
+  $('#plugin-import').hidden = !pluginPage;
   $('#plugin-update-status').hidden = !pluginPage || !plugins?.online || !!plugins?.detailId;
   $('#plugin-check').hidden = $('#plugin-update-status').hidden;
   $('#changelog-actions').hidden = !history;

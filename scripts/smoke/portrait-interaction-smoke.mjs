@@ -150,12 +150,12 @@ async function saveComparison({ artwork, fixed, samples }, artifacts, gazeStrips
     const frames = await loadPortraitFrames(artwork);
     const image = document.getElementById('portrait');
     const native = document.createElement('canvas');
-    native.width = image.naturalWidth;
-    native.height = image.naturalHeight;
+    native.width = image.naturalWidth ?? image.width;
+    native.height = image.naturalHeight ?? image.height;
     const pixels = native.getContext('2d', { willReadFrequently: true });
     const withGaze = gazeStrips.length === 2;
-    const width = withGaze ? 464 : 360, scale = width / image.naturalWidth;
-    const height = Math.round(image.naturalHeight * scale);
+    const width = withGaze ? 464 : 360, scale = width / native.width;
+    const height = Math.round(native.height * scale);
     const canvas = document.createElement('canvas');
     canvas.width = 3 * width + 64;
     canvas.height = 2 * (height + 58) + 12;
@@ -289,8 +289,11 @@ async function verifyPortrait(sample) {
       clearTimeout(companion.cursorTimer);
       companion.pollCursor = () => {};
     });
-    await page.waitForFunction(({ asset, width }) => {
+    await page.waitForFunction(({ id, asset, width, height }) => {
       const image = document.getElementById('portrait');
+      // 原版康娜经过统一的原画尺寸合成，视线和表情仍以已完成解码的同一份素材为准。
+      if (id === 'kanna') return image instanceof HTMLCanvasElement && image.dataset.asset === asset &&
+        image.width === width && image.height === height && image.getContext('2d').getImageData(width/2,height/2,1,1).data[3] > 220;
       return image?.src === asset && image.complete && image.naturalWidth === width;
     }, artwork);
     // 记录康娜原版立绘播放过的表情，供换装后比较像素。

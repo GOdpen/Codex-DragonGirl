@@ -163,8 +163,11 @@ async function verifyInterruptedOpen() {
     const closed = new Promise(resolve => previous.once('closed', resolve));
     previous.close();
     await step(closed, '关闭原管理窗口');
+    // 等原生关闭事件退出调用栈，再实际中断一个仍在加载的独立管理页。
+    await new Promise(resolve => setImmediate(resolve));
     const loading = dashboard.open();
     const first = dashboard.window;
+    if (!first || first === previous || !dashboard.opening) throw Error('未进入新的管理页加载阶段');
     first.close();
     await Promise.all([step(loading, '中断加载'), step(dashboard.open(), '首次重开'), step(dashboard.open(), '连续重开')]);
     const current = dashboard.window;

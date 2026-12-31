@@ -418,8 +418,9 @@ export class Dashboard {
     window.on('close', event => {
       if (this.window !== window || this.closing) return;
       this.closing = new Promise(resolve => { finishClose = resolve; });
-      // 关闭被后续监听器取消时仍可使用原窗口。
-      queueMicrotask(() => { if (event.defaultPrevented) releaseClose(); });
+      // 让同一轮原生关闭事件的全部监听器先处理完，取消后只唤醒这一次关闭的重开请求。
+      const waiting = this.closing;
+      setImmediate(() => { if (this.closing === waiting && event.defaultPrevented) releaseClose(); });
     });
     window.once('closed', () => {
       releaseClose();

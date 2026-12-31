@@ -10,6 +10,7 @@ import { normalizeSettings } from '../../src/core/settings.js';
 import { pluginPresentation } from '../../src/core/official-plugins.js';
 import { OfficialChannel, listing } from '../../src/core/official-channel.js';
 import { CHARACTERS } from '../../src/shared/characters.js';
+import { frozenMatch3 } from '../../tests/fixtures/match3.js';
 
 // 仅使用静音、离线的无头内核。测试桥没有原生窗口、文件选择器、操作系统输入或账户访问能力。
 if (process.env.PWDEBUG) throw Error('仅支持无界面检查');
@@ -54,7 +55,7 @@ try {
     const {origin,pathname} = new URL(route.request().url());
     const file = path.resolve(root,'.' + pathname);
     if (origin !== 'https://app.invalid' || !file.startsWith(root) ||
-        !/^\/(src|assets|locales|examples\/plugins\/character-full)\//.test(pathname)) return route.abort();
+        !/^\/(src|assets|locales|plugins\/match3|examples\/plugins\/character-full)\//.test(pathname)) return route.abort();
     const bytes = await fs.readFile(file).catch(() => null);
     if (!bytes) return route.abort();
     if (file.endsWith('.js'))
@@ -62,7 +63,7 @@ try {
     return route.fulfill({path:file});
   });
   // 真实页面使用内存快照，所有数字都是演示数据，禁止从用户的配置及账本回填。
-  await page.addInitScript(({items, version, settings, language, languages, characters}) => {
+  await page.addInitScript(({items, version, settings, language, languages, characters, game}) => {
     const room = { id:items[0].manifest.id, name:items[0].manifest.name, open:false };
     const now = Date.now();
     const instances = ['Plus', 'Pro'].map((plan,index) => ({
@@ -79,7 +80,7 @@ try {
     window.catalog = {items, warnings:[],online:true,checking:false,offline:false};
     window.checks = 0;
     window.dragonGirl = new Proxy({
-      bundledPlugins:false,
+      bundledPlugins:true,
       // 只保留目录和语言变化的测试回调。
       onPlugins(cb) {window.refreshPlugins = () => cb({});},
       // 仅切换当前内存页面。
@@ -89,12 +90,13 @@ try {
         if (cmd === 'snapshot') return structuredClone(snapshot);
         if (cmd !== 'plugins') return;
         if (data.action === 'room-shortcut') return room;
+        if (data.action === 'match3-open') return { game, revision:1, bossMode:true };
         if (data.action === 'list') return structuredClone(window.catalog);
         if (data.action === 'check') window.checks++;
       },
     },{get:(obj,key) => obj[key] ?? (()=>()=>{})});
   }, {items,version,settings:normalizeSettings({snowEnabled:false,soundEnabled:false,dashboardTheme:'light'}),
-    language:languageFor('zh-CN'),languages:languageOptions(),characters:CHARACTERS});
+    language:languageFor('zh-CN'),languages:languageOptions(),characters:CHARACTERS,game:frozenMatch3()});
   await page.goto('https://app.invalid/src/renderer/dashboard.html');
   const row = page.locator('.plug-group').last();
   // 通过页面元素的激活方法完成无头检查，避免向真实桌面发送键鼠事件。
@@ -267,6 +269,23 @@ try {
         .filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>e.className)),[],locale+' 宽度 '+width);
     }
   }
+  // 旧版内置棋盘把控件挂到导入按钮旁。真实切换列表、游戏和返回，防止共用容器误藏返回按钮。
+  await page.evaluate(() => {
+    const match = window.catalog.items.find(item => item.manifest.id === 'official.match3');
+    Object.assign(match, { installed:true, enabled:true, view:false, match3:{ session:'test' } });
+    Object.assign(window.catalog, { checking:false, offline:false });
+    window.refreshPlugins();
+  });
+  await page.locator('#plugin-check:enabled').waitFor();
+  await press('[data-plugin="official.match3"] .plug-play');
+  await page.locator('#match3-board button').first().waitFor();
+  for (const selector of ['#plugin-check','#plugin-import','#plugin-update-status'])
+    assert.equal(await page.locator(selector).isVisible(),false,selector);
+  for (const selector of ['#match3-back','#match3-header-total','#match3-boss-mode','#match3-dance img'])
+    assert.equal(await page.locator(selector).isVisible(),true,selector);
+  await press('#match3-back');
+  await page.locator('#plugin-import').waitFor();
+  assert.equal(await page.locator('#match3-actions').isVisible(),false);
   await press('[data-tab="overview"]');
   assert.equal(await page.locator('#plugin-check').isVisible(),false);
   assert.equal(await page.locator('#plugin-update-status').isVisible(),false);

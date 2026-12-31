@@ -1,3 +1,5 @@
+import { verifyOmuriceRender } from './omurice-frames.mjs';
+import { observePrayer, verifyPrayerFrames } from './dragon-hairstyle-actions.mjs';
 import { chromium } from 'playwright';
 import { languageOptions, languageFor } from '../../src/core/locales.js';
 import assert from 'node:assert/strict';
@@ -746,6 +748,7 @@ try {
   }));
   let openEdges;
   for (const name of ['happy', 'sad', 'heart', 'white-eyes', 'spiral-eyes', 'omurice', 'prayer']) {
+    if (name === 'prayer') await observePrayer(page);
     await page.evaluate(name=>window.expression({name,source:'preview'}),name);
     await page.waitForFunction(name=>document.querySelector('#character').dataset.expression===name,name);
     await page.waitForTimeout(name==='sad' ? 2200 : name==='omurice' ? 1750 : 480);
@@ -758,6 +761,7 @@ try {
       assert.ok(sadEdges.every((y,i)=>openEdges[i]-y>=10));
     }
     if (target) await page.locator('#character').screenshot({path:path.join(target,'shade-'+name+'.png')});
+    if (name === 'prayer') await verifyPrayerFrames(page);
   }
   // 等祈祷结束、眼区与道具都释放后再采样自然眨眼。
   await page.waitForFunction(()=>!document.querySelector('#character').dataset.expression &&
@@ -1474,6 +1478,24 @@ try {
     Math.random=()=>0;
     window.layout(m);
   },isolated);
+  // 对照菜单测试的实际尺寸，检验动态挤酱和关闭动画后的静态成品。只使用内存角色页。
+  for (const motion of [true, false]) {
+    await page.evaluate(motion => {
+      const m = window.model;
+      Object.assign(m.appearance.settings, {motion, eyeTracking:false, blinkEnabled:false});
+      window.layout({...m, rect:{...m.rect, width:156, height:139}});
+    }, motion);
+    await previewProp('omurice');
+    await page.clock.runFor(30);
+    await verifyOmuriceRender(page, !motion);
+    await page.clock.runFor(3710);
+    assert.ok(await prop.isHidden());
+  }
+  await page.evaluate(() => {
+    window.model.appearance.settings.motion = true;
+    window.layout(window.model);
+  });
+  console.log('动态蛋包饭的笑脸、悬瓶与爱心轨迹和静态成品通过');
   // 手动魔法书与其他道具一样让位于任务结果，退场结束才开始计中止时长。
   await previewProp('read');
   await page.clock.runFor(1200);

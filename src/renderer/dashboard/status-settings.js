@@ -335,13 +335,17 @@ export function bindStatusSettings(form, getSettings = () => ({ characterId: 'dr
   }
   // 离开动作页时撤销正在解码的请求、眨眼、手势循环和定时器。
   sync.setActive = visible => {
-    active = visible;
+    // 只有打开动作页时才监听窗口可见性，离开后不再重建预览或响应后台事件。
+    if (!!visible !== active) {
+      active = !!visible;
+      if (active) document.addEventListener('visibilitychange', sync);
+      else document.removeEventListener('visibilitychange', sync);
+    }
     sync();
   };
   master.addEventListener('change', sync);
   form.elements.idleFaceCycle.addEventListener('change', sync);
   form.elements.idleActionCycle.addEventListener('change', sync);
-  document.addEventListener('visibilitychange', sync);
   window.addEventListener('pagehide', () => preview.cancel(true));
   return sync;
 }
