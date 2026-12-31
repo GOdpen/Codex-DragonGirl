@@ -38,11 +38,11 @@ export async function exportCharacterPlugin(folder, directory) {
   return { destination, id: local.id, size: bytes.length, sha256: pluginDigest(bytes) };
 }
 
-// 默认一次导出两只角色，也可以传入单个目录名。测试导入本模块时不写入项目目录。
+// 默认一次导出三个格式 3 角色包，也可以传入单个目录名。测试导入本模块时不写入项目目录。
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const folders = process.argv.slice(2);
   const directory = path.join(root, 'output', 'character-plugins');
-  for (const folder of folders.length ? folders : ['dafeiyu', 'jiqimao']) {
+  for (const folder of folders.length ? folders : ['dafeiyu', 'jiqimao', 'miku']) {
     const result = await exportCharacterPlugin(folder, directory);
     console.log(path.relative(root, result.destination), result.size, result.sha256);
   }

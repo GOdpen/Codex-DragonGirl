@@ -22,6 +22,8 @@ Thank you to everyone who submitted work. This list includes open and closed pro
 
 Dafeiyu credits Codex DragonGirl and MeteorNOX. Jiqimao credits Codex DragonGirl and yunjuanyunshu114-byte. Format 3 body motion comes from #51 by wuchenovo.
 
+[wuchenovo contributed the Hatsune Miku pack in #52](https://github.com/InhamiRei/Codex-DragonGirl/pull/52). This unofficial fan work is maintained by the contributor. Hatsune Miku, © Crypton Future Media, Inc. 2007. See the [Piapro character guidelines](https://piapro.jp/license/character_guideline) and the [PCL](https://piapro.jp/license/pcl).
+
 ## Contributions and sound sources
 
 Thanks to [zozoshine](https://github.com/InhamiRei/Codex-DragonGirl/issues/37) for requesting time zone options and [Furinasd](https://github.com/InhamiRei/Codex-DragonGirl/issues/34) for profiling CPU usage. Hust-wzw contributed dashboard, multi-instance, and ledger fixes in [PR #35](https://github.com/InhamiRei/Codex-DragonGirl/pull/35) and optimized eye tracking in [PR #36](https://github.com/InhamiRei/Codex-DragonGirl/pull/36).

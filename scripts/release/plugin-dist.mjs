@@ -93,7 +93,9 @@ export async function buildFiles(folder) {
       files.set(engine, Buffer.concat([Buffer.from('/*\n' + license + '\n*/\n'), files.get(engine)]));
     }
   }
-  return { files, kind, manifest };
+  // 目录签名表明由项目分发。初音未来由投稿者维护，维护方写入签名描述，离线也保留第三方标签。
+  const maintainer = folder === 'miku' ? 'community' : undefined;
+  return { files, kind, manifest, maintainer };
 }
 
 // 每个插件版本单独签名，同名同版本内容变化需要作者明确递增版本。
@@ -166,6 +168,23 @@ export async function prepareReleaseChannel() {
   return pinned;
 }
 
+// 按真实目录规则确定兼容版本、签名描述和缩略图。无头验收可以用临时密钥独立核对单个投稿。
+export async function buildCatalogEntry(key, folder) {
+  const input = await buildFiles(folder);
+  // 冰层存档必须配合新版的旧档检查和隐藏视图初始化，旧客户端继续使用原签名包。
+  // 小屋和格式 3 投稿角色沿用已验证的 1.11.0 宿主下限。
+  const minimum = ['room', 'dafeiyu', 'jiqimao', 'miku'].includes(folder) ? '1.11.0'
+    : folder === 'match3' ? '1.10.7' : '1.10.6';
+  const pkg = signedPackage(key, input, minimum);
+  // 角色与陪伴配置共用头像。功能插件提供预先压缩的封面，不把完整安装资源放入目录。
+  const role = CHARACTERS.slice(1).find(item => item.id === folder);
+  const thumbnail = role ? input.files.get(role.avatar) : folder === 'room' ? input.files.get(input.manifest.icon)
+    : await fs.readFile(path.join(root, 'plugins', folder, 'thumbnail.webp')).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+  return { pkg, thumbnail };
+}
+
 // 输出公共目录与独立的客户端信任配置，先核对全部包再发布新目录。
 export async function buildDistribution() {
   await fs.mkdir(staging, { recursive: true, mode: 0o700 });
@@ -178,19 +197,8 @@ export async function buildDistribution() {
   const thumbnails = {};
   for (const folder of (await fs.readdir(path.join(root, 'plugins'), { withFileTypes: true }))
     .filter(item => item.isDirectory()).map(item => item.name).sort()) {
-    const input = await buildFiles(folder);
-    // 冰层存档必须配合新版的旧档检查和隐藏视图初始化，旧客户端继续使用原签名包。
-    // 小屋与两位新角色从首个包含新入口、换装及焦点修复的正式版本开始分发。
-    const minimum = ['room', 'dafeiyu', 'jiqimao'].includes(folder) ? '1.11.0'
-      : folder === 'match3' ? '1.10.7' : '1.10.6';
-    const pkg = signedPackage(key, input, minimum);
+    const { pkg, thumbnail } = await buildCatalogEntry(key, folder);
     packages.push(pkg);
-    // 角色与陪伴配置共用头像。功能插件提供预先压缩的封面，不把完整安装资源放入目录。
-    const role = CHARACTERS.slice(1).find(item => item.id === folder);
-    const thumbnail = role ? input.files.get(role.avatar) : folder === 'room' ? input.files.get(input.manifest.icon)
-      : await fs.readFile(path.join(root, 'plugins', folder, 'thumbnail.webp')).catch(error => {
-        if (error.code !== 'ENOENT') throw error;
-      });
     if (thumbnail) thumbnails[pkg.info.id] = thumbnail.toString('base64');
   }
   // 发布目录中每个编号只能有一个当前版本，同版本内容不可在同一个发布通道中悄悄替换。

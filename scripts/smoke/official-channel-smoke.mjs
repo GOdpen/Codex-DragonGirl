@@ -178,6 +178,17 @@ try {
   });
   await install('water');
   // 先验收格式 3 角色，最后仍选中麻吕以保持后续离线重启检查的前置条件。
+  if (officialIds.includes('official.miku')) {
+    const card = await install('miku');
+    assert.equal(await card.locator('.plug-badge').first().getAttribute('data-origin'),'community');
+    assert.match(await card.textContent(),/wuchenovo/);
+    await card.locator('.plug-use').click();
+    await page.locator('[data-tab=dragon-config]').click();
+    const panel = page.locator('#dragon-config[data-character="official.miku"]');
+    await panel.locator('[data-slot="preset"]').waitFor();
+    await panel.locator('[data-slot="style"]').waitFor();
+    await page.locator('[data-tab=plugins]').click();
+  }
   for (const folder of ['dafeiyu', 'jiqimao']) {
     if (officialIds.includes('official.' + folder)) await checkCharacterPlugin(folder);
   }

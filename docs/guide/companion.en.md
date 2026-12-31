@@ -33,6 +33,8 @@ Check for updates or import a ZIP at the top of **Plugins**. Under **Available**
 
 The project maintains Dafeiyu and Jiqimao and credits their collaborators. Independently maintained submissions carry the **Third-party** label. Plugins installed through the official catalog can update automatically. Update a local third-party ZIP by importing the new version.
 
+- **Hatsune Miku** is an unofficial fan-made companion by wuchenovo. After installation, choose a series and then a look in **Companion Setup**. There are 14 looks across 5 series. Use either the ZIP or the catalog version, as they keep separate settings.
+
 - **Dragon Home** is an optional 3D plugin. Install and enable it under **Plugins**, then open it from the sidebar. Furnish a three-floor apartment, host neighbors and take the elevator down to explore town. Layouts and progress stay on your device. WebGL 2 is required and hardware acceleration is recommended. Leaving the room closes its scene. The desktop companion runs without loading the 3D engine.
 - Install **Dafeiyu** and **Jiqimao** individually under **Plugins**. Choose a companion and one of six art styles in **Companion Setup**. The selected category stays open as you change outfits.
 

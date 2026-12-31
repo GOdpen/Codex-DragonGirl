@@ -25,6 +25,21 @@ try {
 } finally { hook.deregister(); }
 const { dialog } = await import(electron);
 
+// 沿用本文件的无窗口宿主，读取真实投稿台词。日常、完成、中止和失败各自循环，不发送通知。
+test('初音未来的四组台词按角色轮换，第 29 次点击从头开始', async () => {
+  const { id, character } = JSON.parse(await fs.readFile(new URL('../../plugins/miku/package/manifest.json',import.meta.url),'utf8'));
+  const pet = Object.create(Companion.prototype);
+  pet.appearance = { pack:{ id, dialogue:character.dialogue } };
+  pet.dialogueCounts = new Map();
+  assert.equal(pet.dialogueCharacterId,'official.miku');
+  const counts = { chat:28, complete:2, cancelled:2, error:2 };
+  for (const [kind,count] of Object.entries(counts)) {
+    assert.equal(character.dialogue[kind].length,count);
+    for (const line of character.dialogue[kind]) assert.equal(pet.nextDialogue(kind),line);
+    assert.equal(pet.nextDialogue(kind),character.dialogue[kind][0]);
+  }
+});
+
 // 添加目录走即时保存，普通设置提交不能撤销它，整体导入则允许替换。
 test('普通设置草稿不能撤销添加目录，重置仍能移除手动目录', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'dg-add-home-'));

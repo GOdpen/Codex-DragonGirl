@@ -22,6 +22,8 @@
 
 大肥鱼由 Codex DragonGirl 与 MeteorNOX 联名，极其猫由 Codex DragonGirl 与 yunjuanyunshu114-byte 联名。格式 3 身体跟随来自 wuchenovo 的 #51。
 
+初音未来为 [wuchenovo 提交的非官方同人角色包](https://github.com/InhamiRei/Codex-DragonGirl/pull/52)，由投稿者维护。Hatsune Miku, © Crypton Future Media, Inc. 2007。参阅 [Piapro 角色使用指引](https://piapro.jp/license/character_guideline)和 [PCL](https://piapro.jp/license/pcl)。
+
 ## 项目贡献与音效来源
 
 感谢 [zozoshine](https://github.com/InhamiRei/Codex-DragonGirl/issues/37) 提出时区需求，[Furinasd](https://github.com/InhamiRei/Codex-DragonGirl/issues/34) 提供性能测量。Hust-wzw 在 [PR #35](https://github.com/InhamiRei/Codex-DragonGirl/pull/35) 中修复窗口、多实例和账本问题，在 [PR #36](https://github.com/InhamiRei/Codex-DragonGirl/pull/36) 中优化了眼睛跟随。

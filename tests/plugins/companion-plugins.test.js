@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { buildFiles, envelope, signedPackage } from '../../scripts/release/plugin-dist.mjs';
+import { buildFiles, buildCatalogEntry, envelope, signedPackage } from '../../scripts/release/plugin-dist.mjs';
 import { exportCharacterPlugin } from '../../scripts/tools/export-character-plugins.mjs';
 import { languageFor, languageOptions } from '../../src/core/locales.js';
 import { OfficialChannel, pluginDigest } from '../../src/core/official-channel.js';
@@ -237,6 +237,109 @@ test('角色插件 · 本地 ZIP 预览、安装、保留数据重装、清除�
       // 最后一个角色删除后，设置规范化应连空的装备表也一起清掉。
       assert.equal(monitor.settings.packGear, undefined);
     }
+  } finally {
+    await manager.stop();
+  }
+});
+
+// 复用真实换装和内部资源路径，所有状态只写入测试进程的独立目录。不会创建窗口或触发系统提醒。
+test('初音未来 · 签名目录与本地包保留第三方署名、五个系列、十四套形象、台词和离线选择', async t => {
+  const { directory, host, monitor, settings } = await fixture(t);
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const { pkg, thumbnail } = await buildCatalogEntry(privateKey, 'miku');
+  const id = 'official.miku';
+  assert.equal(pkg.info.id, id);
+  assert.equal(pkg.info.maintainer, 'community');
+  assert.equal(pkg.info.author, 'wuchenovo');
+  assert.equal(pkg.info.kind, 'character');
+  assert.equal(pkg.info.minimum, '1.11.0');
+  await fs.writeFile(path.join(directory, pkg.info.sha256 + '.zip'), pkg.bytes);
+  const config = { publicKey:publicKey.export({type:'spki',format:'pem'}),
+    catalog:envelope(privateKey, 'index', {revision:1,entries:[pkg.signed],thumbnails:{[id]:thumbnail.toString('base64')}}) };
+  assert.equal(new OfficialChannel(config, {directory,hostVersion:'1.10.7'}).entries.has(id),false);
+
+  // 重启时故意使用不存在的镜像。角色和已选形象只能来自安装时保留的副本。
+  async function start(mirror) {
+    const channel = new OfficialChannel(config, {directory,hostVersion:'1.11.0',mirror});
+    channel.manual = true;
+    const manager = new PluginManager(host,null,channel);
+    await manager.start();
+    assert.deepEqual(manager.store.warnings,[]);
+    return manager;
+  }
+
+  // 目录中的签名来源、实际维护方和插件用途互相独立。
+  function checkCard(manager, installed) {
+    const card = manager.list().items.find(item=>item.manifest.id===id);
+    assert.equal(card.installed,installed);
+    assert.equal(card.official,true);
+    assert.equal(card.origin,'community');
+    assert.equal(card.category,'role');
+    assert.equal(card.manifest.author,'wuchenovo');
+    assert.ok(card.icon);
+  }
+
+  let manager = await start(directory);
+  try {
+    checkCard(manager,false);
+    await manager.command('install',{id});
+    checkCard(manager,true);
+    await host.selectCharacter(id);
+    const source = manager.store.items.get(id).pkg;
+    const role = manager.characters.find(row=>row.id===id);
+    assert.deepEqual(source.size,{width:260,height:231});
+    assert.equal(role.slots.preset.choices.length,5);
+    assert.equal(role.slots.style.choices.length,14);
+    const files = new Set(), visited = new Set();
+    let last;
+    for (const group of role.slots.preset.choices) {
+      await manager.equip({characterId:id,slotId:'preset',itemId:group.id});
+      const { slots, selected } = packOutfit(role,monitor.settings.packGear[id]);
+      const choices = slots.find(slot=>slot.id==='style').choices;
+      assert.ok(choices.length>0 && choices.some(choice=>choice.id===selected.style));
+      for (const choice of choices) {
+        assert.ok(!visited.has(choice.id));
+        visited.add(choice.id);
+        await manager.equip({characterId:id,slotId:'style',itemId:choice.id});
+        last = {preset:group.id,style:choice.id};
+        assert.deepEqual(monitor.settings.packGear[id],last);
+        const actual = packOutfit(role,last).portrait;
+        const original = source.manifest.character.slots.style.choices.find(item=>item.id===choice.id);
+        assert.equal(original.when.preset,group.id);
+        for (const key of ['idle','blink','happy','sad']) {
+          const file = original.portrait[key];
+          const bytes = manager.resource('dragon://app/'+actual[key]);
+          assert.deepEqual(bytes,source.files.get(file));
+          assert.deepEqual(validateMedia(file,bytes),source.size);
+          files.add(file);
+        }
+      }
+    }
+    assert.equal(visited.size,14);
+    assert.equal(files.size,56);
+    await assert.rejects(manager.equip({characterId:id,slotId:'style',itemId:'classic'}));
+    assert.deepEqual(monitor.settings.packGear[id],last);
+
+    assert.deepEqual(role.dialogue,source.manifest.character.dialogue);
+    await manager.stop();
+    monitor.settings = await settings.load();
+    manager = await start(path.join(directory,'offline'));
+    checkCard(manager,true);
+    assert.equal(monitor.settings.characterId,id);
+    assert.deepEqual(monitor.settings.packGear[id],last);
+    await manager.command('remove',{id,keepData:false});
+    assert.equal(monitor.settings.characterId,'dragon');
+    // 试用 ZIP 走普通用户导入流程，换成非保留编号，不能继承目录签名权限。
+    const local = await exportCharacterPlugin('miku',directory);
+    assert.equal(local.id,'dragongirl.miku');
+    const result = await manager.previewZip(local.destination);
+    await manager.command('accept',{id:local.id,token:result.token,previous:result.previous,enabled:true});
+    const imported = manager.list().items.find(item=>item.manifest.id===local.id);
+    assert.equal(imported.official,false);
+    assert.equal(imported.origin,'community');
+    assert.equal(imported.category,'role');
+    assert.deepEqual(imported.manifest.character,source.manifest.character);
+    for (const file of files) assert.deepEqual(manager.store.items.get(local.id).pkg.files.get(file),source.files.get(file));
   } finally {
     await manager.stop();
   }

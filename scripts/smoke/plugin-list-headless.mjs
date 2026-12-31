@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import { generateKeyPairSync } from 'node:crypto';
+import { buildCatalogEntry, envelope } from '../release/plugin-dist.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -28,9 +30,19 @@ const items = order.map(folder => {
     enabled:folder === 'room', downloadSize:entry.size, ...pluginPresentation(pkg),
     icon:'data:image/webp;base64,' + entry.thumbnail.toString('base64') };
 });
-const sample = await readJSON('examples/plugins/character-full/manifest.json');
-const illustration = { manifest:sample, official:false, installed:false, ...pluginPresentation({manifest:sample, official:false}),
-  icon:'https://app.invalid/examples/plugins/character-full/' + sample.character.portrait.idle };
+// 正式目录仍按已发布的版本校验。把本次投稿单独放入临时签名目录，使用真实缩略图和维护方。
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const { pkg: submission, thumbnail } = await buildCatalogEntry(privateKey, 'miku');
+const preview = new OfficialChannel({
+  publicKey:publicKey.export({format:'pem', type:'spki'}),
+  catalog:envelope(privateKey, 'index', { revision:1, entries:[submission.signed],
+    thumbnails:{ [submission.info.id]:thumbnail.toString('base64') } }),
+}, {hostVersion:version, directory:root});
+const roleEntry = preview.entries.get('official.miku');
+const rolePackage = listing(roleEntry);
+const illustration = { manifest:rolePackage.manifest, official:true, installed:false,
+  ...pluginPresentation(rolePackage), downloadSize:roleEntry.size,
+  icon:'data:image/webp;base64,'+roleEntry.thumbnail.toString('base64') };
 const browser = await chromium.launch({ headless:true, args:['--mute-audio','--disable-audio-output','--disable-notifications','--disable-gpu'] });
 try {
   const page = await browser.newPage({ viewport:{width:1100,height:775}, offline:true, serviceWorkers:'block' });
@@ -147,7 +159,7 @@ try {
   assert.equal(await page.locator('#plugin-check + #plugin-import').count(),1);
   await press('#plugin-check');
   assert.equal(await page.evaluate(()=>window.checks),1);
-  // 先用现行目录覆盖空结果，再加入一个仅在测试中代表投稿的示例角色。
+  // 先核对原有目录的空结果，再加入真实的第三方角色，验证更新后筛选保留。
   await filter('community');
   await row.locator('.plug-empty').waitFor();
   assert.equal(await row.locator('.plug-count').textContent(),'0');
@@ -156,7 +168,12 @@ try {
   await filter('role');
   assert.equal(await row.locator('.plug-card:visible').count(),1);
   assert.equal(await row.locator('.plug-card:visible .plug-title > :first-child').textContent(),'第三方');
-  await capture('community-sample','.workspace');
+  const miku = row.locator('[data-plugin="official.miku"]:visible');
+  assert.equal(await miku.count(),1);
+  assert.match(await miku.textContent(),/初音未来/);
+  assert.match(await miku.textContent(),/wuchenovo/);
+  await miku.locator('.plug-icon img').evaluate(image=>image.decode());
+  await capture('community-miku','.workspace');
   await filter('game');
   assert.equal(await row.locator('.plug-empty').isVisible(),true);
   await filter('official');
